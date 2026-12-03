@@ -118,7 +118,17 @@ async function boot() {
       switchTab(TABS[Number(e.key) - 1].id);
     }
   });
-  on('persist-error', () => toast('Could not save locally — storage may be full', 'error'));
+  // Storage pressure is handled silently by the store (pruning / memory mode);
+  // surface at most one gentle, non-blocking notice per mode.
+  const persistNotified = new Set();
+  on('persist-mode', ({ mode }) => {
+    if (mode === 'ok') { persistNotified.clear(); return; }
+    if (persistNotified.has(mode)) return;
+    persistNotified.add(mode);
+    toast(mode === 'pruned'
+      ? 'Local cache is full — older history was trimmed to keep things running. Your work still syncs to the cloud.'
+      : 'Local storage is unavailable — running in memory for now. Sign in to keep everything synced.', 'info', 6000);
+  });
 
   sync.init();
   switchTab(state.ui.tab || 'chat');

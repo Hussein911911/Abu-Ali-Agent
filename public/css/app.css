@@ -532,7 +532,7 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
   display: flex;
 }
 .preview-iframe { width: 100%; height: auto; flex: 1; border: 0; display: block; background: #fff; }
-.stage-code { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stage-code { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .code-toolbar {
   flex: none; display: flex; align-items: center; gap: 8px;
   padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--bg2);
@@ -540,12 +540,15 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 }
 .file-meta { font: 500 11px var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .copy-file-btn { margin-left: auto; width: 30px; height: 30px; }
-.code-editor-host { flex: 1; min-height: 0; position: relative; }
+/* min-height is a safety net: even if the flex chain above collapses on some
+   mobile browsers, the editor still gets a real, visible, scrollable box. */
+.code-editor-host { flex: 1 1 auto; min-height: 240px; position: relative; overflow: hidden; }
 .code-fallback {
   position: absolute; inset: 0; width: 100%; height: 100%;
   background: #0c1019; color: #d7e0f4; border: none; outline: none;
   font: 400 13px/1.6 var(--mono); padding: 14px; resize: none; tab-size: 2;
 }
+.code-fallback::placeholder { color: var(--faint); }
 
 /* build status chip */
 .build-status {
@@ -833,6 +836,7 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
   .stage-preview { padding: 8px; }
   .build-status-code { display: inline-flex; }
   .code-toolbar { flex-wrap: wrap; }
+  .code-editor-host { min-height: 55vh; }
   .file-select { max-width: 46%; }
   .file-meta { flex: 1; }
   .artifact-card { padding: 9px 10px; gap: 8px; }

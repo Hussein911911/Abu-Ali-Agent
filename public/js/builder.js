@@ -9,6 +9,7 @@ import { toast, confirmModal, promptModal, modal } from './ui.js';
 import { renderChatPanel } from './chat.js';
 import { pushProject, enablePages } from './github.js';
 import { composeProjectHtml } from './codeextract.js';
+import { syncNow } from './sync.js';
 
 const STARTER_HTML = `<!doctype html>
 <html lang="en">
@@ -91,10 +92,12 @@ export function renderBuilderView(root) {
   let activeFile = 'index.html';
   let suppressEditor = false;
   let destroyed = false;
+  let resizeObs = null;
 
   const cleanupInner = () => {
     panel?.cleanup(); panel = null;
     editor?.destroy?.(); editor = null;
+    resizeObs?.disconnect(); resizeObs = null;
     offs.forEach((off) => off()); offs = [];
   };
 
@@ -151,6 +154,12 @@ export function renderBuilderView(root) {
     cleanupInner();
     activeFile = 'index.html';
     setUI({ projectId: project.id });
+    // This project's payload was trimmed from the local cache (storage quota)
+    // — pull the full files back from the cloud right away.
+    if (project._pruned && state.session) {
+      toast('Restoring project files from the cloud…', 'info', 2500);
+      syncNow('restore');
+    }
 
     const projects = sortedRows('projects');
     root.innerHTML = `
@@ -196,12 +205,12 @@ export function renderBuilderView(root) {
             </div>
             <div class="stage-code">
               <div class="code-toolbar">
-                <select class="inp file-select" title="Project file" hidden></select>
+                <select class="inp file-select" title="Project file"></select>
                 <span class="file-meta"></span>
                 <span class="build-status build-status-code" hidden></span>
                 <button class="icon-btn copy-file-btn" title="Copy this file">${icon('copy')}</button>
               </div>
-              <div class="code-editor-host"><textarea class="code-fallback" spellcheck="false"></textarea></div>
+              <div class="code-editor-host"><textarea class="code-fallback" spellcheck="false" placeholder="This file is empty — ask the AI to build something ✨"></textarea></div>
             </div>
           </section>
         </div>
@@ -238,7 +247,8 @@ export function renderBuilderView(root) {
       if (!p) return;
       const names = ['index.html', ...Object.keys(p.files || {}).sort()];
       if (!names.includes(activeFile)) activeFile = 'index.html';
-      fileSelect.hidden = names.length < 2;
+      // Always visible: even a single-file project shows which file is open.
+      fileSelect.hidden = false;
       fileSelect.innerHTML = names.map((n) => `<option value="${esc(n)}" ${n === activeFile ? 'selected' : ''}>${esc(n)}</option>`).join('');
     }
     updateFileSelect();
@@ -330,45 +340,65 @@ export function renderBuilderView(root) {
       if (editor || editorInitializing || destroyed) return;
       editorInitializing = true;
       try {
-      const ok = await loadCodeMirror();
-      if (destroyed) return;
-      const p = getRow('projects', project.id);
-      if (!p) return;
-      if (ok && window.CodeMirror) {
-        fallbackTa.remove();
-        const cm = window.CodeMirror(codeWrap, {
-          value: fileContent(p, activeFile),
-          mode: modeForFile(activeFile),
-          theme: 'abuali',
-          lineNumbers: true,
-          lineWrapping: true,
-          autoCloseTags: true,
-          autoCloseBrackets: true,
-          styleActiveLine: true,
-          tabSize: 2,
-          viewportMargin: 30,
-        });
-        cm.setSize('100%', '100%');
-        editor = {
-          getValue: () => cm.getValue(),
-          setValue: (v) => { suppressEditor = true; cm.setValue(v); suppressEditor = false; },
-          hasFocus: () => cm.hasFocus(),
-          setMode: (m) => cm.setOption('mode', m),
-          refresh: () => cm.refresh(),
-          destroy: () => { codeWrap.querySelector('.CodeMirror')?.remove(); },
-        };
-        cm.on('change', () => { if (!suppressEditor) onEditorChange(); });
-      } else {
-        editor = {
-          getValue: () => fallbackTa.value,
-          setValue: (v) => { suppressEditor = true; fallbackTa.value = v; suppressEditor = false; },
-          hasFocus: () => document.activeElement === fallbackTa,
-          setMode: () => {},
-          refresh: () => {},
-          destroy: () => {},
-        };
-        fallbackTa.addEventListener('input', () => { if (!suppressEditor) onEditorChange(); });
-      }
+        const ok = await loadCodeMirror();
+        if (destroyed) return;
+        const p = getRow('projects', project.id);
+        if (!p) return;
+        let cm = null;
+        if (ok && window.CodeMirror) {
+          try {
+            cm = window.CodeMirror(codeWrap, {
+              value: fileContent(p, activeFile),
+              mode: modeForFile(activeFile),
+              theme: 'abuali',
+              lineNumbers: true,
+              lineWrapping: true,
+              autoCloseTags: true,
+              autoCloseBrackets: true,
+              styleActiveLine: true,
+              tabSize: 2,
+              viewportMargin: 30,
+            });
+            cm.setSize('100%', '100%');
+          } catch (e) {
+            // CodeMirror failed to initialize or size itself (can happen on
+            // mobile / hidden containers) — fall back to the plain editor so
+            // the Code tab is NEVER an empty box.
+            console.error('[builder] CodeMirror init failed — using plain editor', e);
+            try { codeWrap.querySelector('.CodeMirror')?.remove(); } catch { /* noop */ }
+            cm = null;
+          }
+        }
+        if (cm) {
+          // Remove the fallback only AFTER CodeMirror is fully constructed.
+          fallbackTa.remove();
+          editor = {
+            getValue: () => cm.getValue(),
+            setValue: (v) => { suppressEditor = true; cm.setValue(v); suppressEditor = false; },
+            hasFocus: () => cm.hasFocus(),
+            setMode: (m) => cm.setOption('mode', m),
+            refresh: () => cm.refresh(),
+            destroy: () => { codeWrap.querySelector('.CodeMirror')?.remove(); },
+          };
+          cm.on('change', () => { if (!suppressEditor) onEditorChange(); });
+          requestAnimationFrame(() => { if (!destroyed) cm.refresh(); });
+        } else {
+          editor = {
+            getValue: () => fallbackTa.value,
+            setValue: (v) => { suppressEditor = true; fallbackTa.value = v; suppressEditor = false; },
+            hasFocus: () => document.activeElement === fallbackTa,
+            setMode: () => {},
+            refresh: () => {},
+            destroy: () => {},
+          };
+          fallbackTa.addEventListener('input', () => { if (!suppressEditor) onEditorChange(); });
+        }
+        // Keep the editor correctly sized across pane switches, mobile
+        // keyboard show/hide, orientation and window resizes.
+        if (typeof ResizeObserver !== 'undefined' && !resizeObs) {
+          resizeObs = new ResizeObserver(() => { if (!destroyed) editor?.refresh?.(); });
+          resizeObs.observe(codeWrap);
+        }
       } finally { editorInitializing = false; }
     }
 
@@ -583,18 +613,35 @@ export function renderBuilderView(root) {
     });
 
     /* ----- panes & viewports ----- */
+    // When the Code pane becomes visible: make sure the editor exists, shows
+    // the active file's CURRENT content, and is measured after layout settles
+    // (a hidden CodeMirror measures 0 and would otherwise render blank).
+    function revealCodeEditor() {
+      initEditor().then(() => {
+        if (destroyed) return;
+        const p = getRow('projects', project.id);
+        if (p && editor && !editor.hasFocus()) {
+          const cur = fileContent(p, activeFile);
+          if (editor.getValue() !== cur) editor.setValue(cur);
+        }
+        updateFileSelect();
+        updateFileMeta();
+        editor?.refresh?.();
+        requestAnimationFrame(() => { if (!destroyed) editor?.refresh?.(); });
+      });
+    }
     function setStagePane(pane) {
       setUI({ stagePane: pane });
       builderEl.dataset.stagePane = pane;
       root.querySelectorAll('.stage-tab').forEach((b) => b.classList.toggle('active', b.dataset.pane === pane));
-      if (pane === 'code') initEditor().then(() => editor?.refresh());
+      if (pane === 'code') revealCodeEditor();
       else if (composedNow() !== lastComposed) refreshPreview();
     }
     function setMobilePane(pane) {
       setUI({ mobileBuilderPane: pane });
       builderEl.dataset.mobilePane = pane;
       root.querySelectorAll('.bmt').forEach((b) => b.classList.toggle('active', b.dataset.pane === pane));
-      if (pane === 'code') initEditor().then(() => editor?.refresh());
+      if (pane === 'code') revealCodeEditor();
       if (pane === 'preview' && composedNow() !== lastComposed) refreshPreview();
       if (pane === 'chat') panel?.focus();
     }

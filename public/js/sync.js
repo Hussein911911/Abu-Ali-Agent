@@ -91,7 +91,7 @@ async function pullSettings() {
   }
 }
 
-function mergeRemote(table, rows) {
+export function mergeRemote(table, rows) {
   let changed = false;
   for (const remote of rows) {
     const local = state[table].find((r) => r.id === remote.id);
@@ -101,11 +101,13 @@ function mergeRemote(table, rows) {
       changed = true;
       continue;
     }
-    const localDirty = !!meta.dirty[table][local.id];
     const remoteNewer = (remote.updated_at || '') > (local.updated_at || '');
-    if (remoteNewer && !(localDirty && !remoteNewer)) {
+    // `_pruned` rows are empty cache shells (localStorage quota pruning) —
+    // always refill them from the cloud, even when timestamps match.
+    if (remoteNewer || local._pruned) {
       if (table === 'images') { remote.status = local.status === 'loading' ? 'loading' : 'ready'; }
       Object.assign(local, remote);
+      delete local._pruned;
       changed = true;
     }
   }
@@ -138,7 +140,9 @@ export async function syncNow(reason = 'manual') {
     for (const table of TABLES) {
       const ids = Object.keys(meta.dirty[table]);
       if (!ids.length) continue;
-      const rows = ids.map((id) => state[table].find((r) => r.id === id)).filter(Boolean).map((r) => rowForUpload(table, r));
+      // Never upload pruned cache shells — they would wipe the real cloud row.
+      const rows = ids.map((id) => state[table].find((r) => r.id === id))
+        .filter((r) => r && !r._pruned).map((r) => rowForUpload(table, r));
       for (let i = 0; i < rows.length; i += 200) {
         await sb.upsertRows(table, rows.slice(i, i + 200));
       }
