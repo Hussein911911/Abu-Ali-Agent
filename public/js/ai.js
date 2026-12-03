@@ -70,7 +70,7 @@ export async function fetchModels(provider) {
   let ids = [];
   if (provider === 'gemini') {
     if (!key) throw new Error('Add your Gemini API key first.');
-    const res = await fetch(`${p.base}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
+    const res = await fetch(`${p.base}/models?pageSize=200`, { headers: { 'x-goog-api-key': key }, signal: timeoutSignal(REQUEST_TIMEOUT) });
     if (!res.ok) throw await apiError(res);
     const j = await res.json();
     ids = (j.models || [])
@@ -79,12 +79,12 @@ export async function fetchModels(provider) {
       .filter((id) => !/embedding|aqa|imagen|tts|live|native-audio|image/i.test(id));
   } else if (provider === 'groq') {
     if (!key) throw new Error('Add your Groq API key first.');
-    const res = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${key}` } });
+    const res = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: timeoutSignal(REQUEST_TIMEOUT) });
     if (!res.ok) throw await apiError(res);
     const j = await res.json();
     ids = (j.data || []).map((m) => m.id).filter((id) => !/whisper|guard|embed|tts/i.test(id));
   } else {
-    const res = await fetch(`${p.base}/models`);
+    const res = await fetch(`${p.base}/models`, { signal: timeoutSignal(REQUEST_TIMEOUT) });
     if (!res.ok) throw await apiError(res);
     const j = await res.json();
     ids = (j.data || []).map((m) => m.id);
@@ -121,13 +121,25 @@ RULES:
 2. The result must be production-quality: modern, beautiful, fully responsive (mobile-first), accessible, with real content — NEVER placeholders, TODOs or unfinished sections.
 3. You may use CDN libraries (e.g. Tailwind, Chart.js, Three.js, Font Awesome) and remote images. For AI images use https://image.pollinations.ai/prompt/{url-encoded prompt}. Prefer elegant dark themes with gold and neon-blue accents unless the user wants otherwise.
 4. The preview runs in a sandboxed iframe: do not rely on window.top, document.cookie, or external navigation. localStorage is polyfilled — you may use it.
-5. When editing, you receive the current index.html; return the FULL updated file, keeping every existing feature unless asked to remove it.
-6. Keep prose OUTSIDE the code block to 1–3 short sentences (what you built/changed). Reply in the user's language.
-7. If the user only asks a question (no build/edit request), answer normally without a code block.`;
+5. When editing, you receive the current project files; return the FULL updated file(s), keeping every existing feature unless asked to remove it.
+6. Prefer a single self-contained index.html. If separate files are genuinely needed, emit each as its own fenced block (\`\`\`css → styles.css, \`\`\`js → script.js) or wrap it in <file name="styles.css">…</file> tags — the studio saves and previews them automatically.
+7. Keep prose OUTSIDE code blocks to 1–3 short sentences (what you built/changed). Reply in the user's language.
+8. If the user only asks a question (no build/edit request), answer normally without a code block.`;
+
+const FIRST_TOKEN_TIMEOUT = 90_000; // model may "think" before the first token
+const IDLE_TIMEOUT = 60_000;        // then tokens must keep arriving
+const REQUEST_TIMEOUT = 25_000;     // non-streaming API calls
+
+const timeoutSignal = (ms) =>
+  (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function')
+    ? AbortSignal.timeout(ms) : undefined;
 
 /**
  * Stream a chat completion. messages: [{role:'user'|'assistant', content}]
  * Calls onToken(textChunk) as tokens arrive; returns the full text.
+ *
+ * A watchdog aborts stalled requests (no first token / no tokens for a while)
+ * so the UI never hangs: timeouts surface as clear, actionable errors.
  */
 export async function streamChat({ provider, model, system, messages, signal, onToken }) {
   const p = PROVIDERS[provider];
@@ -138,8 +150,43 @@ export async function streamChat({ provider, model, system, messages, signal, on
     err.code = 'NO_KEY';
     throw err;
   }
-  if (provider === 'gemini') return streamGemini({ key, model, system, messages, signal, onToken });
-  return streamOpenAICompatible({ provider, key, model, system, messages, signal, onToken });
+
+  const wd = new AbortController();
+  let timedOut = false;
+  let timer = null;
+  const arm = (ms) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { timedOut = true; wd.abort(); }, ms);
+  };
+  const onExternalAbort = () => wd.abort();
+  if (signal) {
+    if (signal.aborted) wd.abort();
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  arm(FIRST_TOKEN_TIMEOUT);
+  const wrappedToken = (t) => { arm(IDLE_TIMEOUT); onToken?.(t); };
+
+  try {
+    if (provider === 'gemini') {
+      return await streamGemini({ key, model, system, messages, signal: wd.signal, onToken: wrappedToken });
+    }
+    return await streamOpenAICompatible({ provider, key, model, system, messages, signal: wd.signal, onToken: wrappedToken });
+  } catch (err) {
+    if (timedOut) {
+      const e = new Error(`${p.label} timed out — the model stopped responding. Try again, or switch to another model.`);
+      e.code = 'TIMEOUT';
+      throw e;
+    }
+    if (err instanceof TypeError) {
+      const e = new Error(`Network error reaching ${p.label} — check your connection and try again.`);
+      e.code = 'NETWORK';
+      throw e;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener?.('abort', onExternalAbort);
+  }
 }
 
 async function readSSE(res, onData) {
@@ -234,18 +281,18 @@ export async function testProvider(provider, key) {
   const p = PROVIDERS[provider];
   if (!key) throw new Error('Enter a key first.');
   if (provider === 'gemini') {
-    const res = await fetch(`${p.base}/models?pageSize=1`, { headers: { 'x-goog-api-key': key } });
+    const res = await fetch(`${p.base}/models?pageSize=1`, { headers: { 'x-goog-api-key': key }, signal: timeoutSignal(REQUEST_TIMEOUT) });
     if (!res.ok) throw await apiError(res);
     return 'Key works ✓';
   }
   if (provider === 'openrouter') {
-    const res = await fetch(`${p.base}/auth/key`, { headers: { Authorization: `Bearer ${key}` } });
+    const res = await fetch(`${p.base}/auth/key`, { headers: { Authorization: `Bearer ${key}` }, signal: timeoutSignal(REQUEST_TIMEOUT) });
     if (!res.ok) throw await apiError(res);
     const j = await res.json().catch(() => ({}));
     const limit = j.data?.limit_remaining;
     return limit != null ? `Key works ✓ (remaining credit: $${Number(limit).toFixed(2)})` : 'Key works ✓';
   }
-  const res = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${key}` } });
+  const res = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: timeoutSignal(REQUEST_TIMEOUT) });
   if (!res.ok) throw await apiError(res);
   const j = await res.json().catch(() => ({}));
   return `Key works ✓ (${(j.data || []).length} models available)`;

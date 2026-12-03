@@ -91,10 +91,13 @@ export async function ensureRepo(project) {
   }
 }
 
+const encodePath = (p) => p.split('/').map(encodeURIComponent).join('/');
+
 async function putFile(owner, repo, branch, path, content, message) {
+  const enc = encodePath(path);
   let sha;
   try {
-    const existing = await gh(`/repos/${owner}/${repo}/contents/${encodeURIComponent(path)}?ref=${encodeURIComponent(branch)}`);
+    const existing = await gh(`/repos/${owner}/${repo}/contents/${enc}?ref=${encodeURIComponent(branch)}`);
     sha = existing?.sha;
   } catch (e) {
     if (e.status !== 404) throw e;
@@ -102,13 +105,13 @@ async function putFile(owner, repo, branch, path, content, message) {
   const body = { message, content: b64FromText(content), branch };
   if (sha) body.sha = sha;
   try {
-    return await gh(`/repos/${owner}/${repo}/contents/${encodeURIComponent(path)}`, { method: 'PUT', body });
+    return await gh(`/repos/${owner}/${repo}/contents/${enc}`, { method: 'PUT', body });
   } catch (e) {
     if (e.status === 409) {
       // SHA conflict (concurrent update) — refetch and retry once.
-      const existing = await gh(`/repos/${owner}/${repo}/contents/${encodeURIComponent(path)}?ref=${encodeURIComponent(branch)}`);
+      const existing = await gh(`/repos/${owner}/${repo}/contents/${enc}?ref=${encodeURIComponent(branch)}`);
       body.sha = existing?.sha;
-      return await gh(`/repos/${owner}/${repo}/contents/${encodeURIComponent(path)}`, { method: 'PUT', body });
+      return await gh(`/repos/${owner}/${repo}/contents/${enc}`, { method: 'PUT', body });
     }
     throw e;
   }
@@ -119,7 +122,10 @@ async function putFile(owner, repo, branch, path, content, message) {
  * Updates project.github_repo. Returns {repo, url}.
  */
 export async function pushProject(project, { onStatus } = {}) {
-  if (!project.html || !project.html.trim()) throw new Error('Nothing to push yet — the project is empty.');
+  const extraFiles = Object.entries(project.files || {}).filter(([, c]) => c && c.trim());
+  if ((!project.html || !project.html.trim()) && !extraFiles.length) {
+    throw new Error('Nothing to push yet — the project is empty.');
+  }
   onStatus?.('Preparing repository…');
   const repo = await ensureRepo(project);
   const owner = repo.owner?.login || repo.full_name.split('/')[0];
@@ -127,7 +133,11 @@ export async function pushProject(project, { onStatus } = {}) {
   const stamp = new Date().toISOString().replace('T', ' ').slice(0, 16);
 
   onStatus?.('Pushing index.html…');
-  await putFile(owner, repo.name, branch, 'index.html', project.html, `Update ${project.name} — ${stamp}`);
+  await putFile(owner, repo.name, branch, 'index.html', project.html || '', `Update ${project.name} — ${stamp}`);
+  for (const [name, content] of extraFiles) {
+    onStatus?.(`Pushing ${name}…`);
+    await putFile(owner, repo.name, branch, name, content, `Update ${name} — ${stamp}`);
+  }
 
   if (repo.created) {
     const readme = `# ${project.name}\n\nBuilt with **Abu Ali Studio** — personal AI website builder.\n\nOpen \`index.html\` in a browser, or enable GitHub Pages to host it.\n\nLast pushed: ${stamp} UTC\n`;

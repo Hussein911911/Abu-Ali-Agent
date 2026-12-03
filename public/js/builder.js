@@ -8,6 +8,7 @@ import { icon } from './icons.js';
 import { toast, confirmModal, promptModal, modal } from './ui.js';
 import { renderChatPanel } from './chat.js';
 import { pushProject, enablePages } from './github.js';
+import { composeProjectHtml } from './codeextract.js';
 
 const STARTER_HTML = `<!doctype html>
 <html lang="en">
@@ -63,6 +64,7 @@ function loadCodeMirror() {
     link.href = base + 'codemirror.css';
     document.head.appendChild(link);
     const files = ['codemirror.js', 'mode/xml/xml.js', 'mode/javascript/javascript.js', 'mode/css/css.js', 'mode/htmlmixed/htmlmixed.js', 'addon/selection/active-line.js', 'addon/edit/closetag.js', 'addon/edit/closebrackets.js'];
+    setTimeout(() => resolve(false), 10000); // never hang the Code tab
     let i = 0;
     const next = () => {
       if (i >= files.length) { resolve(true); return; }
@@ -85,7 +87,8 @@ export function renderBuilderView(root) {
   let panel = null;
   let editor = null;
   let offs = [];
-  let lastRenderedHtml = null;
+  let lastComposed = null;
+  let activeFile = 'index.html';
   let suppressEditor = false;
   let destroyed = false;
 
@@ -146,6 +149,7 @@ export function renderBuilderView(root) {
     const project = activeProject();
     if (!project) { mountEmpty(); return; }
     cleanupInner();
+    activeFile = 'index.html';
     setUI({ projectId: project.id });
 
     const projects = sortedRows('projects');
@@ -179,6 +183,7 @@ export function renderBuilderView(root) {
                 <button class="stage-tab ${state.ui.stagePane === 'preview' ? 'active' : ''}" data-pane="preview">${icon('eye')} Preview</button>
                 <button class="stage-tab ${state.ui.stagePane === 'code' ? 'active' : ''}" data-pane="code">${icon('code')} Code</button>
               </div>
+              <select class="inp file-select" title="Project file" hidden></select>
               <div class="viewport-group">
                 ${Object.entries(VIEWPORTS).map(([id, v]) => `<button class="icon-btn vp-btn ${state.ui.viewport === id ? 'active' : ''}" data-vp="${id}" title="${v.label}">${icon(id === 'desktop' ? 'monitor' : id)}</button>`).join('')}
                 <button class="icon-btn refresh-preview-btn" title="Reload preview">${icon('refresh')}</button>
@@ -201,15 +206,44 @@ export function renderBuilderView(root) {
     const codeWrap = root.querySelector('.stage-code');
     const pushBtn = root.querySelector('.push-btn');
 
-    /* ----- preview ----- */
+    /* ----- preview (composes index.html + any css/js files) ----- */
+    const fileSelect = root.querySelector('.file-select');
     const refreshPreview = () => {
       const p = getRow('projects', project.id);
       if (!p) return;
-      iframe.srcdoc = withShim(p.html || '');
-      lastRenderedHtml = p.html;
+      const composed = composeProjectHtml(p);
+      iframe.srcdoc = withShim(composed);
+      lastComposed = composed;
     };
     const refreshPreviewThrottled = throttle(refreshPreview, 1100);
     refreshPreview();
+
+    const composedNow = () => {
+      const p = getRow('projects', project.id);
+      return p ? composeProjectHtml(p) : '';
+    };
+    const fileContent = (p, name) => name === 'index.html' ? (p.html || '') : ((p.files || {})[name] || '');
+    const modeForFile = (name) => /\.css$/i.test(name) ? 'css' : /\.(js|mjs|jsx)$/i.test(name) ? 'javascript' : 'htmlmixed';
+
+    function updateFileSelect() {
+      const p = getRow('projects', project.id);
+      if (!p) return;
+      const names = ['index.html', ...Object.keys(p.files || {}).sort()];
+      if (!names.includes(activeFile)) activeFile = 'index.html';
+      fileSelect.hidden = names.length < 2;
+      fileSelect.innerHTML = names.map((n) => `<option value="${esc(n)}" ${n === activeFile ? 'selected' : ''}>${esc(n)}</option>`).join('');
+    }
+    updateFileSelect();
+    fileSelect.addEventListener('change', () => {
+      activeFile = fileSelect.value;
+      const p = getRow('projects', project.id);
+      if (editor && p) {
+        editor.setValue(fileContent(p, activeFile));
+        editor.setMode?.(modeForFile(activeFile));
+      } else if (p) {
+        fallbackTa.value = fileContent(p, activeFile);
+      }
+    });
 
     function previewVisible() {
       if (isMobileViewport()) return state.ui.mobileBuilderPane === 'preview';
@@ -218,7 +252,7 @@ export function renderBuilderView(root) {
 
     /* ----- code editor ----- */
     const fallbackTa = root.querySelector('.code-fallback');
-    fallbackTa.value = project.html || '';
+    fallbackTa.value = fileContent(project, activeFile);
 
     async function initEditor() {
       if (editor || destroyed) return;
@@ -229,8 +263,8 @@ export function renderBuilderView(root) {
       if (ok && window.CodeMirror) {
         fallbackTa.remove();
         const cm = window.CodeMirror(codeWrap, {
-          value: p.html || '',
-          mode: 'htmlmixed',
+          value: fileContent(p, activeFile),
+          mode: modeForFile(activeFile),
           theme: 'abuali',
           lineNumbers: true,
           lineWrapping: true,
@@ -245,6 +279,7 @@ export function renderBuilderView(root) {
           getValue: () => cm.getValue(),
           setValue: (v) => { suppressEditor = true; cm.setValue(v); suppressEditor = false; },
           hasFocus: () => cm.hasFocus(),
+          setMode: (m) => cm.setOption('mode', m),
           refresh: () => cm.refresh(),
           destroy: () => { codeWrap.querySelector('.CodeMirror')?.remove(); },
         };
@@ -254,6 +289,7 @@ export function renderBuilderView(root) {
           getValue: () => fallbackTa.value,
           setValue: (v) => { suppressEditor = true; fallbackTa.value = v; suppressEditor = false; },
           hasFocus: () => document.activeElement === fallbackTa,
+          setMode: () => {},
           refresh: () => {},
           destroy: () => {},
         };
@@ -265,21 +301,63 @@ export function renderBuilderView(root) {
       if (!editor || suppressEditor) return;
       const value = editor.getValue();
       const p = getRow('projects', project.id);
-      if (!p || value === p.html) return;
-      patchRow('projects', project.id, { html: value });
+      if (!p) return;
+      if (activeFile === 'index.html') {
+        if (value !== p.html) patchRow('projects', project.id, { html: value });
+      } else if (value !== (p.files || {})[activeFile]) {
+        patchRow('projects', project.id, { files: { ...(p.files || {}), [activeFile]: value } });
+      }
     }, 600);
 
-    /* ----- AI code application ----- */
-    function applyAiCode(html, { streaming: isStreaming }) {
+    /* ----- AI code application (auto: streaming + final; manual: button) ----- */
+    function showPreviewPane() {
+      setStagePane('preview');
+      if (isMobileViewport()) setMobilePane('preview');
+    }
+
+    function applyAiCode(artifacts, { streaming: isStreaming, manual = false } = {}) {
       const p = getRow('projects', project.id);
-      if (!p || html === p.html) return;
-      patchRow('projects', project.id, { html }, { silent: isStreaming });
-      if (editor && !editor.hasFocus() && editor.getValue() !== html) editor.setValue(html);
-      if (previewVisible()) {
-        if (isStreaming) refreshPreviewThrottled();
-        else refreshPreview();
+      if (!p || !artifacts || !artifacts.found) return;
+      const patch = {};
+      if (artifacts.html != null && artifacts.html !== p.html) patch.html = artifacts.html;
+      const mergedFiles = { ...(p.files || {}) };
+      let filesChanged = false;
+      for (const [name, content] of Object.entries(artifacts.files || {})) {
+        if (mergedFiles[name] !== content) { mergedFiles[name] = content; filesChanged = true; }
       }
-      if (!isStreaming) toast('Site updated ✨', 'success', 2000);
+      if (filesChanged) patch.files = mergedFiles;
+
+      if (Object.keys(patch).length) {
+        // Saves to state + localStorage instantly; the sync engine mirrors the
+        // row (html + files) to Supabase automatically.
+        patchRow('projects', project.id, patch, { silent: isStreaming });
+        const fresh = getRow('projects', project.id);
+        updateFileSelect();
+        if (editor && !editor.hasFocus()) {
+          const cur = fileContent(fresh, activeFile);
+          if (editor.getValue() !== cur) editor.setValue(cur);
+        } else if (!editor) {
+          fallbackTa.value = fileContent(fresh, activeFile);
+        }
+      }
+
+      if (isStreaming) {
+        if (previewVisible()) refreshPreviewThrottled();
+        return;
+      }
+      // Final / manual pass: ALWAYS refresh the iframe — even when the Preview
+      // pane is hidden — so the site renders the instant the user opens it.
+      refreshPreview();
+      if (manual) {
+        showPreviewPane();
+        toast('Code applied to the project ✨', 'success', 2200);
+      } else {
+        toast(filesChanged && patch.html == null ? 'Project files updated ✨' : 'Site updated ✨', 'success', 2000);
+        // On mobile, jump from Chat to Preview so the result is instantly visible.
+        if (isMobileViewport() && state.ui.mobileBuilderPane === 'chat' && Object.keys(patch).length) {
+          setMobilePane('preview');
+        }
+      }
     }
 
     /* ----- chat panel ----- */
@@ -287,7 +365,15 @@ export function renderBuilderView(root) {
       mode: 'build',
       projectId: project.id,
       compact: true,
-      getCurrentHtml: () => getRow('projects', project.id)?.html || '',
+      getCurrentHtml: () => {
+        const p = getRow('projects', project.id);
+        if (!p) return '';
+        let ctx = '```html\n' + (p.html || '') + '\n```';
+        for (const [name, content] of Object.entries(p.files || {})) {
+          ctx += `\n\n<file name="${name}">\n${content}\n</file>`;
+        }
+        return ctx;
+      },
       onCode: applyAiCode,
     });
 
@@ -325,7 +411,7 @@ export function renderBuilderView(root) {
       pushBtn.innerHTML = `<span class="spinner"></span><span class="btn-label">Pushing…</span>`;
       try {
         const { url } = await pushProject(p);
-        lastPushedHtml.set(project.id, p.html);
+        lastPushedHtml.set(project.id, JSON.stringify([p.html, p.files || {}]));
         if (manual) toast(`Pushed to ${url.replace('https://github.com/', '')} ✓`, 'success');
         else toast('Auto-pushed to GitHub ✓', 'success', 2200);
         renderRepoChip();
@@ -344,7 +430,9 @@ export function renderBuilderView(root) {
       autoPushTimers.set(project.id, setTimeout(() => {
         const p = getRow('projects', project.id);
         if (!p || destroyed) return;
-        if (p.html && p.html !== lastPushedHtml.get(project.id)) doPush(false);
+        const key = JSON.stringify([p.html, p.files || {}]);
+        const hasContent = (p.html && p.html.trim()) || Object.keys(p.files || {}).length;
+        if (hasContent && key !== lastPushedHtml.get(project.id)) doPush(false);
       }, 6000));
     }
 
@@ -356,8 +444,12 @@ export function renderBuilderView(root) {
       if (changed?.removed && changed.id === project.id) { mount(); return; }
       const p = getRow('projects', project.id);
       if (!p) { mount(); return; }
-      if (p.html !== lastRenderedHtml) {
-        if (editor && !editor.hasFocus() && editor.getValue() !== p.html) editor.setValue(p.html);
+      updateFileSelect();
+      if (composeProjectHtml(p) !== lastComposed) {
+        if (editor && !editor.hasFocus()) {
+          const cur = fileContent(p, activeFile);
+          if (editor.getValue() !== cur) editor.setValue(cur);
+        }
         if (previewVisible()) refreshPreviewThrottled();
         scheduleAutoPush();
       }
@@ -396,12 +488,12 @@ export function renderBuilderView(root) {
     });
     root.querySelector('.download-btn').addEventListener('click', () => {
       const p = getRow('projects', project.id);
-      downloadText(p.html || '', 'index.html', 'text/html;charset=utf-8');
-      toast('index.html downloaded', 'success', 2000);
+      downloadText(composeProjectHtml(p), 'index.html', 'text/html;charset=utf-8');
+      toast('index.html downloaded (styles/scripts inlined)', 'success', 2500);
     });
     root.querySelector('.open-btn').addEventListener('click', () => {
       const p = getRow('projects', project.id);
-      const blob = new Blob([p.html || ''], { type: 'text/html' });
+      const blob = new Blob([composeProjectHtml(p)], { type: 'text/html' });
       const url = URL.createObjectURL(blob);
       const w = window.open(url, '_blank');
       if (!w) toast('Popup blocked — allow popups to open the preview', 'warn');
@@ -414,14 +506,14 @@ export function renderBuilderView(root) {
       builderEl.dataset.stagePane = pane;
       root.querySelectorAll('.stage-tab').forEach((b) => b.classList.toggle('active', b.dataset.pane === pane));
       if (pane === 'code') initEditor().then(() => editor?.refresh());
-      else if (previewVisible() && lastRenderedHtml !== getRow('projects', project.id)?.html) refreshPreview();
+      else if (composedNow() !== lastComposed) refreshPreview();
     }
     function setMobilePane(pane) {
       setUI({ mobileBuilderPane: pane });
       builderEl.dataset.mobilePane = pane;
       root.querySelectorAll('.bmt').forEach((b) => b.classList.toggle('active', b.dataset.pane === pane));
       if (pane === 'code') initEditor().then(() => editor?.refresh());
-      if (pane === 'preview' && lastRenderedHtml !== getRow('projects', project.id)?.html) refreshPreview();
+      if (pane === 'preview' && composedNow() !== lastComposed) refreshPreview();
       if (pane === 'chat') panel?.focus();
     }
     root.querySelectorAll('.stage-tab').forEach((b) => b.addEventListener('click', () => setStagePane(b.dataset.pane)));

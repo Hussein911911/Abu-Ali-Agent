@@ -23,7 +23,7 @@ function status(s, extra = {}) {
 }
 
 const COLUMNS = {
-  projects: ['id', 'name', 'html', 'github_repo', 'github_pages_url', 'created_at', 'updated_at'],
+  projects: ['id', 'name', 'html', 'files', 'github_repo', 'github_pages_url', 'created_at', 'updated_at'],
   conversations: ['id', 'title', 'mode', 'project_id', 'provider', 'model', 'created_at', 'updated_at'],
   messages: ['id', 'conversation_id', 'role', 'content', 'created_at', 'updated_at'],
   images: ['id', 'prompt', 'url', 'storage_path', 'width', 'height', 'model', 'seed', 'project_id', 'created_at', 'updated_at'],

@@ -1,4 +1,5 @@
 /** Shared utilities — no DOM access at import time. */
+import { extractCodeArtifacts } from './codeextract.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -149,20 +150,10 @@ export async function copyText(text) {
   }
 }
 
-/** Extract the last complete (or in-progress) HTML code block from AI output. */
+/** Extract the latest HTML document from AI output (delegates to the robust
+ *  multi-format extractor in codeextract.js — fences, <file> tags, bare HTML). */
 export function extractHtml(text) {
-  if (!text) return null;
-  const fences = [...text.matchAll(/```([a-zA-Z0-9_-]*)[^\S\n]*\n([\s\S]*?)(?:```|$)/g)];
-  let best = null;
-  for (const m of fences) {
-    const lang = (m[1] || '').toLowerCase();
-    const body = m[2] || '';
-    const looksHtml = /^\s*(<!doctype html|<html|<head|<body|<!--)/i.test(body);
-    if (lang === 'html' || lang === 'htm' || (!lang && looksHtml)) best = body;
-  }
-  if (best == null) return null;
-  const trimmed = best.trim();
-  return trimmed.length ? trimmed : null;
+  return extractCodeArtifacts(text).html;
 }
 
 export function randomSeed() {

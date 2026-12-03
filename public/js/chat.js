@@ -4,8 +4,9 @@
  * In build mode it streams HTML into the live preview via onCode().
  */
 import { state, on, setUI, createConversation, addMessage, patchRow, putRow, getRow,
-  messagesFor, deleteConversation, sortedRows, createProject } from './store.js';
-import { esc, fmtClock, timeAgo, copyText, extractHtml, throttle, b64ToText, debounce } from './util.js';
+  messagesFor, deleteConversation, removeRow, sortedRows, createProject } from './store.js';
+import { esc, fmtClock, timeAgo, copyText, throttle, b64ToText } from './util.js';
+import { extractCodeArtifacts, artifactsFromCodeBlock } from './codeextract.js';
 import { icon, LOGO_SVG } from './icons.js';
 import { toast, confirmModal, popover, closePopovers } from './ui.js';
 import { renderMarkdown } from './markdown.js';
@@ -82,6 +83,7 @@ const SUGGESTIONS = [
 export function renderChatPanel(root, opts = {}) {
   const mode = opts.mode || 'chat';
   const compact = !!opts.compact;
+  const mdOpts = { builderButtons: mode === 'build' };
   let conv = resolveConversation();
   let controller = null;
   let streaming = false;
@@ -110,6 +112,10 @@ export function renderChatPanel(root, opts = {}) {
         <button class="model-pill" title="Switch model">${icon('bolt')}<span class="model-pill-text"></span>${icon('chevronDown')}</button>
       </div>
       <div class="messages" aria-live="polite"></div>
+      <div class="chat-error" hidden>
+        ${icon('alert')}<span class="chat-error-text"></span>
+        <button class="chat-error-x icon-btn" title="Dismiss">${icon('x')}</button>
+      </div>
       <div class="composer">
         <div class="composer-box">
           <textarea class="composer-input" rows="1" dir="auto"
@@ -126,6 +132,15 @@ export function renderChatPanel(root, opts = {}) {
   const titleEl = root.querySelector('.chat-title');
   const modelPill = root.querySelector('.model-pill');
   const modelText = root.querySelector('.model-pill-text');
+  const errorBar = root.querySelector('.chat-error');
+  const errorText = root.querySelector('.chat-error-text');
+
+  function showError(msg) {
+    errorText.textContent = msg;
+    errorBar.hidden = false;
+  }
+  function hideError() { errorBar.hidden = true; }
+  errorBar.querySelector('.chat-error-x').addEventListener('click', hideError);
 
   function currentProviderModel() {
     return {
@@ -163,7 +178,7 @@ export function renderChatPanel(root, opts = {}) {
 
   function messageHtml(m) {
     const body = m.role === 'assistant'
-      ? (m.content ? renderMarkdown(m.content) : `<span class="typing-dots"><i></i><i></i><i></i></span>`)
+      ? (m.content ? renderMarkdown(m.content, mdOpts) : `<span class="typing-dots"><i></i><i></i><i></i></span>`)
       : esc(m.content).replace(/\n/g, '<br>');
     return `
       <div class="msg msg-${m.role}" data-id="${m.id}">
@@ -239,9 +254,18 @@ export function renderChatPanel(root, opts = {}) {
     const useBtn = e.target.closest('.use-in-builder');
     if (useBtn) {
       const block = useBtn.closest('.md-codeblock');
-      const html = b64ToText(block.dataset.code);
-      if (mode === 'build') applyCode(html, false);
-      else opts.onUseHtml?.(html);
+      const code = b64ToText(block.dataset.code);
+      const lang = block.dataset.lang || '';
+      if (mode === 'build') {
+        // Manual fallback: load this block into the active project and jump to Preview.
+        const artifacts = artifactsFromCodeBlock(lang, code);
+        if (artifacts.found) applyCode(artifacts, { streaming: false, manual: true });
+        else toast('This code block is not a website file (HTML/CSS/JS).', 'info', 3000);
+      } else {
+        const artifacts = artifactsFromCodeBlock(lang, code);
+        if (artifacts.html) opts.onUseHtml?.(artifacts.html);
+        else toast('Open a project in the Builder tab to add CSS/JS files to it.', 'info', 3500);
+      }
       return;
     }
     const msgCopy = e.target.closest('.msg-copy');
@@ -259,12 +283,21 @@ export function renderChatPanel(root, opts = {}) {
 
   const streamPreview = throttle((text) => {
     if (mode !== 'build') return;
-    const html = extractHtml(text);
-    if (html) applyCode(html, true);
+    try {
+      const artifacts = extractCodeArtifacts(text);
+      if (artifacts.found) applyCode(artifacts, { streaming: true });
+    } catch (e) {
+      console.error('[builder] live code apply failed', e);
+    }
   }, 1000);
 
-  function applyCode(html, streamingUpdate) {
-    opts.onCode?.(html, { streaming: streamingUpdate });
+  function applyCode(artifacts, meta) {
+    try {
+      opts.onCode?.(artifacts, meta);
+    } catch (e) {
+      console.error('[builder] code apply failed', e);
+      toast(`Could not apply code: ${e.message}`, 'error', 5000);
+    }
   }
 
   function setStreamingUI(on_) {
@@ -288,6 +321,7 @@ export function renderChatPanel(root, opts = {}) {
     }
     input.value = '';
     autosize();
+    hideError();
 
     addMessage(conv.id, 'user', text);
     const assistant = addMessage(conv.id, 'assistant', '');
@@ -301,13 +335,13 @@ export function renderChatPanel(root, opts = {}) {
       .map((m) => ({ role: m.role, content: m.content }));
 
     if (mode === 'build') {
-      const currentHtml = opts.getCurrentHtml?.() || '';
-      if (currentHtml.trim() && history.length) {
+      const currentCode = opts.getCurrentHtml?.() || '';
+      if (currentCode.trim() && history.length) {
         const last = history[history.length - 1];
         if (last.role === 'user') {
           history = [...history.slice(0, -1), {
             role: 'user',
-            content: `Current index.html:\n\`\`\`html\n${currentHtml}\n\`\`\`\n\nRequest: ${last.content}`,
+            content: `Current project files:\n${currentCode}\n\nRequest: ${last.content}`,
           }];
         }
       }
@@ -318,7 +352,7 @@ export function renderChatPanel(root, opts = {}) {
     const bubble = messagesEl.querySelector(`.msg[data-id="${assistant.id}"] .msg-content`);
     let acc = '';
     const paintBubble = throttle(() => {
-      if (bubble) { bubble.innerHTML = renderMarkdown(acc); scrollBottom(); }
+      if (bubble) { bubble.innerHTML = renderMarkdown(acc, mdOpts); scrollBottom(); }
     }, 120);
     const persistPartial = throttle(() => {
       const row = getRow('messages', assistant.id);
@@ -331,24 +365,42 @@ export function renderChatPanel(root, opts = {}) {
         system: mode === 'build' ? BUILD_SYSTEM : CHAT_SYSTEM,
         messages: history,
         signal: controller.signal,
-        onToken: (t) => { acc += t; paintBubble(); persistPartial(); streamPreview(acc); },
+        onToken: (t) => {
+          acc += t;
+          try { paintBubble(); } catch (e) { console.error('[chat] paint failed', e); }
+          persistPartial();
+          streamPreview(acc);
+        },
       });
       acc = full || acc;
       patchRow('messages', assistant.id, { content: acc });
       if (mode === 'build') {
-        const html = extractHtml(acc);
-        if (html) applyCode(html, false);
+        // Guaranteed final pass: extract every artifact from the COMPLETE
+        // response (fences, <file> tags, bare HTML) into the active project.
+        const artifacts = extractCodeArtifacts(acc);
+        if (artifacts.found) applyCode(artifacts, { streaming: false });
       }
     } catch (err) {
       if (err.name === 'AbortError') {
-        if (acc.trim()) patchRow('messages', assistant.id, { content: acc + '\n\n*(stopped)*' });
-        else patchRow('messages', assistant.id, { content: '*(stopped)*' });
-      } else {
-        // Remove the empty placeholder and surface the error.
-        const row = getRow('messages', assistant.id);
-        if (row && !row.content) {
-          state.messages = state.messages.filter((m) => m.id !== assistant.id);
+        patchRow('messages', assistant.id, { content: acc.trim() ? acc + '\n\n*(stopped)*' : '*(stopped)*' });
+        // Still apply whatever code already streamed in before the stop.
+        if (mode === 'build' && acc.trim()) {
+          const artifacts = extractCodeArtifacts(acc);
+          if (artifacts.found) applyCode(artifacts, { streaming: false });
         }
+      } else {
+        // Keep any partial answer; drop the placeholder only when empty.
+        // removeRow tombstones it so a half-synced placeholder can't resurrect.
+        if (acc.trim()) {
+          patchRow('messages', assistant.id, { content: acc + '\n\n*(generation interrupted)*' });
+          if (mode === 'build') {
+            const artifacts = extractCodeArtifacts(acc);
+            if (artifacts.found) applyCode(artifacts, { streaming: false });
+          }
+        } else {
+          removeRow('messages', assistant.id, { silent: true });
+        }
+        showError(err.message || 'The model request failed.');
         toast(err.message, 'error', 6000);
         if (err.code === 'NO_KEY') {
           window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'settings' }));
