@@ -27,11 +27,20 @@ for (const key of ['window', 'document', 'localStorage', 'location', 'history',
     Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
   } catch { /* read-only Node globals */ }
 }
-if (!globalThis.navigator) {
-  Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
-}
-globalThis.matchMedia = window.matchMedia = window.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {} }));
-window.matchMedia = globalThis.matchMedia;
+// Node ≥21 ships its own `navigator` global — force jsdom's so clipboard etc. work.
+Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true });
+let mobileMock = false;
+const mm = (q) => ({
+  matches: /max-width:\s*860px/.test(String(q)) ? mobileMock : false,
+  media: q, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {},
+});
+globalThis.matchMedia = window.matchMedia = mm;
+
+// Clipboard stub so copy actions are assertable.
+let copiedText = null;
+Object.defineProperty(window.navigator, 'clipboard', {
+  value: { writeText: async (t) => { copiedText = t; } }, configurable: true,
+});
 
 // Controllable fetch mock: tests install a handler; everything else is blocked.
 let fetchHandler = null;
@@ -58,13 +67,14 @@ const check = (name, cond) => {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Build a mock SSE chat-completions response from text chunks. */
-function sseResponse(chunks) {
+function sseResponse(chunks, finish = 'stop') {
   const enc = new TextEncoder();
   const stream = new ReadableStream({
     start(controller) {
       for (const c of chunks) {
         controller.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: c } }] })}\n\n`));
       }
+      controller.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: finish }] })}\n\n`));
       controller.enqueue(enc.encode('data: [DONE]\n\n'));
       controller.close();
     },
@@ -73,7 +83,17 @@ function sseResponse(chunks) {
 }
 
 console.log('— extractor unit checks —');
-const { extractCodeArtifacts, artifactsFromCodeBlock, composeProjectHtml, sanitizeFileName } = await import('../public/js/codeextract.js');
+const { extractCodeArtifacts, artifactsFromCodeBlock, composeProjectHtml, sanitizeFileName, splitCodeSegments } = await import('../public/js/codeextract.js');
+
+const segs1 = splitCodeSegments('Intro text.\n```html\n<html>x</html>\n```\nOutro text.');
+check('segments: prose/code/prose order', segs1.length === 3 && segs1[0].type === 'prose' && segs1[1].type === 'code' && segs1[2].type === 'prose');
+check('segments: closed fence complete + mapped name', segs1[1].complete === true && segs1[1].name === 'index.html');
+const segs2 = splitCodeSegments('```html\n<html>partial');
+check('segments: unclosed fence flagged incomplete', segs2[0].complete === false);
+const segs3 = splitCodeSegments('<file name="styles.css">a{b:c}\n</file>');
+check('segments: file tag complete + named', segs3[0].complete === true && segs3[0].name === 'styles.css');
+const segs4 = splitCodeSegments('```python\nprint(1)\n```');
+check('segments: non-project language → name null', segs4[0].name === null);
 
 const a1 = extractCodeArtifacts('Here you go:\n```html\n<!doctype html><html><body>Hi</body></html>\n```\nEnjoy!');
 check('fenced html', a1.found && a1.html === '<!doctype html><html><body>Hi</body></html>');
@@ -117,6 +137,16 @@ const mdCss = renderMarkdown('```css\na{b:c}\n```', { builderButtons: true });
 check('css block gets Add-to-project button in Builder', mdCss.includes('use-in-builder') && mdCss.includes('Add to project'));
 const mdCssChat = renderMarkdown('```css\na{b:c}\n```', {});
 check('css block has no builder button in Chat', !mdCssChat.includes('use-in-builder'));
+const { renderBuilderMessage } = await import('../public/js/markdown.js');
+const bm = renderBuilderMessage('Built your site!\n```html\n<!doctype html><html><body>SECRET-CODE</body></html>\n```\nEnjoy.');
+check('builder message: artifact card instead of raw code', bm.includes('artifact-card') && bm.includes('index.html') && !bm.includes('<pre>'));
+check('builder message: raw code not visible in bubble', !bm.includes('SECRET-CODE</body>') && bm.includes('data-code='));
+check('builder message: prose kept', bm.includes('Built your site!') && bm.includes('Enjoy.'));
+check('builder message: quick actions present', bm.includes('artifact-preview') && bm.includes('artifact-code') && bm.includes('artifact-copy'));
+const bmPartial = renderBuilderMessage('```html\n<html>partial', { streaming: false });
+check('builder message: incomplete card flagged', bmPartial.includes('artifact-partial') && bmPartial.includes('cut short'));
+const bmPy = renderBuilderMessage('```python\nprint(1)\n```');
+check('builder message: non-web snippet collapsed', bmPy.includes('code-collapse') && !bmPy.includes('artifact-card'));
 check('markdown escapes html', renderMarkdown('<script>alert(1)</script>').includes('&lt;script&gt;'));
 const { extractHtml, slugify, b64FromText, b64ToText } = await import('../public/js/util.js');
 check('util.extractHtml delegates', extractHtml('```html\n<!doctype html><html>d</html>\n```') === '<!doctype html><html>d</html>');
@@ -173,13 +203,24 @@ check('preview iframe has storage shim', iframe.srcdoc.includes('localStorage'))
 check('spinner stopped after completion', !sendBtn.classList.contains('stopping'));
 check('no error banner after success', doc.querySelector('.builder-chat .chat-error').hidden === true);
 check('assistant message kept full response', store.state.messages.some((m) => m.content.includes('All done')));
+check('chat bubble shows artifact card, no raw code dump', !!doc.querySelector('.builder-chat .artifact-card[data-file="index.html"]') && !doc.querySelector('.builder-chat .md-codeblock pre'));
+check('build status chip shows complete', [...doc.querySelectorAll('.build-status')].some((el) => !el.hidden && el.className.includes('bs-ok')));
 
 // Code tab shows the generated code immediately (fallback editor in jsdom).
 doc.querySelector('.stage-tab[data-pane="code"]').click();
 await wait(120);
 const codeArea = doc.querySelector('.stage-code .code-fallback') || doc.querySelector('.stage-code .CodeMirror');
 check('Code tab initialized with generated html', !!codeArea && (codeArea.value ? codeArea.value === GENERATED : true));
-doc.querySelector('.stage-tab[data-pane="preview"]').click();
+check('code toolbar: file meta shows name · size · lines', /index\.html · .+ · \d+ lines/.test(doc.querySelector('.file-meta').textContent));
+doc.querySelector('.copy-file-btn').click();
+await wait(40);
+check('copy action copies the full file', copiedText === GENERATED);
+doc.querySelector('.builder-chat .artifact-card[data-file="index.html"] .artifact-code').click();
+await wait(60);
+check('artifact Code button opens Code pane with the file', store.state.ui.stagePane === 'code' && doc.querySelector('.code-fallback')?.value === GENERATED);
+doc.querySelector('.builder-chat .artifact-card[data-file="index.html"] .artifact-preview').click();
+await wait(60);
+check('artifact Preview button jumps to Preview', store.state.ui.stagePane === 'preview');
 
 console.log('— builder: <file> tags end-to-end (multi-file) —');
 fetchHandler = async (u) => {
@@ -198,17 +239,43 @@ check('preview composes css inline', doc.querySelector('.preview-iframe').srcdoc
 const fileSelect = doc.querySelector('.file-select');
 check('file switcher lists both files', !fileSelect.hidden && fileSelect.options.length === 2);
 
-console.log('— builder: manual "Add to project" fallback button —');
+console.log('— builder: artifact card manual fallback (unapplied message) —');
 const conv = store.state.conversations.find((c) => c.mode === 'build' && c.project_id === project.id);
 store.addMessage(conv.id, 'assistant', 'Manual tweak:\n```css\nh1{color:neonblue}\n```');
 await wait(80);
-const manualBtn = [...doc.querySelectorAll('.builder-chat .use-in-builder')].pop();
-check('css code block shows manual button', !!manualBtn);
-manualBtn.click();
+const cssCard = [...doc.querySelectorAll('.builder-chat .artifact-card[data-file="styles.css"]')].pop();
+check('css message renders as artifact card', !!cssCard);
+cssCard.querySelector('.artifact-code').click();
 await wait(80);
-check('manual button writes css into project.files', store.getRow('projects', project.id).files['styles.css'] === 'h1{color:neonblue}');
-check('manual button switches to Preview pane', store.state.ui.stagePane === 'preview');
-check('preview refreshed after manual apply', doc.querySelector('.preview-iframe').srcdoc.includes('h1{color:neonblue}'));
+check('card Code action saves css into project.files', store.getRow('projects', project.id).files['styles.css'] === 'h1{color:neonblue}');
+check('card Code action opens Code pane on that file', store.state.ui.stagePane === 'code' && doc.querySelector('.file-select').value === 'styles.css');
+check('editor shows the css file content', doc.querySelector('.code-fallback').value === 'h1{color:neonblue}');
+check('preview composed with the new css', doc.querySelector('.preview-iframe').srcdoc.includes('h1{color:neonblue}'));
+
+console.log('— builder: truncation detection + Continue build —');
+fetchHandler = async (u) => {
+  if (u.includes('chat/completions')) {
+    return sseResponse(['```html\n<!doctype html><html><head><title>Cut</title></head><body><h1>Partial'], 'length');
+  }
+  return null;
+};
+doc.querySelector('.stage-tab[data-pane="preview"]').click();
+composerInput.value = 'build a big site';
+sendBtn.click();
+await wait(500);
+check('partial code still saved to project', store.getRow('projects', project.id).html.includes('Partial'));
+const warnBar = doc.querySelector('.builder-chat .chat-warn');
+check('truncation warning visible with reason', !warnBar.hidden && warnBar.textContent.includes('token limit'));
+check('build status chip shows cut short', [...doc.querySelectorAll('.build-status')].some((el) => !el.hidden && el.className.includes('bs-warn')));
+check('artifact card flagged partial', !!doc.querySelector('.builder-chat .artifact-partial'));
+fetchHandler = async (u) => (u.includes('chat/completions')
+  ? sseResponse(['```html\n<!doctype html><html><head><title>Finished</title></head><body><h1>Complete</h1></body></html>\n```'])
+  : null);
+warnBar.querySelector('.chat-warn-continue').click();
+await wait(500);
+check('Continue build finishes the site', store.getRow('projects', project.id).html.includes('<h1>Complete</h1>'));
+check('warning cleared after continue', doc.querySelector('.builder-chat .chat-warn').hidden === true);
+check('status chip back to complete', [...doc.querySelectorAll('.build-status')].some((el) => !el.hidden && el.className.includes('bs-ok')));
 
 console.log('— builder: API error handling (no hang, clear message) —');
 fetchHandler = async (u) => {
@@ -227,6 +294,7 @@ check('spinner stopped immediately on error', !sendBtn.classList.contains('stopp
 check('empty placeholder removed (tombstoned)', store.state.messages.length === msgCountBefore + 1); // only the user msg remains
 check('tombstone recorded for sync', store.meta.deleted.some((d) => d.table === 'messages'));
 check('typing dots gone', !doc.querySelector('.builder-chat .typing-dots'));
+check('build status chip shows failed', [...doc.querySelectorAll('.build-status')].some((el) => !el.hidden && el.className.includes('bs-err')));
 
 // Next send clears the error banner.
 fetchHandler = async (u) => (u.includes('chat/completions') ? sseResponse(['No code, just chat.']) : null);
@@ -235,6 +303,37 @@ sendBtn.click();
 await wait(400);
 check('error banner cleared on next send', doc.querySelector('.builder-chat .chat-error').hidden === true);
 fetchHandler = null;
+
+console.log('— builder: mobile layout behavior —');
+mobileMock = true;
+store.setUI({ mobileBuilderPane: 'chat' });
+window.studio.switchTab('builder');
+await wait(80);
+check('mobile builder tabs rendered (Chat/Preview/Code)', doc.querySelectorAll('.builder-mobile-tabs .bmt').length === 3);
+fetchHandler = async (u) => (u.includes('chat/completions')
+  ? sseResponse(['```html\n<!doctype html><html><body><h1>Mobile</h1></body></html>\n```'])
+  : null);
+const mInput = doc.querySelector('.builder-chat .composer-input');
+const mSend = doc.querySelector('.builder-chat .send-btn');
+mInput.value = 'mobile build';
+mSend.click();
+await wait(500);
+check('mobile auto-jumps Chat → Preview on completion', store.state.ui.mobileBuilderPane === 'preview');
+check('builder data-mobile-pane updated', doc.querySelector('.builder').dataset.mobilePane === 'preview');
+doc.querySelector('.bmt[data-pane="code"]').click();
+await wait(60);
+check('mobile Code pane activates', doc.querySelector('.builder').dataset.mobilePane === 'code');
+check('code toolbar reachable on mobile (copy + file switcher)', !!doc.querySelector('.stage-code .code-toolbar .copy-file-btn'));
+doc.querySelector('.bmt[data-pane="chat"]').click();
+await wait(40);
+const mCard = [...doc.querySelectorAll('.builder-chat .artifact-card[data-file="index.html"]')].pop();
+mCard.querySelector('.artifact-code').click();
+await wait(60);
+check('mobile artifact Code action switches to code pane', store.state.ui.mobileBuilderPane === 'code');
+mobileMock = false;
+fetchHandler = null;
+window.studio.switchTab('builder');
+await wait(60);
 
 console.log('— images + settings regression —');
 store.putRow('images', { id: 'img-test-1', prompt: 'golden falcon', url: 'https://example.com/x.jpg', width: 1024, height: 1024, model: 'flux', seed: 7, status: 'ready', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });

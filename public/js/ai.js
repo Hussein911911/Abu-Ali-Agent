@@ -136,7 +136,9 @@ const timeoutSignal = (ms) =>
 
 /**
  * Stream a chat completion. messages: [{role:'user'|'assistant', content}]
- * Calls onToken(textChunk) as tokens arrive; returns the full text.
+ * Calls onToken(textChunk) as tokens arrive.
+ * Resolves { text, finishReason } — finishReason is the provider's stop reason
+ * ('stop', 'length', 'MAX_TOKENS', 'SAFETY', …) used for truncation detection.
  *
  * A watchdog aborts stalled requests (no first token / no tokens for a while)
  * so the UI never hangs: timeouts surface as clear, actionable errors.
@@ -231,13 +233,16 @@ async function streamOpenAICompatible({ provider, key, model, system, messages, 
   if (!res.ok) throw await apiError(res);
   let full = '';
   let streamErr = null;
+  let finishReason = null;
   await readSSE(res, (j) => {
     if (j.error) { streamErr = new Error(j.error.message || JSON.stringify(j.error)); return; }
+    const fr = j.choices?.[0]?.finish_reason;
+    if (fr) finishReason = fr;
     const delta = j.choices?.[0]?.delta?.content;
     if (typeof delta === 'string' && delta.length) { full += delta; onToken?.(delta); }
   });
   if (streamErr) throw streamErr;
-  return full;
+  return { text: full, finishReason };
 }
 
 async function streamGemini({ key, model, system, messages, signal, onToken }) {
@@ -265,15 +270,18 @@ async function streamGemini({ key, model, system, messages, signal, onToken }) {
   if (!res.ok) throw await apiError(res);
   let full = '';
   let streamErr = null;
+  let finishReason = null;
   await readSSE(res, (j) => {
     if (j.error) { streamErr = new Error(j.error.message || JSON.stringify(j.error)); return; }
     if (j.promptFeedback?.blockReason) { streamErr = new Error(`Blocked by safety filters: ${j.promptFeedback.blockReason}`); return; }
+    const fr = j.candidates?.[0]?.finishReason;
+    if (fr) finishReason = fr;
     const parts = j.candidates?.[0]?.content?.parts || [];
     const text = parts.map((pt) => pt.text || '').join('');
     if (text) { full += text; onToken?.(text); }
   });
   if (streamErr) throw streamErr;
-  return full;
+  return { text: full, finishReason };
 }
 
 /** Cheap key validation via the provider's models endpoint. */

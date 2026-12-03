@@ -5,6 +5,8 @@
  * tables and horizontal rules. All HTML is escaped before inline transforms.
  */
 import { esc, b64FromText } from './util.js';
+import { splitCodeSegments } from './codeextract.js';
+import { icon } from './icons.js';
 
 function safeUrl(url) {
   const u = String(url || '').trim();
@@ -73,6 +75,61 @@ function renderTable(rows) {
     html += '<tr>' + head.map((_, i) => `<td>${inline(r[i] ?? '')}</td>`).join('') + '</tr>';
   }
   return html + '</tbody></table></div>';
+}
+
+/* ================= Builder-mode rendering =================
+ * Code never dumps into the chat stream: each block becomes a compact
+ * artifact card (file name, size, saved/incomplete status, quick actions).
+ * Non-project snippets (python, bash, …) collapse into <details>.
+ */
+
+function fmtBytes(n) {
+  return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`;
+}
+
+function artifactCardHtml(seg, { streaming }) {
+  const name = seg.name;
+  const ext = /\.css$/i.test(name) ? 'css' : /\.(js|mjs|jsx)$/i.test(name) ? 'js' : 'html';
+  const ic = ext === 'css' ? 'spark' : ext === 'js' ? 'code' : 'globe';
+  const size = fmtBytes(new TextEncoder().encode(seg.code || '').length);
+  const b64 = b64FromText(seg.code || '');
+  let status;
+  if (!seg.complete && streaming) status = `<span class="spinner"></span> writing… ${size}`;
+  else if (!seg.complete) status = `<span class="artifact-warn">${icon('alert')} cut short — may be incomplete</span>`;
+  else status = `${size} · saved to project ✓`;
+  const previewBtn = ext === 'html' ? `<button class="mini-btn artifact-preview" type="button">${icon('eye')} Preview</button>` : '';
+  return `<div class="artifact-card artifact-${ext} ${seg.complete ? '' : 'artifact-partial'}" data-file="${esc(name)}" data-lang="${esc(seg.lang)}" data-code="${b64}">
+    <span class="artifact-icon">${icon(ic)}</span>
+    <span class="artifact-info"><b>${esc(name)}</b><small>${status}</small></span>
+    <span class="artifact-actions">
+      ${previewBtn}
+      <button class="mini-btn artifact-code" type="button">${icon('code')} Code</button>
+      <button class="mini-btn artifact-copy" type="button" title="Copy file contents">${icon('copy')}</button>
+    </span>
+  </div>`;
+}
+
+function collapsedSnippetHtml(seg) {
+  const b64 = b64FromText(seg.code || '');
+  const size = fmtBytes(new TextEncoder().encode(seg.code || '').length);
+  return `<details class="md-codeblock code-collapse" data-code="${b64}" data-lang="${esc(seg.lang || 'text')}">
+    <summary>${icon('code')} ${esc(seg.lang || 'code')} snippet · ${size}${seg.complete ? '' : ' · ⚠ cut short'}
+      <button class="mini-btn copy-code" type="button">Copy</button>
+    </summary>
+    <pre><code>${esc(seg.code || '')}</code></pre>
+  </details>`;
+}
+
+export function renderBuilderMessage(text, { streaming = false } = {}) {
+  if (!text) return '';
+  const segs = splitCodeSegments(text);
+  if (!segs.some((s) => s.type === 'code')) return renderMarkdown(text);
+  const parts = [];
+  for (const s of segs) {
+    if (s.type === 'prose') parts.push(renderMarkdown(s.text));
+    else parts.push(s.name ? artifactCardHtml(s, { streaming }) : collapsedSnippetHtml(s));
+  }
+  return parts.join('\n');
 }
 
 export function renderMarkdown(text, opts = {}) {

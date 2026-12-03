@@ -3,7 +3,7 @@
  * editor, with automatic GitHub push and one-click GitHub Pages publishing.
  */
 import { state, on, setUI, getRow, patchRow, sortedRows, createProject, deleteProject } from './store.js';
-import { esc, debounce, throttle, downloadText, slugify, isMobileViewport } from './util.js';
+import { esc, debounce, throttle, downloadText, slugify, isMobileViewport, copyText } from './util.js';
 import { icon } from './icons.js';
 import { toast, confirmModal, promptModal, modal } from './ui.js';
 import { renderChatPanel } from './chat.js';
@@ -183,7 +183,7 @@ export function renderBuilderView(root) {
                 <button class="stage-tab ${state.ui.stagePane === 'preview' ? 'active' : ''}" data-pane="preview">${icon('eye')} Preview</button>
                 <button class="stage-tab ${state.ui.stagePane === 'code' ? 'active' : ''}" data-pane="code">${icon('code')} Code</button>
               </div>
-              <select class="inp file-select" title="Project file" hidden></select>
+              <span class="build-status" hidden></span>
               <div class="viewport-group">
                 ${Object.entries(VIEWPORTS).map(([id, v]) => `<button class="icon-btn vp-btn ${state.ui.viewport === id ? 'active' : ''}" data-vp="${id}" title="${v.label}">${icon(id === 'desktop' ? 'monitor' : id)}</button>`).join('')}
                 <button class="icon-btn refresh-preview-btn" title="Reload preview">${icon('refresh')}</button>
@@ -194,7 +194,15 @@ export function renderBuilderView(root) {
                 <iframe class="preview-iframe" title="Live preview" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock"></iframe>
               </div>
             </div>
-            <div class="stage-code"><textarea class="code-fallback" spellcheck="false"></textarea></div>
+            <div class="stage-code">
+              <div class="code-toolbar">
+                <select class="inp file-select" title="Project file" hidden></select>
+                <span class="file-meta"></span>
+                <span class="build-status build-status-code" hidden></span>
+                <button class="icon-btn copy-file-btn" title="Copy this file">${icon('copy')}</button>
+              </div>
+              <div class="code-editor-host"><textarea class="code-fallback" spellcheck="false"></textarea></div>
+            </div>
           </section>
         </div>
       </div>`;
@@ -203,7 +211,7 @@ export function renderBuilderView(root) {
     const iframe = root.querySelector('.preview-iframe');
     const frame = root.querySelector('.device-frame');
     const chatEl = root.querySelector('.builder-chat');
-    const codeWrap = root.querySelector('.stage-code');
+    const codeWrap = root.querySelector('.code-editor-host');
     const pushBtn = root.querySelector('.push-btn');
 
     /* ----- preview (composes index.html + any css/js files) ----- */
@@ -243,7 +251,70 @@ export function renderBuilderView(root) {
       } else if (p) {
         fallbackTa.value = fileContent(p, activeFile);
       }
+      updateFileMeta();
     });
+
+    /* ----- code toolbar: file meta + copy ----- */
+    const fileMeta = root.querySelector('.file-meta');
+    function updateFileMeta() {
+      const p = getRow('projects', project.id);
+      if (!p || !fileMeta) return;
+      const content = editor ? editor.getValue() : fileContent(p, activeFile);
+      const bytes = new TextEncoder().encode(content || '').length;
+      const lines = (content || '').split('\n').length;
+      const size = bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
+      fileMeta.textContent = `${activeFile} · ${size} · ${lines} lines`;
+    }
+    updateFileMeta();
+    root.querySelector('.copy-file-btn').addEventListener('click', async () => {
+      const p = getRow('projects', project.id);
+      const content = editor ? editor.getValue() : (fallbackTa.isConnected ? fallbackTa.value : (p ? fileContent(p, activeFile) : ''));
+      const ok = await copyText(content);
+      toast(ok ? `${activeFile} copied to clipboard` : 'Copy failed', ok ? 'success' : 'error', 2200);
+    });
+
+    /* ----- open a specific file in the Code tab (chat card quick action) ----- */
+    function openCodeFile(name) {
+      const p = getRow('projects', project.id);
+      activeFile = (name && p && (name === 'index.html' || (p.files || {})[name] != null)) ? name : 'index.html';
+      updateFileSelect();
+      const content = p ? fileContent(p, activeFile) : '';
+      if (editor) { editor.setValue(content); editor.setMode?.(modeForFile(activeFile)); }
+      else fallbackTa.value = content;
+      setStagePane('code');
+      if (isMobileViewport()) setMobilePane('code');
+      initEditor().then(() => {
+        const pp = getRow('projects', project.id);
+        if (pp && editor) {
+          editor.setValue(fileContent(pp, activeFile));
+          editor.setMode?.(modeForFile(activeFile));
+          editor.refresh();
+        }
+      });
+      updateFileMeta();
+    }
+
+    /* ----- build status indicator (streaming / complete / cut short) ----- */
+    const BUILD_STATUS = {
+      streaming: { ic: 'sync', text: 'Building…', cls: 'bs-streaming' },
+      complete: { ic: 'check', text: 'Build complete', cls: 'bs-ok' },
+      truncated: { ic: 'alert', text: 'Cut short — incomplete', cls: 'bs-warn' },
+      stopped: { ic: 'stop', text: 'Stopped by you', cls: 'bs-muted' },
+      error: { ic: 'alert', text: 'Build failed', cls: 'bs-err' },
+    };
+    function renderBuildStatus(status) {
+      const s = BUILD_STATUS[status];
+      root.querySelectorAll('.build-status').forEach((el) => {
+        if (!s) { el.hidden = true; return; }
+        const isCodeChip = el.classList.contains('build-status-code');
+        el.hidden = false;
+        el.className = `build-status ${s.cls}${isCodeChip ? ' build-status-code' : ''}`;
+        el.innerHTML = `${icon(s.ic)}<span>${esc(s.text)}</span>`;
+      });
+    }
+    offs.push(on('build-status', (s) => {
+      if (!destroyed && s?.projectId === project.id) renderBuildStatus(s.status);
+    }));
 
     function previewVisible() {
       if (isMobileViewport()) return state.ui.mobileBuilderPane === 'preview';
@@ -254,8 +325,11 @@ export function renderBuilderView(root) {
     const fallbackTa = root.querySelector('.code-fallback');
     fallbackTa.value = fileContent(project, activeFile);
 
+    let editorInitializing = false;
     async function initEditor() {
-      if (editor || destroyed) return;
+      if (editor || editorInitializing || destroyed) return;
+      editorInitializing = true;
+      try {
       const ok = await loadCodeMirror();
       if (destroyed) return;
       const p = getRow('projects', project.id);
@@ -295,6 +369,7 @@ export function renderBuilderView(root) {
         };
         fallbackTa.addEventListener('input', () => { if (!suppressEditor) onEditorChange(); });
       }
+      } finally { editorInitializing = false; }
     }
 
     const onEditorChange = debounce(() => {
@@ -307,6 +382,7 @@ export function renderBuilderView(root) {
       } else if (value !== (p.files || {})[activeFile]) {
         patchRow('projects', project.id, { files: { ...(p.files || {}), [activeFile]: value } });
       }
+      updateFileMeta();
     }, 600);
 
     /* ----- AI code application (auto: streaming + final; manual: button) ----- */
@@ -315,7 +391,7 @@ export function renderBuilderView(root) {
       if (isMobileViewport()) setMobilePane('preview');
     }
 
-    function applyAiCode(artifacts, { streaming: isStreaming, manual = false } = {}) {
+    function applyAiCode(artifacts, { streaming: isStreaming, manual = false, pane } = {}) {
       const p = getRow('projects', project.id);
       if (!p || !artifacts || !artifacts.found) return;
       const patch = {};
@@ -339,6 +415,7 @@ export function renderBuilderView(root) {
         } else if (!editor) {
           fallbackTa.value = fileContent(fresh, activeFile);
         }
+        updateFileMeta();
       }
 
       if (isStreaming) {
@@ -349,12 +426,14 @@ export function renderBuilderView(root) {
       // pane is hidden — so the site renders the instant the user opens it.
       refreshPreview();
       if (manual) {
-        showPreviewPane();
+        if (pane !== 'code') showPreviewPane(); // 'code' → caller opens the Code tab
         toast('Code applied to the project ✨', 'success', 2200);
       } else {
         toast(filesChanged && patch.html == null ? 'Project files updated ✨' : 'Site updated ✨', 'success', 2000);
-        // On mobile, jump from Chat to Preview so the result is instantly visible.
-        if (isMobileViewport() && state.ui.mobileBuilderPane === 'chat' && Object.keys(patch).length) {
+        // On mobile, jump from Chat to Preview so the result is instantly
+        // visible. (The streaming pass may have applied everything already,
+        // so don't gate this on the final diff being non-empty.)
+        if (isMobileViewport() && state.ui.mobileBuilderPane === 'chat') {
           setMobilePane('preview');
         }
       }
@@ -375,6 +454,8 @@ export function renderBuilderView(root) {
         return ctx;
       },
       onCode: applyAiCode,
+      onShowPreview: showPreviewPane,
+      onShowCode: openCodeFile,
     });
 
     /* ----- GitHub ----- */
@@ -445,6 +526,7 @@ export function renderBuilderView(root) {
       const p = getRow('projects', project.id);
       if (!p) { mount(); return; }
       updateFileSelect();
+      updateFileMeta();
       if (composeProjectHtml(p) !== lastComposed) {
         if (editor && !editor.hasFocus()) {
           const cur = fileContent(p, activeFile);
