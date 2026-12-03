@@ -97,6 +97,19 @@ npm run smoke   # boots the real app headlessly, walks all tabs & core flows
 
 Single-user by design. Keys live in your browser (and optionally your own RLS-protected Supabase row). Data goes only to: the AI provider you call, your Supabase project, your GitHub account, and Pollinations for images. No analytics, no third-party backend. To lock the project to just your account after signing up, disable signups in Supabase Auth settings (or ask the agent to do it).
 
-## 🌐 Deploying anywhere
+## 🌐 Deploying to Cloudflare Pages
 
-The studio is fully static apart from the optional `/api/config` bootstrap — host `public/` on GitHub Pages / Netlify / any static host and fill Supabase URL + key in Settings once. Or run `node server.js` on any box (set `PORT` as needed).
+The repo is Cloudflare-ready (`wrangler.toml` sets `pages_build_output_dir = "public"`):
+
+1. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git** → pick this repo.
+2. Build settings:
+   - **Production branch:** `main`
+   - **Build command:** *(leave empty)* — or `npm run build` if you prefer
+   - **Build output directory:** `public` (or `dist` if you used `npm run build`)
+3. Deploy. Every push to `main` redeploys automatically.
+
+`public/config.json` ships the Supabase URL + **publishable** key (public by design, data protected by RLS), so the deployed site configures itself — users only create their account in Settings. Delete that file if you'd rather enter the values manually.
+
+## 🌐 Deploying anywhere else
+
+The studio is fully static apart from the optional `/api/config` bootstrap — host `public/` on GitHub Pages / Netlify / any static host (it falls back to `public/config.json`). Or run `node server.js` on any box (set `PORT` as needed).

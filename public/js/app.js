@@ -75,15 +75,24 @@ function renderSyncPill() {
 }
 
 async function applyServerConfig() {
-  try {
-    const res = await fetch('api/config');
-    if (!res.ok) return;
-    const cfg = await res.json();
-    const patch = {};
-    if (cfg.supabaseUrl && !state.settings.supabase.url) patch.url = cfg.supabaseUrl;
-    if (cfg.supabaseKey && !state.settings.supabase.anonKey) patch.anonKey = cfg.supabaseKey;
-    if (Object.keys(patch).length) setSettings({ supabase: patch });
-  } catch { /* static hosting without the tiny API — settings can be filled manually */ }
+  // Two bootstrap sources, tried in order:
+  //  1. api/config  — the local Node server (reads git-ignored data/config.json)
+  //  2. config.json — static file shipped with the app (Cloudflare Pages / any
+  //     static host). Contains only the public Supabase URL + publishable key.
+  for (const source of ['api/config', 'config.json']) {
+    try {
+      const res = await fetch(source);
+      if (!res.ok) continue;
+      const ct = res.headers.get('Content-Type') || '';
+      if (!/json/i.test(ct)) continue; // SPA fallback HTML → not a config
+      const cfg = await res.json();
+      const patch = {};
+      if (cfg.supabaseUrl && !state.settings.supabase.url) patch.url = cfg.supabaseUrl;
+      if (cfg.supabaseKey && !state.settings.supabase.anonKey) patch.anonKey = cfg.supabaseKey;
+      if (Object.keys(patch).length) setSettings({ supabase: patch });
+      if (cfg.supabaseUrl) return; // found a real config source
+    } catch { /* try the next source */ }
+  }
 }
 
 async function boot() {
