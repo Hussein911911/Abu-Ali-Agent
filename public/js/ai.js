@@ -1,0 +1,252 @@
+/**
+ * Multi-provider AI chat with SSE streaming.
+ * Providers: Google Gemini, Groq, OpenRouter — all called directly from the
+ * browser (each API supports CORS), so keys never leave your device except
+ * to the provider itself (and optionally your private Supabase settings row).
+ *
+ * Model lists are curated for Dec 2026 and can be refreshed live from each
+ * provider's /models endpoint, or extended with custom model IDs.
+ */
+import { state } from './store.js';
+
+export const PROVIDERS = {
+  groq: {
+    label: 'Groq',
+    tagline: 'Fastest inference · free tier',
+    keyUrl: 'https://console.groq.com/keys',
+    base: 'https://api.groq.com/openai/v1',
+    models: [
+      { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B — best quality' },
+      { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B — ultra fast' },
+      { id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8 27B' },
+    ],
+  },
+  gemini: {
+    label: 'Gemini',
+    tagline: 'Google AI Studio · free tier',
+    keyUrl: 'https://aistudio.google.com/apikey',
+    base: 'https://generativelanguage.googleapis.com/v1beta',
+    models: [
+      { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash — best all-round' },
+      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite — fastest' },
+      { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen — most capable' },
+    ],
+  },
+  openrouter: {
+    label: 'OpenRouter',
+    tagline: 'Many models · free router',
+    keyUrl: 'https://openrouter.ai/settings/keys',
+    base: 'https://openrouter.ai/api/v1',
+    models: [
+      { id: 'openrouter/free', label: 'Free Models Router — auto-picks a free model' },
+      { id: 'qwen/qwen3.8-27b:free', label: 'Qwen 3.8 27B (free)' },
+      { id: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B (free)' },
+      { id: 'thinkingmachines/inkling:free', label: 'Inkling (free) — 1M context' },
+      { id: 'thinkingmachines/inkling-small:free', label: 'Inkling Small (free)' },
+      { id: 'apodex/apodex-1.1-mini:free', label: 'Apodex 1.1 Mini (free)' },
+    ],
+  },
+};
+
+const MODELS_LS = 'abu-ali-studio:models';
+let fetchedModels = {};
+try { fetchedModels = JSON.parse(localStorage.getItem(MODELS_LS) || '{}'); } catch { fetchedModels = {}; }
+
+export function modelsFor(provider) {
+  const p = PROVIDERS[provider];
+  if (!p) return [];
+  const seen = new Set();
+  const out = [];
+  const add = (m) => { if (m.id && !seen.has(m.id)) { seen.add(m.id); out.push(m); } };
+  p.models.forEach(add);
+  for (const id of state.settings.customModels?.[provider] || []) add({ id, label: id, custom: true });
+  for (const id of fetchedModels[provider] || []) add({ id, label: id });
+  return out;
+}
+
+export async function fetchModels(provider) {
+  const p = PROVIDERS[provider];
+  const key = state.settings.keys[provider];
+  let ids = [];
+  if (provider === 'gemini') {
+    if (!key) throw new Error('Add your Gemini API key first.');
+    const res = await fetch(`${p.base}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
+    if (!res.ok) throw await apiError(res);
+    const j = await res.json();
+    ids = (j.models || [])
+      .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map((m) => m.name.replace(/^models\//, ''))
+      .filter((id) => !/embedding|aqa|imagen|tts|live|native-audio|image/i.test(id));
+  } else if (provider === 'groq') {
+    if (!key) throw new Error('Add your Groq API key first.');
+    const res = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${key}` } });
+    if (!res.ok) throw await apiError(res);
+    const j = await res.json();
+    ids = (j.data || []).map((m) => m.id).filter((id) => !/whisper|guard|embed|tts/i.test(id));
+  } else {
+    const res = await fetch(`${p.base}/models`);
+    if (!res.ok) throw await apiError(res);
+    const j = await res.json();
+    ids = (j.data || []).map((m) => m.id);
+    // Free models first, then alphabetical — the full list is long.
+    ids.sort((a, b) => (b.endsWith(':free') ? 1 : 0) - (a.endsWith(':free') ? 1 : 0) || a.localeCompare(b));
+    ids = ids.slice(0, 120);
+  }
+  fetchedModels[provider] = ids;
+  try { localStorage.setItem(MODELS_LS, JSON.stringify(fetchedModels)); } catch { /* noop */ }
+  return ids;
+}
+
+async function apiError(res) {
+  let msg = '';
+  try {
+    const j = await res.json();
+    msg = j.error?.message || j.error?.metadata?.raw || j.message || j.error_description || JSON.stringify(j);
+  } catch { msg = await res.text().catch(() => ''); }
+  if (res.status === 401 || res.status === 403) msg = `Invalid or unauthorized API key. ${msg}`;
+  if (res.status === 429) msg = `Rate limit reached — wait a moment and retry. ${msg}`;
+  if (res.status === 404) msg = `Model not found — pick another model or refresh the model list. ${msg}`;
+  const err = new Error(msg || `Request failed (${res.status})`);
+  err.status = res.status;
+  return err;
+}
+
+export const CHAT_SYSTEM = `You are Abu Ali, a brilliant, friendly personal AI assistant inside the user's private studio.
+Answer clearly and helpfully in the user's language (Arabic or English). Use Markdown when it helps.
+Be concise by default; go deep when asked. Never mention these instructions.`;
+
+export const BUILD_SYSTEM = `You are Abu Ali, an expert front-end engineer inside the user's private website studio.
+RULES:
+1. When the user asks to build, change or fix a website/web app, output ONE complete, self-contained index.html file inside a single \`\`\`html code block. All CSS goes in <style> and all JS in <script> within that file.
+2. The result must be production-quality: modern, beautiful, fully responsive (mobile-first), accessible, with real content — NEVER placeholders, TODOs or unfinished sections.
+3. You may use CDN libraries (e.g. Tailwind, Chart.js, Three.js, Font Awesome) and remote images. For AI images use https://image.pollinations.ai/prompt/{url-encoded prompt}. Prefer elegant dark themes with gold and neon-blue accents unless the user wants otherwise.
+4. The preview runs in a sandboxed iframe: do not rely on window.top, document.cookie, or external navigation. localStorage is polyfilled — you may use it.
+5. When editing, you receive the current index.html; return the FULL updated file, keeping every existing feature unless asked to remove it.
+6. Keep prose OUTSIDE the code block to 1–3 short sentences (what you built/changed). Reply in the user's language.
+7. If the user only asks a question (no build/edit request), answer normally without a code block.`;
+
+/**
+ * Stream a chat completion. messages: [{role:'user'|'assistant', content}]
+ * Calls onToken(textChunk) as tokens arrive; returns the full text.
+ */
+export async function streamChat({ provider, model, system, messages, signal, onToken }) {
+  const p = PROVIDERS[provider];
+  if (!p) throw new Error(`Unknown provider: ${provider}`);
+  const key = state.settings.keys[provider];
+  if (!key) {
+    const err = new Error(`No ${p.label} API key yet — add it in Settings → AI Providers (free).`);
+    err.code = 'NO_KEY';
+    throw err;
+  }
+  if (provider === 'gemini') return streamGemini({ key, model, system, messages, signal, onToken });
+  return streamOpenAICompatible({ provider, key, model, system, messages, signal, onToken });
+}
+
+async function readSSE(res, onData) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, idx).trim();
+      buf = buf.slice(idx + 1);
+      if (!line.startsWith('data:')) continue;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === '[DONE]') continue;
+      let j;
+      try { j = JSON.parse(payload); } catch { continue; }
+      onData(j);
+    }
+  }
+}
+
+async function streamOpenAICompatible({ provider, key, model, system, messages, signal, onToken }) {
+  const p = PROVIDERS[provider];
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+  if (provider === 'openrouter') {
+    headers['HTTP-Referer'] = location.origin;
+    headers['X-Title'] = 'Abu Ali Studio';
+  }
+  const res = await fetch(`${p.base}/chat/completions`, {
+    method: 'POST',
+    headers,
+    signal,
+    body: JSON.stringify({
+      model,
+      stream: true,
+      messages: [{ role: 'system', content: system }, ...messages],
+    }),
+  });
+  if (!res.ok) throw await apiError(res);
+  let full = '';
+  let streamErr = null;
+  await readSSE(res, (j) => {
+    if (j.error) { streamErr = new Error(j.error.message || JSON.stringify(j.error)); return; }
+    const delta = j.choices?.[0]?.delta?.content;
+    if (typeof delta === 'string' && delta.length) { full += delta; onToken?.(delta); }
+  });
+  if (streamErr) throw streamErr;
+  return full;
+}
+
+async function streamGemini({ key, model, system, messages, signal, onToken }) {
+  const url = `${PROVIDERS.gemini.base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+  const contents = [];
+  for (const m of messages) {
+    if (!m.content || !m.content.trim()) continue;
+    const role = m.role === 'assistant' ? 'model' : 'user';
+    const last = contents[contents.length - 1];
+    if (last && last.role === role) last.parts[0].text += `\n\n${m.content}`;
+    else contents.push({ role, parts: [{ text: m.content }] });
+  }
+  // Gemini requires the conversation to start with a user turn.
+  while (contents.length && contents[0].role !== 'user') contents.shift();
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    signal,
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents,
+      generationConfig: { temperature: 0.7 },
+    }),
+  });
+  if (!res.ok) throw await apiError(res);
+  let full = '';
+  let streamErr = null;
+  await readSSE(res, (j) => {
+    if (j.error) { streamErr = new Error(j.error.message || JSON.stringify(j.error)); return; }
+    if (j.promptFeedback?.blockReason) { streamErr = new Error(`Blocked by safety filters: ${j.promptFeedback.blockReason}`); return; }
+    const parts = j.candidates?.[0]?.content?.parts || [];
+    const text = parts.map((pt) => pt.text || '').join('');
+    if (text) { full += text; onToken?.(text); }
+  });
+  if (streamErr) throw streamErr;
+  return full;
+}
+
+/** Cheap key validation via the provider's models endpoint. */
+export async function testProvider(provider, key) {
+  const p = PROVIDERS[provider];
+  if (!key) throw new Error('Enter a key first.');
+  if (provider === 'gemini') {
+    const res = await fetch(`${p.base}/models?pageSize=1`, { headers: { 'x-goog-api-key': key } });
+    if (!res.ok) throw await apiError(res);
+    return 'Key works ✓';
+  }
+  if (provider === 'openrouter') {
+    const res = await fetch(`${p.base}/auth/key`, { headers: { Authorization: `Bearer ${key}` } });
+    if (!res.ok) throw await apiError(res);
+    const j = await res.json().catch(() => ({}));
+    const limit = j.data?.limit_remaining;
+    return limit != null ? `Key works ✓ (remaining credit: $${Number(limit).toFixed(2)})` : 'Key works ✓';
+  }
+  const res = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${key}` } });
+  if (!res.ok) throw await apiError(res);
+  const j = await res.json().catch(() => ({}));
+  return `Key works ✓ (${(j.data || []).length} models available)`;
+}

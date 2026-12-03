@@ -1,0 +1,451 @@
+/**
+ * Website Builder: prompt chat + live preview (desktop/tablet/mobile) + code
+ * editor, with automatic GitHub push and one-click GitHub Pages publishing.
+ */
+import { state, on, setUI, getRow, patchRow, sortedRows, createProject, deleteProject } from './store.js';
+import { esc, debounce, throttle, downloadText, slugify, isMobileViewport } from './util.js';
+import { icon } from './icons.js';
+import { toast, confirmModal, promptModal, modal } from './ui.js';
+import { renderChatPanel } from './chat.js';
+import { pushProject, enablePages } from './github.js';
+
+const STARTER_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My New Site</title>
+<style>
+  *{margin:0;box-sizing:border-box}
+  body{font-family:system-ui,sans-serif;background:#0b0e14;color:#e8ecf6;min-height:100vh;display:grid;place-items:center;text-align:center;padding:24px}
+  .hero h1{font-size:clamp(2rem,6vw,3.5rem);background:linear-gradient(120deg,#f6c945,#3fd0ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .hero p{color:#8b94ab;margin-top:12px;max-width:520px}
+  .btn{display:inline-block;margin-top:24px;padding:12px 28px;border-radius:999px;background:linear-gradient(135deg,#f6c945,#f0a92e);color:#1a1405;font-weight:700;text-decoration:none}
+</style>
+</head>
+<body>
+  <main class="hero">
+    <h1>Something great is coming</h1>
+    <p>This is your starter page. Ask Abu Ali to transform it into anything — a portfolio, a store, a dashboard, a game.</p>
+    <a class="btn" href="#">Let's go</a>
+  </main>
+</body>
+</html>`;
+
+const BLANK_HTML = (name) => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${name}</title>
+</head>
+<body>
+</body>
+</html>`;
+
+/** Polyfill storage inside the sandboxed (opaque-origin) preview iframe. */
+function withShim(html) {
+  const shim = `<script>(function(){function mem(){var m={};return{getItem:function(k){return k in m?m[k]:null},setItem:function(k,v){m[k]=String(v)},removeItem:function(k){delete m[k]},clear:function(){m={}},key:function(i){return Object.keys(m)[i]||null},get length(){return Object.keys(m).length}}}try{window.localStorage.getItem('__t')}catch(e){try{Object.defineProperty(window,'localStorage',{value:mem()});Object.defineProperty(window,'sessionStorage',{value:mem()})}catch(e2){}}})();<\/script>`;
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => m + shim);
+  if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, (m) => `${m}<head>${shim}</head>`);
+  return shim + html;
+}
+
+/* ---------- CodeMirror lazy loader (vendored, no CDN) ---------- */
+let cmPromise = null;
+function loadCodeMirror() {
+  if (window.CodeMirror) return Promise.resolve(true);
+  if (cmPromise) return cmPromise;
+  cmPromise = new Promise((resolve) => {
+    const base = 'vendor/codemirror/';
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = base + 'codemirror.css';
+    document.head.appendChild(link);
+    const files = ['codemirror.js', 'mode/xml/xml.js', 'mode/javascript/javascript.js', 'mode/css/css.js', 'mode/htmlmixed/htmlmixed.js', 'addon/selection/active-line.js', 'addon/edit/closetag.js', 'addon/edit/closebrackets.js'];
+    let i = 0;
+    const next = () => {
+      if (i >= files.length) { resolve(true); return; }
+      const s = document.createElement('script');
+      s.src = base + files[i++];
+      s.onload = next;
+      s.onerror = () => resolve(false); // fall back to plain textarea
+      document.head.appendChild(s);
+    };
+    next();
+  });
+  return cmPromise;
+}
+
+const VIEWPORTS = { desktop: { w: '100%', label: 'Desktop' }, tablet: { w: '820px', label: 'Tablet · 820px' }, mobile: { w: '390px', label: 'Mobile · 390px' } };
+const lastPushedHtml = new Map();
+const autoPushTimers = new Map();
+
+export function renderBuilderView(root) {
+  let panel = null;
+  let editor = null;
+  let offs = [];
+  let lastRenderedHtml = null;
+  let suppressEditor = false;
+  let destroyed = false;
+
+  const cleanupInner = () => {
+    panel?.cleanup(); panel = null;
+    editor?.destroy?.(); editor = null;
+    offs.forEach((off) => off()); offs = [];
+  };
+
+  function activeProject() {
+    if (state.ui.projectId) {
+      const p = getRow('projects', state.ui.projectId);
+      if (p) return p;
+    }
+    return sortedRows('projects')[0] || null;
+  }
+
+  /* ================= empty state ================= */
+
+  function mountEmpty() {
+    cleanupInner();
+    root.innerHTML = `
+      <div class="builder-empty">
+        <div class="builder-empty-card">
+          <div class="builder-empty-icon">${icon('wand')}</div>
+          <h2>Build a website with AI</h2>
+          <p>Describe what you want — a portfolio, a shop, a landing page, a game — and Abu Ali writes the whole thing with a live preview.</p>
+          <textarea class="inp builder-empty-input" rows="3" dir="auto" placeholder="e.g. A sleek landing page for a coffee shop in Baghdad, dark theme with gold accents, menu section and contact form"></textarea>
+          <div class="builder-empty-actions">
+            <button class="btn btn-gold builder-empty-go">${icon('spark')} Create &amp; Build</button>
+            <button class="btn btn-ghost builder-empty-blank">${icon('plus')} Blank project</button>
+          </div>
+        </div>
+      </div>`;
+    const input = root.querySelector('.builder-empty-input');
+    root.querySelector('.builder-empty-go').addEventListener('click', () => {
+      const prompt = input.value.trim();
+      if (!prompt) { toast('Describe your website first ✨', 'info'); input.focus(); return; }
+      const name = prompt.split('\n')[0].slice(0, 48);
+      const p = createProject(name, STARTER_HTML);
+      setUI({ projectId: p.id, mobileBuilderPane: 'chat' });
+      mount();
+      panel?.send(prompt);
+    });
+    root.querySelector('.builder-empty-blank').addEventListener('click', async () => {
+      const name = await promptModal({ title: 'New project', label: 'Project name', placeholder: 'My awesome site' });
+      if (name == null) return;
+      const p = createProject(name.trim() || 'Untitled site', BLANK_HTML(esc(name.trim() || 'Untitled site')));
+      setUI({ projectId: p.id });
+      mount();
+    });
+    input.focus();
+  }
+
+  /* ================= full builder ================= */
+
+  function mount() {
+    const project = activeProject();
+    if (!project) { mountEmpty(); return; }
+    cleanupInner();
+    setUI({ projectId: project.id });
+
+    const projects = sortedRows('projects');
+    root.innerHTML = `
+      <div class="builder" data-stage-pane="${state.ui.stagePane}" data-mobile-pane="${state.ui.mobileBuilderPane}">
+        <div class="builder-top">
+          <select class="inp project-select" title="Switch project">
+            ${projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+          </select>
+          <button class="icon-btn new-project-btn" title="New project">${icon('plus')}</button>
+          <button class="icon-btn rename-project-btn" title="Rename project">${icon('edit')}</button>
+          <span class="repo-chip-slot"></span>
+          <div class="builder-actions">
+            <button class="btn btn-blue btn-sm push-btn" title="Push to GitHub">${icon('github')}<span class="btn-label">Push</span></button>
+            <span class="pages-slot"></span>
+            <button class="icon-btn download-btn" title="Download index.html">${icon('download')}</button>
+            <button class="icon-btn open-btn" title="Open preview in new tab">${icon('external')}</button>
+            <button class="icon-btn danger delete-project-btn" title="Delete project">${icon('trash')}</button>
+          </div>
+        </div>
+        <div class="builder-mobile-tabs">
+          <button data-pane="chat" class="bmt ${state.ui.mobileBuilderPane === 'chat' ? 'active' : ''}">${icon('chat')} Chat</button>
+          <button data-pane="preview" class="bmt ${state.ui.mobileBuilderPane === 'preview' ? 'active' : ''}">${icon('eye')} Preview</button>
+          <button data-pane="code" class="bmt ${state.ui.mobileBuilderPane === 'code' ? 'active' : ''}">${icon('code')} Code</button>
+        </div>
+        <div class="builder-body">
+          <section class="builder-chat"></section>
+          <section class="builder-stage">
+            <div class="stage-head">
+              <div class="stage-tabs">
+                <button class="stage-tab ${state.ui.stagePane === 'preview' ? 'active' : ''}" data-pane="preview">${icon('eye')} Preview</button>
+                <button class="stage-tab ${state.ui.stagePane === 'code' ? 'active' : ''}" data-pane="code">${icon('code')} Code</button>
+              </div>
+              <div class="viewport-group">
+                ${Object.entries(VIEWPORTS).map(([id, v]) => `<button class="icon-btn vp-btn ${state.ui.viewport === id ? 'active' : ''}" data-vp="${id}" title="${v.label}">${icon(id === 'desktop' ? 'monitor' : id)}</button>`).join('')}
+                <button class="icon-btn refresh-preview-btn" title="Reload preview">${icon('refresh')}</button>
+              </div>
+            </div>
+            <div class="stage-preview">
+              <div class="device-frame" style="width:${VIEWPORTS[state.ui.viewport].w}">
+                <iframe class="preview-iframe" title="Live preview" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock"></iframe>
+              </div>
+            </div>
+            <div class="stage-code"><textarea class="code-fallback" spellcheck="false"></textarea></div>
+          </section>
+        </div>
+      </div>`;
+
+    const builderEl = root.querySelector('.builder');
+    const iframe = root.querySelector('.preview-iframe');
+    const frame = root.querySelector('.device-frame');
+    const chatEl = root.querySelector('.builder-chat');
+    const codeWrap = root.querySelector('.stage-code');
+    const pushBtn = root.querySelector('.push-btn');
+
+    /* ----- preview ----- */
+    const refreshPreview = () => {
+      const p = getRow('projects', project.id);
+      if (!p) return;
+      iframe.srcdoc = withShim(p.html || '');
+      lastRenderedHtml = p.html;
+    };
+    const refreshPreviewThrottled = throttle(refreshPreview, 1100);
+    refreshPreview();
+
+    function previewVisible() {
+      if (isMobileViewport()) return state.ui.mobileBuilderPane === 'preview';
+      return state.ui.stagePane === 'preview';
+    }
+
+    /* ----- code editor ----- */
+    const fallbackTa = root.querySelector('.code-fallback');
+    fallbackTa.value = project.html || '';
+
+    async function initEditor() {
+      if (editor || destroyed) return;
+      const ok = await loadCodeMirror();
+      if (destroyed) return;
+      const p = getRow('projects', project.id);
+      if (!p) return;
+      if (ok && window.CodeMirror) {
+        fallbackTa.remove();
+        const cm = window.CodeMirror(codeWrap, {
+          value: p.html || '',
+          mode: 'htmlmixed',
+          theme: 'abuali',
+          lineNumbers: true,
+          lineWrapping: true,
+          autoCloseTags: true,
+          autoCloseBrackets: true,
+          styleActiveLine: true,
+          tabSize: 2,
+          viewportMargin: 30,
+        });
+        cm.setSize('100%', '100%');
+        editor = {
+          getValue: () => cm.getValue(),
+          setValue: (v) => { suppressEditor = true; cm.setValue(v); suppressEditor = false; },
+          hasFocus: () => cm.hasFocus(),
+          refresh: () => cm.refresh(),
+          destroy: () => { codeWrap.querySelector('.CodeMirror')?.remove(); },
+        };
+        cm.on('change', () => { if (!suppressEditor) onEditorChange(); });
+      } else {
+        editor = {
+          getValue: () => fallbackTa.value,
+          setValue: (v) => { suppressEditor = true; fallbackTa.value = v; suppressEditor = false; },
+          hasFocus: () => document.activeElement === fallbackTa,
+          refresh: () => {},
+          destroy: () => {},
+        };
+        fallbackTa.addEventListener('input', () => { if (!suppressEditor) onEditorChange(); });
+      }
+    }
+
+    const onEditorChange = debounce(() => {
+      if (!editor || suppressEditor) return;
+      const value = editor.getValue();
+      const p = getRow('projects', project.id);
+      if (!p || value === p.html) return;
+      patchRow('projects', project.id, { html: value });
+    }, 600);
+
+    /* ----- AI code application ----- */
+    function applyAiCode(html, { streaming: isStreaming }) {
+      const p = getRow('projects', project.id);
+      if (!p || html === p.html) return;
+      patchRow('projects', project.id, { html }, { silent: isStreaming });
+      if (editor && !editor.hasFocus() && editor.getValue() !== html) editor.setValue(html);
+      if (previewVisible()) {
+        if (isStreaming) refreshPreviewThrottled();
+        else refreshPreview();
+      }
+      if (!isStreaming) toast('Site updated ✨', 'success', 2000);
+    }
+
+    /* ----- chat panel ----- */
+    panel = renderChatPanel(chatEl, {
+      mode: 'build',
+      projectId: project.id,
+      compact: true,
+      getCurrentHtml: () => getRow('projects', project.id)?.html || '',
+      onCode: applyAiCode,
+    });
+
+    /* ----- GitHub ----- */
+    function renderRepoChip() {
+      const p = getRow('projects', project.id);
+      const slot = root.querySelector('.repo-chip-slot');
+      const pagesSlot = root.querySelector('.pages-slot');
+      if (!slot || !p) return;
+      slot.innerHTML = p.github_repo
+        ? `<a class="repo-chip" href="https://github.com/${esc(p.github_repo)}" target="_blank" rel="noopener" title="Open repository">${icon('github')}<span>${esc(p.github_repo)}</span></a>`
+        : '';
+      pagesSlot.innerHTML = p.github_pages_url
+        ? `<a class="btn btn-gold btn-sm" href="${esc(p.github_pages_url)}" target="_blank" rel="noopener" title="Open live site">${icon('globe')}<span class="btn-label">Live site</span></a>`
+        : `<button class="btn btn-ghost btn-sm publish-btn" title="Publish with GitHub Pages">${icon('globe')}<span class="btn-label">Publish</span></button>`;
+      pagesSlot.querySelector('.publish-btn')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          const pp = getRow('projects', project.id);
+          if (!pp.github_repo) await doPush(false);
+          const url = await enablePages(getRow('projects', project.id));
+          toast(`Published! Live at ${url} (first build takes ~1 minute)`, 'success', 7000);
+        } catch (err) {
+          toast(err.message, 'error', 6000);
+        } finally { btn.disabled = false; }
+      });
+    }
+    renderRepoChip();
+
+    async function doPush(manual) {
+      const p = getRow('projects', project.id);
+      if (!p) return;
+      pushBtn.disabled = true;
+      pushBtn.innerHTML = `<span class="spinner"></span><span class="btn-label">Pushing…</span>`;
+      try {
+        const { url } = await pushProject(p);
+        lastPushedHtml.set(project.id, p.html);
+        if (manual) toast(`Pushed to ${url.replace('https://github.com/', '')} ✓`, 'success');
+        else toast('Auto-pushed to GitHub ✓', 'success', 2200);
+        renderRepoChip();
+      } catch (err) {
+        toast(err.message, 'error', 6000);
+        if (err.code === 'NO_TOKEN') window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'settings' }));
+      } finally {
+        pushBtn.disabled = false;
+        pushBtn.innerHTML = `${icon('github')}<span class="btn-label">Push</span>`;
+      }
+    }
+
+    function scheduleAutoPush() {
+      if (!state.settings.github.token || !state.settings.github.autoPush) return;
+      clearTimeout(autoPushTimers.get(project.id));
+      autoPushTimers.set(project.id, setTimeout(() => {
+        const p = getRow('projects', project.id);
+        if (!p || destroyed) return;
+        if (p.html && p.html !== lastPushedHtml.get(project.id)) doPush(false);
+      }, 6000));
+    }
+
+    pushBtn.addEventListener('click', () => doPush(true));
+
+    /* ----- external project changes (sync / other views) ----- */
+    offs.push(on('projects', (changed) => {
+      if (destroyed) return;
+      if (changed?.removed && changed.id === project.id) { mount(); return; }
+      const p = getRow('projects', project.id);
+      if (!p) { mount(); return; }
+      if (p.html !== lastRenderedHtml) {
+        if (editor && !editor.hasFocus() && editor.getValue() !== p.html) editor.setValue(p.html);
+        if (previewVisible()) refreshPreviewThrottled();
+        scheduleAutoPush();
+      }
+      renderRepoChip();
+    }));
+
+    /* ----- top bar actions ----- */
+    root.querySelector('.project-select').addEventListener('change', (e) => {
+      setUI({ projectId: e.target.value });
+      mount();
+    });
+    root.querySelector('.new-project-btn').addEventListener('click', async () => {
+      const name = await promptModal({ title: 'New project', label: 'Project name', placeholder: 'My awesome site' });
+      if (name == null) return;
+      const p = createProject(name.trim() || 'Untitled site', STARTER_HTML);
+      setUI({ projectId: p.id, mobileBuilderPane: 'chat' });
+      mount();
+      toast(`Project “${p.name}” created`, 'success', 2200);
+      panel?.focus();
+    });
+    root.querySelector('.rename-project-btn').addEventListener('click', async () => {
+      const p = getRow('projects', project.id);
+      const name = await promptModal({ title: 'Rename project', label: 'Project name', value: p.name });
+      if (name == null || !name.trim()) return;
+      patchRow('projects', project.id, { name: name.trim() });
+      mount();
+    });
+    root.querySelector('.delete-project-btn').addEventListener('click', async () => {
+      const p = getRow('projects', project.id);
+      if (await confirmModal(`Delete project “${p.name}”? The GitHub repo (if any) is kept.`, { confirmLabel: 'Delete' })) {
+        deleteProject(project.id);
+        setUI({ projectId: null });
+        mount();
+        toast('Project deleted', 'success', 2000);
+      }
+    });
+    root.querySelector('.download-btn').addEventListener('click', () => {
+      const p = getRow('projects', project.id);
+      downloadText(p.html || '', 'index.html', 'text/html;charset=utf-8');
+      toast('index.html downloaded', 'success', 2000);
+    });
+    root.querySelector('.open-btn').addEventListener('click', () => {
+      const p = getRow('projects', project.id);
+      const blob = new Blob([p.html || ''], { type: 'text/html' });
+      const url = URL.createObjectURL(blob);
+      const w = window.open(url, '_blank');
+      if (!w) toast('Popup blocked — allow popups to open the preview', 'warn');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    });
+
+    /* ----- panes & viewports ----- */
+    function setStagePane(pane) {
+      setUI({ stagePane: pane });
+      builderEl.dataset.stagePane = pane;
+      root.querySelectorAll('.stage-tab').forEach((b) => b.classList.toggle('active', b.dataset.pane === pane));
+      if (pane === 'code') initEditor().then(() => editor?.refresh());
+      else if (previewVisible() && lastRenderedHtml !== getRow('projects', project.id)?.html) refreshPreview();
+    }
+    function setMobilePane(pane) {
+      setUI({ mobileBuilderPane: pane });
+      builderEl.dataset.mobilePane = pane;
+      root.querySelectorAll('.bmt').forEach((b) => b.classList.toggle('active', b.dataset.pane === pane));
+      if (pane === 'code') initEditor().then(() => editor?.refresh());
+      if (pane === 'preview' && lastRenderedHtml !== getRow('projects', project.id)?.html) refreshPreview();
+      if (pane === 'chat') panel?.focus();
+    }
+    root.querySelectorAll('.stage-tab').forEach((b) => b.addEventListener('click', () => setStagePane(b.dataset.pane)));
+    root.querySelectorAll('.bmt').forEach((b) => b.addEventListener('click', () => setMobilePane(b.dataset.pane)));
+    root.querySelectorAll('.vp-btn').forEach((b) => b.addEventListener('click', () => {
+      setUI({ viewport: b.dataset.vp });
+      frame.style.width = VIEWPORTS[b.dataset.vp].w;
+      root.querySelectorAll('.vp-btn').forEach((x) => x.classList.toggle('active', x === b));
+    }));
+    root.querySelector('.refresh-preview-btn').addEventListener('click', () => {
+      refreshPreview();
+      toast('Preview reloaded', 'info', 1500);
+    });
+
+    // Initialize editor lazily if code pane is already selected.
+    if (state.ui.stagePane === 'code' || state.ui.mobileBuilderPane === 'code') initEditor();
+  }
+
+  mount();
+
+  return () => {
+    destroyed = true;
+    cleanupInner();
+    for (const t of autoPushTimers.values()) clearTimeout(t);
+    autoPushTimers.clear();
+  };
+}

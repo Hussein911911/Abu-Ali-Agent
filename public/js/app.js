@@ -1,0 +1,122 @@
+/**
+ * Abu Ali Studio — app shell & bootstrap.
+ */
+import { state, load, on, setUI, setSettings, flushSave } from './store.js';
+import { esc, timeAgo } from './util.js';
+import { icon, LOGO_SVG } from './icons.js';
+import { toast } from './ui.js';
+import * as sync from './sync.js';
+import { renderChatView } from './chat.js';
+import { renderBuilderView } from './builder.js';
+import { renderImagesView } from './images.js';
+import { renderSettingsView } from './settings.js';
+
+const TABS = [
+  { id: 'chat', label: 'Chat', icon: 'chat' },
+  { id: 'builder', label: 'Builder', icon: 'wand' },
+  { id: 'images', label: 'Images', icon: 'image' },
+  { id: 'settings', label: 'Settings', icon: 'gear' },
+];
+
+const VIEWS = {
+  chat: renderChatView,
+  builder: renderBuilderView,
+  images: renderImagesView,
+  settings: renderSettingsView,
+};
+
+let currentCleanup = null;
+let currentTab = null;
+let lastSyncState = { status: 'local' };
+
+function renderNav() {
+  const tabs = document.getElementById('tabs');
+  const bottom = document.getElementById('bottom-nav');
+  const html = (t, cls) => `<button class="${cls} ${currentTab === t.id ? 'active' : ''}" data-tab="${t.id}">${icon(t.icon)}<span>${t.label}</span></button>`;
+  tabs.innerHTML = TABS.map((t) => html(t, 'tab-btn')).join('');
+  bottom.innerHTML = TABS.map((t) => html(t, 'bottom-btn')).join('');
+  document.querySelectorAll('[data-tab]').forEach((b) =>
+    b.addEventListener('click', () => switchTab(b.dataset.tab)));
+}
+
+export function switchTab(tab) {
+  if (!VIEWS[tab]) tab = 'chat';
+  currentCleanup?.();
+  currentCleanup = null;
+  currentTab = tab;
+  setUI({ tab });
+  renderNav();
+  const view = document.getElementById('view');
+  view.innerHTML = '';
+  view.dataset.view = tab;
+  try {
+    currentCleanup = VIEWS[tab](view) || null;
+  } catch (e) {
+    console.error(`[app] failed to render ${tab}`, e);
+    view.innerHTML = `<div class="view-error">${icon('alert')}<p>Something went wrong rendering this view.</p><pre>${esc(e.message)}</pre></div>`;
+  }
+}
+
+function renderSyncPill() {
+  const pill = document.getElementById('sync-pill');
+  if (!pill) return;
+  const s = lastSyncState;
+  const signedIn = !!state.session;
+  let cls = 'local'; let ic = 'cloudOff'; let text = 'Local only';
+  if (!signedIn) { cls = 'local'; ic = 'cloudOff'; text = 'Sign in to sync'; }
+  else if (s.status === 'syncing') { cls = 'syncing'; ic = 'sync'; text = 'Syncing…'; }
+  else if (s.status === 'error') { cls = 'error'; ic = 'alert'; text = 'Sync error'; }
+  else { cls = 'synced'; ic = 'cloud'; text = s.at ? `Synced ${timeAgo(s.at)}` : 'Synced'; }
+  pill.className = `sync-pill ${cls}`;
+  pill.innerHTML = `${icon(ic)}<span class="sync-pill-text">${esc(text)}</span>`;
+  pill.title = s.status === 'error'
+    ? `Sync error: ${s.error || 'unknown'} — click to retry`
+    : signedIn ? 'Cloud sync active — click to sync now' : 'Connect Supabase in Settings to sync across devices';
+}
+
+async function applyServerConfig() {
+  try {
+    const res = await fetch('api/config');
+    if (!res.ok) return;
+    const cfg = await res.json();
+    const patch = {};
+    if (cfg.supabaseUrl && !state.settings.supabase.url) patch.url = cfg.supabaseUrl;
+    if (cfg.supabaseKey && !state.settings.supabase.anonKey) patch.anonKey = cfg.supabaseKey;
+    if (Object.keys(patch).length) setSettings({ supabase: patch });
+  } catch { /* static hosting without the tiny API — settings can be filled manually */ }
+}
+
+async function boot() {
+  load();
+  await applyServerConfig();
+
+  document.getElementById('brand-mark').innerHTML = LOGO_SVG;
+  document.getElementById('btn-settings').innerHTML = icon('gear');
+  document.getElementById('btn-settings').addEventListener('click', () => switchTab('settings'));
+  document.getElementById('sync-pill').addEventListener('click', () => {
+    if (state.session) sync.syncNow('manual');
+    else switchTab('settings');
+  });
+
+  on('sync', (s) => { lastSyncState = s; renderSyncPill(); });
+  on('session', renderSyncPill);
+  setInterval(renderSyncPill, 30_000);
+
+  window.addEventListener('studio:navigate', (e) => switchTab(e.detail));
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key >= '1' && e.key <= '4') {
+      e.preventDefault();
+      switchTab(TABS[Number(e.key) - 1].id);
+    }
+  });
+  on('persist-error', () => toast('Could not save locally — storage may be full', 'error'));
+
+  sync.init();
+  switchTab(state.ui.tab || 'chat');
+  renderSyncPill();
+
+  // Debug / power-user handle.
+  window.studio = { state, switchTab, sync, flushSave };
+}
+
+boot();
