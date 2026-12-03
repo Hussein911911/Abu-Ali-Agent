@@ -40,14 +40,21 @@ function inline(text) {
   return s;
 }
 
-function codeBlockHtml(lang, raw) {
+function codeBlockHtml(lang, raw, opts = {}) {
   const b64 = b64FromText(raw);
-  const isHtml = /^(html|htm)$/i.test(lang) || /^\s*(<!doctype html|<html)/i.test(raw);
+  const l = (lang || '').toLowerCase();
+  const isHtml = /^(html|htm|xhtml)$/.test(l) || /\.html?$/.test(l) || /^\s*(<!doctype html|<html)/i.test(raw);
+  const isCssJs = /^(css|js|javascript|jsx|mjs)$/.test(l) || /\.(css|js|mjs|jsx)$/.test(l);
+  const actionBtn = isHtml
+    ? `<button class="mini-btn use-in-builder" type="button">⚡ Open in Builder</button>`
+    : (isCssJs && opts.builderButtons
+      ? `<button class="mini-btn use-in-builder" type="button">⚡ Add to project</button>`
+      : '');
   return `<div class="md-codeblock" data-code="${b64}" data-lang="${esc(lang || 'text')}">
     <div class="md-codeblock-head">
       <span class="md-codeblock-lang">${esc(lang || 'code')}</span>
       <span class="md-codeblock-actions">
-        ${isHtml ? `<button class="mini-btn use-in-builder" type="button">⚡ Open in Builder</button>` : ''}
+        ${actionBtn}
         <button class="mini-btn copy-code" type="button">Copy</button>
       </span>
     </div>
@@ -68,7 +75,7 @@ function renderTable(rows) {
   return html + '</tbody></table></div>';
 }
 
-export function renderMarkdown(text) {
+export function renderMarkdown(text, opts = {}) {
   if (!text) return '';
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
   const out = [];
@@ -85,16 +92,16 @@ export function renderMarkdown(text) {
   while (i < lines.length) {
     const line = lines[i];
 
-    // fenced code block (tolerate unterminated fence while streaming)
-    const fence = line.match(/^\s*```([a-zA-Z0-9_+-]*)\s*$/);
+    // fenced code block (``` or ~~~, info strings tolerated, unterminated while streaming)
+    const fence = line.match(/^\s*(?:`{3,}|~{3,})[ \t]*([a-zA-Z0-9_+./-]*)/);
     if (fence) {
       flushPara();
       const lang = fence[1] || '';
       const buf = [];
       i++;
-      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { buf.push(lines[i]); i++; }
+      while (i < lines.length && !/^\s*(?:`{3,}|~{3,})\s*$/.test(lines[i])) { buf.push(lines[i]); i++; }
       i++; // skip closing fence (or EOF)
-      out.push(codeBlockHtml(lang, buf.join('\n')));
+      out.push(codeBlockHtml(lang, buf.join('\n'), opts));
       continue;
     }
 

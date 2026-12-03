@@ -106,6 +106,7 @@ export function load() {
       deepMerge(meta, data.meta);
       if (Array.isArray(data.meta.deleted)) meta.deleted = data.meta.deleted;
     }
+    normalizeProjects();
   } catch (e) {
     console.error('[store] failed to load persisted state', e);
   }
@@ -213,11 +214,19 @@ export function createProject(name, html = '') {
     id: uuid(),
     name: name || 'Untitled site',
     html,
+    files: {},
     github_repo: null,
     github_pages_url: null,
     created_at: nowISO(),
     updated_at: nowISO(),
   });
+}
+
+/** Projects created before multi-file support gain an empty files map. */
+export function normalizeProjects() {
+  for (const p of state.projects) {
+    if (!p.files || typeof p.files !== 'object') p.files = {};
+  }
 }
 
 export function deleteProject(id) {
@@ -248,6 +257,7 @@ export function replaceAll(data) {
     meta.settingsDirty = true;
     meta.settingsAt = nowISO();
   }
+  normalizeProjects();
   save();
   emit('conversations'); emit('messages'); emit('projects'); emit('images'); emit('settings');
   emit('mutated', { table: '*' });
