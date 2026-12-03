@@ -67,6 +67,7 @@ function scanFences(src) {
         kind: 'fence',
         lang,
         code: lines.slice(i + 1, j).join('\n'),
+        complete: j < lines.length,
       });
       i = j + 1;
     } else i++;
@@ -173,6 +174,60 @@ export function extractCodeArtifacts(text) {
   }
 
   return out;
+}
+
+/** Map a fence language (or filename-lang) to the project file it belongs to.
+ *  Returns null for languages that aren't website project files. */
+export function fileNameForLang(lang, code = '') {
+  const l = (lang || '').toLowerCase();
+  if (isHtmlLang(l)) return (l.includes('.') && !/^index\.html?$/i.test(l)) ? sanitizeFileName(l) : 'index.html';
+  if (isCssLang(l)) return l.includes('.') ? sanitizeFileName(l, 'styles.css') : 'styles.css';
+  if (isJsLang(l)) return l.includes('.') ? sanitizeFileName(l, 'script.js') : 'script.js';
+  if (!l && looksLikeHtml(code)) return 'index.html';
+  if (/^[a-z0-9_./-]+\.(html?|css|js|mjs|json|svg|txt|md)$/i.test(l)) return sanitizeFileName(l);
+  return null;
+}
+
+/**
+ * Split a response into ordered segments for display:
+ *   {type:'prose', text}
+ *   {type:'code', lang, name, code, complete}
+ * `name` is the project file the block maps to (null → non-project snippet).
+ * `complete` is false for unclosed fences / <file> tags (truncation signal).
+ */
+export function splitCodeSegments(text) {
+  const segments = [];
+  if (!text || !String(text).trim()) return segments;
+  const src = String(text).replace(/\r\n?/g, '\n');
+
+  const tagRanges = [];
+  const items = [];
+  const tagRe = /<file\b([^>]*)>([\s\S]*?)(<\/file\s*>|$)/gi;
+  for (const m of src.matchAll(tagRe)) {
+    const attrs = m[1] || '';
+    const nameM = attrs.match(/(?:name|path|filename|file)\s*=\s*["']([^"']+)["']/i);
+    const code = unwrapInnerFence(m[2] || '');
+    const name = nameM ? sanitizeFileName(nameM[1]) : (looksLikeHtml(code) ? 'index.html' : '');
+    const lang = /\.css$/i.test(name) ? 'css' : /\.(js|mjs|jsx)$/i.test(name) ? 'js' : /\.html?$/i.test(name) ? 'html' : '';
+    items.push({ at: m.index, end: m.index + m[0].length, lang, name, code, complete: Boolean(m[3]) });
+    tagRanges.push([m.index, m.index + m[0].length]);
+  }
+  for (const f of scanFences(src)) {
+    if (tagRanges.some(([a, b]) => f.at >= a && f.at < b)) continue;
+    items.push({ at: f.at, end: f.end, lang: f.lang, name: fileNameForLang(f.lang, f.code), code: f.code, complete: f.complete });
+  }
+  items.sort((a, b) => a.at - b.at);
+
+  let cursor = 0;
+  for (const it of items) {
+    const prose = src.slice(cursor, it.at).trim();
+    if (prose) segments.push({ type: 'prose', text: prose });
+    segments.push({ type: 'code', lang: it.lang || '', name: it.name || null, code: it.code, complete: it.complete });
+    cursor = it.end;
+  }
+  const tail = src.slice(cursor).trim();
+  if (tail) segments.push({ type: 'prose', text: tail });
+  return segments;
 }
 
 /** Build artifacts from a single rendered code block (manual button path). */

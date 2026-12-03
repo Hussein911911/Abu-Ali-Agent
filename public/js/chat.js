@@ -3,13 +3,13 @@
  * The same panel powers the Chat tab and the Builder's prompt side.
  * In build mode it streams HTML into the live preview via onCode().
  */
-import { state, on, setUI, createConversation, addMessage, patchRow, putRow, getRow,
+import { state, on, emit, setUI, createConversation, addMessage, patchRow, putRow, getRow,
   messagesFor, deleteConversation, removeRow, sortedRows, createProject } from './store.js';
 import { esc, fmtClock, timeAgo, copyText, throttle, b64ToText } from './util.js';
-import { extractCodeArtifacts, artifactsFromCodeBlock } from './codeextract.js';
+import { extractCodeArtifacts, artifactsFromCodeBlock, splitCodeSegments } from './codeextract.js';
 import { icon, LOGO_SVG } from './icons.js';
 import { toast, confirmModal, popover, closePopovers } from './ui.js';
-import { renderMarkdown } from './markdown.js';
+import { renderMarkdown, renderBuilderMessage } from './markdown.js';
 import { PROVIDERS, modelsFor, fetchModels, streamChat, CHAT_SYSTEM, BUILD_SYSTEM } from './ai.js';
 
 /* ================= model picker ================= */
@@ -116,6 +116,12 @@ export function renderChatPanel(root, opts = {}) {
         ${icon('alert')}<span class="chat-error-text"></span>
         <button class="chat-error-x icon-btn" title="Dismiss">${icon('x')}</button>
       </div>
+      ${mode === 'build' ? `
+      <div class="chat-warn" hidden>
+        ${icon('alert')}<span class="chat-warn-text"></span>
+        <button class="btn btn-blue btn-sm chat-warn-continue">${icon('play')} Continue build</button>
+        <button class="chat-warn-x icon-btn" title="Dismiss">${icon('x')}</button>
+      </div>` : ''}
       <div class="composer">
         <div class="composer-box">
           <textarea class="composer-input" rows="1" dir="auto"
@@ -141,6 +147,43 @@ export function renderChatPanel(root, opts = {}) {
   }
   function hideError() { errorBar.hidden = true; }
   errorBar.querySelector('.chat-error-x').addEventListener('click', hideError);
+
+  const warnBar = root.querySelector('.chat-warn');
+  const warnText = root.querySelector('.chat-warn-text');
+  function showWarn(msg) {
+    if (!warnBar) return;
+    warnText.textContent = msg;
+    warnBar.hidden = false;
+  }
+  function hideWarn() { if (warnBar) warnBar.hidden = true; }
+  warnBar?.querySelector('.chat-warn-x').addEventListener('click', hideWarn);
+  warnBar?.querySelector('.chat-warn-continue').addEventListener('click', () => {
+    hideWarn();
+    send('Continue exactly where you stopped — output the complete, finished file(s). Do not repeat finished parts unnecessarily, but make sure every file is complete.');
+  });
+
+  function emitBuildStatus(status) {
+    if (mode === 'build' && opts.projectId) emit('build-status', { projectId: opts.projectId, status });
+  }
+
+  /** Decide whether a finished response was cut short. */
+  function detectTruncation(text, finishReason, artifacts) {
+    const fr = String(finishReason || '').toLowerCase();
+    if (fr === 'length' || fr === 'max_tokens') {
+      return { truncated: true, message: 'The model hit its token limit — the code was cut short. Continue the build to finish it.' };
+    }
+    if (fr === 'safety' || fr === 'content_filter' || fr === 'recitation' || fr === 'prohibited_content') {
+      return { truncated: true, message: `The provider stopped generation (${finishReason}) — the build may be incomplete.` };
+    }
+    const segs = splitCodeSegments(text);
+    if (segs.some((s) => s.type === 'code' && !s.complete)) {
+      return { truncated: true, message: 'The response ended mid-code (a block was never closed) — the build may be incomplete.' };
+    }
+    if (artifacts?.html && /<!doctype html|<html[\s>]/i.test(artifacts.html) && !/<\/html\s*>/i.test(artifacts.html)) {
+      return { truncated: true, message: 'The generated HTML document looks unfinished (no closing </html>) — the build may be incomplete.' };
+    }
+    return { truncated: false };
+  }
 
   function currentProviderModel() {
     return {
@@ -178,7 +221,9 @@ export function renderChatPanel(root, opts = {}) {
 
   function messageHtml(m) {
     const body = m.role === 'assistant'
-      ? (m.content ? renderMarkdown(m.content, mdOpts) : `<span class="typing-dots"><i></i><i></i><i></i></span>`)
+      ? (m.content
+        ? (mode === 'build' ? renderBuilderMessage(m.content) : renderMarkdown(m.content, mdOpts))
+        : `<span class="typing-dots"><i></i><i></i><i></i></span>`)
       : esc(m.content).replace(/\n/g, '<br>');
     return `
       <div class="msg msg-${m.role}" data-id="${m.id}">
@@ -244,8 +289,31 @@ export function renderChatPanel(root, opts = {}) {
   /* ---------- message actions (delegated) ---------- */
 
   messagesEl.addEventListener('click', async (e) => {
+    // Builder artifact cards: Preview / Code / Copy quick actions.
+    const artBtn = e.target.closest('.artifact-preview, .artifact-code, .artifact-copy');
+    if (artBtn) {
+      const card = artBtn.closest('.artifact-card');
+      const name = card.dataset.file;
+      const code = b64ToText(card.dataset.code);
+      if (artBtn.classList.contains('artifact-copy')) {
+        const ok = await copyText(code);
+        toast(ok ? `${name} copied` : 'Copy failed', ok ? 'success' : 'error', 1800);
+        return;
+      }
+      // Ensure the file is in the project (covers old/unapplied messages),
+      // then jump to the requested pane.
+      const artifacts = name === 'index.html'
+        ? { html: code, files: {}, found: true }
+        : { html: null, files: { [name]: code }, found: true };
+      const wantCode = artBtn.classList.contains('artifact-code');
+      applyCode(artifacts, { streaming: false, manual: true, pane: wantCode ? 'code' : 'preview' });
+      if (wantCode) opts.onShowCode?.(name);
+      else opts.onShowPreview?.();
+      return;
+    }
     const copyCode = e.target.closest('.copy-code');
     if (copyCode) {
+      if (copyCode.closest('summary')) e.preventDefault();
       const block = copyCode.closest('.md-codeblock');
       const ok = await copyText(b64ToText(block.dataset.code));
       toast(ok ? 'Code copied' : 'Copy failed', ok ? 'success' : 'error', 1800);
@@ -322,6 +390,8 @@ export function renderChatPanel(root, opts = {}) {
     input.value = '';
     autosize();
     hideError();
+    hideWarn();
+    emitBuildStatus('streaming');
 
     addMessage(conv.id, 'user', text);
     const assistant = addMessage(conv.id, 'assistant', '');
@@ -352,7 +422,12 @@ export function renderChatPanel(root, opts = {}) {
     const bubble = messagesEl.querySelector(`.msg[data-id="${assistant.id}"] .msg-content`);
     let acc = '';
     const paintBubble = throttle(() => {
-      if (bubble) { bubble.innerHTML = renderMarkdown(acc, mdOpts); scrollBottom(); }
+      if (bubble) {
+        bubble.innerHTML = mode === 'build'
+          ? renderBuilderMessage(acc, { streaming: true })
+          : renderMarkdown(acc, mdOpts);
+        scrollBottom();
+      }
     }, 120);
     const persistPartial = throttle(() => {
       const row = getRow('messages', assistant.id);
@@ -360,7 +435,7 @@ export function renderChatPanel(root, opts = {}) {
     }, 3000);
 
     try {
-      const full = await streamChat({
+      const { text: full, finishReason } = await streamChat({
         provider, model,
         system: mode === 'build' ? BUILD_SYSTEM : CHAT_SYSTEM,
         messages: history,
@@ -379,6 +454,13 @@ export function renderChatPanel(root, opts = {}) {
         // response (fences, <file> tags, bare HTML) into the active project.
         const artifacts = extractCodeArtifacts(acc);
         if (artifacts.found) applyCode(artifacts, { streaming: false });
+        const trunc = detectTruncation(acc, finishReason, artifacts);
+        if (trunc.truncated) {
+          showWarn(trunc.message);
+          emitBuildStatus('truncated');
+        } else if (artifacts.found) {
+          emitBuildStatus('complete');
+        }
       }
     } catch (err) {
       if (err.name === 'AbortError') {
@@ -388,6 +470,7 @@ export function renderChatPanel(root, opts = {}) {
           const artifacts = extractCodeArtifacts(acc);
           if (artifacts.found) applyCode(artifacts, { streaming: false });
         }
+        emitBuildStatus('stopped');
       } else {
         // Keep any partial answer; drop the placeholder only when empty.
         // removeRow tombstones it so a half-synced placeholder can't resurrect.
@@ -402,6 +485,7 @@ export function renderChatPanel(root, opts = {}) {
         }
         showError(err.message || 'The model request failed.');
         toast(err.message, 'error', 6000);
+        emitBuildStatus('error');
         if (err.code === 'NO_KEY') {
           window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'settings' }));
         }
