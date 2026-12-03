@@ -335,6 +335,105 @@ fetchHandler = null;
 window.studio.switchTab('builder');
 await wait(60);
 
+console.log('— code tab: visible files & crash-proof editor —');
+const singleProj = store.createProject('Single file', '<!doctype html><html><body><h1>Solo</h1></body></html>');
+store.setUI({ projectId: singleProj.id, stagePane: 'code', mobileBuilderPane: 'chat' });
+window.studio.switchTab('builder');
+await wait(100);
+check('file switcher visible even with one file', doc.querySelector('.file-select').hidden === false && doc.querySelector('.file-select').options.length === 1);
+check('editor shows the single file source', (doc.querySelector('.code-fallback')?.value || '').includes('<h1>Solo</h1>'));
+check('fallback editor has empty-state placeholder', (doc.querySelector('.code-fallback')?.placeholder || '').length > 0);
+
+// A CodeMirror that throws on init must fall back to the plain editor —
+// never an empty dark box. ResizeObserver stub exercises the sizing path.
+globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb; } observe() {} unobserve() {} disconnect() {} };
+window.CodeMirror = () => { throw new Error('CM init boom'); };
+window.studio.switchTab('builder');
+await wait(120);
+doc.querySelector('.stage-tab[data-pane="code"]').click();
+await wait(120);
+const fbAfter = doc.querySelector('.code-editor-host .code-fallback');
+check('CodeMirror crash keeps plain editor (no empty box)', !!fbAfter && fbAfter.value.includes('<h1>Solo</h1>'));
+check('no broken CodeMirror node left behind', !doc.querySelector('.code-editor-host .CodeMirror'));
+delete window.CodeMirror;
+const cssText = fs.readFileSync(path.join(root, 'public/css/app.css'), 'utf8');
+check('editor host has desktop min-height', /\.code-editor-host \{[^}]*min-height: 240px/.test(cssText));
+check('editor host has mobile min-height', /\.code-editor-host \{ min-height: 55vh; \}/.test(cssText));
+const appText = fs.readFileSync(path.join(root, 'public/js/app.js'), 'utf8');
+check('disruptive storage-full error banner removed', !appText.includes('Could not save locally'));
+
+console.log('— storage: graceful quota handling —');
+// Swap in a size-limited localStorage mock (store.js uses the global).
+const realLS = globalThis.localStorage;
+const lsMap = new Map();
+for (let i = 0; i < realLS.length; i++) { const k = realLS.key(i); lsMap.set(k, realLS.getItem(k)); }
+let lsLimit = Infinity;
+let quotaThrows = 0;
+const lsMock = {
+  getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+  setItem: (k, v) => {
+    const s = String(v);
+    if (s.length > lsLimit) { quotaThrows++; const e = new Error('quota exceeded'); e.name = 'QuotaExceededError'; throw e; }
+    lsMap.set(k, s);
+  },
+  removeItem: (k) => { lsMap.delete(k); },
+  clear: () => lsMap.clear(),
+  key: (i) => [...lsMap.keys()][i] ?? null,
+  get length() { return lsMap.size; },
+};
+Object.defineProperty(globalThis, 'localStorage', { value: lsMock, configurable: true });
+
+let persistErrorFired = false;
+store.on('persist-error', () => { persistErrorFired = true; });
+const modes = [];
+store.on('persist-mode', (m) => modes.push(m.mode));
+
+// Big OLD project + old chat history, all already synced (clean).
+const oldProj = store.createProject('Old big site', '<!doctype html><html><body>' + 'x'.repeat(400000) + '</body></html>');
+delete store.meta.dirty.projects[oldProj.id];
+const oldConv = store.createConversation({ mode: 'chat', title: 'Old chat' });
+for (let i = 0; i < 60; i++) {
+  const m = store.addMessage(oldConv.id, 'user', 'old message ' + i + ' ' + 'y'.repeat(2000));
+  delete store.meta.dirty.messages[m.id];
+}
+const dirtyOld = store.addMessage(oldConv.id, 'user', 'unsynced important message'); // must survive level 1
+lsLimit = 150000;
+store.flushSave();
+check('quota hit handled without error event', !persistErrorFired && quotaThrows > 0);
+check('storage mode switched to pruned', store.getStorageMode() === 'pruned' && modes.includes('pruned'));
+const cached = JSON.parse(lsMap.get('abu-ali-studio:v1'));
+const cachedOld = cached.projects.find((p) => p.id === oldProj.id);
+const cachedActive = cached.projects.find((p) => p.id === singleProj.id);
+check('old clean project pruned in cache only', cachedOld.html === '' && cachedOld._pruned === true);
+check('active project fully kept in cache', cachedActive.html.includes('<h1>Solo</h1>'));
+check('in-memory state untouched (full old html)', store.getRow('projects', oldProj.id).html.length > 400000);
+check('unsynced old message kept at level 1', cached.messages.some((m) => m.id === dirtyOld.id));
+check('oldest clean messages trimmed', cached.messages.filter((m) => m.conversation_id === oldConv.id).length < 60);
+
+// Reload semantics: pruned shells must never be pushed over the cloud rows.
+store.meta.dirty.projects[oldProj.id] = true; // as if a push was pending
+store.load();
+const reloadedOld = store.getRow('projects', oldProj.id);
+check('reload keeps pruned flag', reloadedOld._pruned === true);
+check('reload clears dirty flag on pruned shell', !store.meta.dirty.projects[oldProj.id]);
+const { mergeRemote } = await import('../public/js/sync.js');
+mergeRemote('projects', [{ id: oldProj.id, name: 'Old big site', html: '<html>RESTORED</html>', files: { 'styles.css': 'a{b:c}' }, updated_at: reloadedOld.updated_at }]);
+const refilled = store.getRow('projects', oldProj.id);
+check('cloud pull refills pruned project (equal timestamps)', refilled.html === '<html>RESTORED</html>' && !refilled._pruned);
+
+// Total storage failure → in-memory mode, UI keeps working, then recovers.
+lsLimit = 5;
+store.flushSave();
+check('total storage failure → memory mode, no throw', store.getStorageMode() === 'memory');
+check('state still fully usable in memory', store.getRow('projects', singleProj.id).html.includes('<h1>Solo</h1>'));
+check('still no disruptive error event', !persistErrorFired);
+lsLimit = Infinity;
+store.flushSave(true);
+check('storage recovers to ok mode', store.getStorageMode() === 'ok');
+Object.defineProperty(globalThis, 'localStorage', { value: realLS, configurable: true });
+store.flushSave(true);
+check('real localStorage persisted after recovery', (realLS.getItem('abu-ali-studio:v1') || '').includes('Solo'));
+
 console.log('— images + settings regression —');
 store.putRow('images', { id: 'img-test-1', prompt: 'golden falcon', url: 'https://example.com/x.jpg', width: 1024, height: 1024, model: 'flux', seed: 7, status: 'ready', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
 window.studio.switchTab('images');

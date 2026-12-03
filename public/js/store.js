@@ -67,28 +67,125 @@ export function emit(event, data) {
   }
 }
 
+/* ---------- persistence (quota-aware, never blocks the UI) ----------
+ * localStorage is a cache, not the source of truth: Supabase is. On quota
+ * errors we persist progressively slimmer snapshots (oldest non-active
+ * history first) while keeping the FULL state in memory, so the sync engine
+ * still uploads everything this session and pulls refill pruned rows later.
+ * If storage is unavailable entirely we run in memory and retry periodically.
+ * The UI never sees a storage-full error banner.
+ */
+
 let saveTimer = null;
+let storageMode = 'ok';            // 'ok' | 'pruned' | 'memory'
+let memoryRetryAt = 0;
+
+export function getStorageMode() { return storageMode; }
+
+function setStorageMode(mode) {
+  if (storageMode === mode) return;
+  storageMode = mode;
+  emit('persist-mode', { mode });
+}
+
+function isQuotaError(e) {
+  return !!e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED'
+    || e.code === 22 || e.code === 1014);
+}
+
+function fullSnapshot() {
+  return {
+    settings: state.settings,
+    conversations: state.conversations,
+    messages: state.messages,
+    projects: state.projects,
+    images: state.images,
+    session: state.session,
+    ui: state.ui,
+    meta,
+  };
+}
+
+const newestFirst = (a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);
+
+/**
+ * Progressively slimmer COPY of the snapshot for localStorage.
+ * In-memory state is never mutated. Level 1 drops only clean (already-synced)
+ * payloads; levels 2–3 also trim unsynced non-active history (still in memory,
+ * still pushed to Supabase this session). The active project + its chat always
+ * keep their full payloads. Pruned project rows carry `_pruned` so the sync
+ * engine refills them from the cloud instead of uploading the empty shell.
+ */
+function slimSnapshot(level) {
+  const snap = fullSnapshot();
+  const activePid = state.ui.projectId;
+  const activeConvIds = new Set();
+  if (state.ui.conversationId) activeConvIds.add(state.ui.conversationId);
+  for (const c of state.conversations) {
+    if (activePid && c.project_id === activePid) activeConvIds.add(c.id);
+  }
+
+  const activeCap = level >= 3 ? 60 : level === 2 ? 200 : Infinity;
+  const otherCap = level >= 3 ? 0 : level === 2 ? 10 : 20;
+  const byConv = new Map();
+  for (const m of state.messages) {
+    if (!byConv.has(m.conversation_id)) byConv.set(m.conversation_id, []);
+    byConv.get(m.conversation_id).push(m);
+  }
+  const messages = [];
+  for (const [cid, list] of byConv) {
+    list.sort(newestFirst);
+    const cap = activeConvIds.has(cid) ? activeCap : otherCap;
+    list.forEach((m, i) => {
+      if (i < cap || (level === 1 && meta.dirty.messages[m.id])) messages.push(m);
+    });
+  }
+  snap.messages = messages;
+
+  snap.projects = state.projects.map((p) => {
+    if (p.id === activePid) return p;
+    if (level === 1 && meta.dirty.projects[p.id]) return p;
+    if (!p.html && !Object.keys(p.files || {}).length) return p;
+    return { ...p, html: '', files: {}, _pruned: true };
+  });
+
+  const imgCap = level >= 3 ? 20 : level === 2 ? 40 : 80;
+  snap.images = [...state.images].sort(newestFirst)
+    .filter((img, i) => i < imgCap || (level === 1 && meta.dirty.images[img.id]));
+  return snap;
+}
+
+function enterMemoryMode(e) {
+  console.warn('[store] localStorage unavailable — continuing in memory; cloud sync still active', e?.name || e);
+  memoryRetryAt = Date.now() + 30_000;
+  setStorageMode('memory');
+}
+
 export function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(flushSave, 120);
+  saveTimer = setTimeout(() => flushSave(), 120);
 }
-export function flushSave() {
+
+export function flushSave(force = false) {
   clearTimeout(saveTimer);
+  if (storageMode === 'memory' && !force && Date.now() < memoryRetryAt) return;
   try {
-    localStorage.setItem(LS_KEY, JSON.stringify({
-      settings: state.settings,
-      conversations: state.conversations,
-      messages: state.messages,
-      projects: state.projects,
-      images: state.images,
-      session: state.session,
-      ui: state.ui,
-      meta,
-    }));
+    localStorage.setItem(LS_KEY, JSON.stringify(fullSnapshot()));
+    setStorageMode('ok');
+    return;
   } catch (e) {
-    console.error('[store] failed to persist', e);
-    emit('persist-error', e);
+    if (!isQuotaError(e)) { enterMemoryMode(e); return; }
   }
+  for (const level of [1, 2, 3]) {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify(slimSnapshot(level)));
+      setStorageMode('pruned');
+      return;
+    } catch (e) {
+      if (!isQuotaError(e)) { enterMemoryMode(e); return; }
+    }
+  }
+  enterMemoryMode(new Error('localStorage quota exceeded even after pruning'));
 }
 
 export function load() {
@@ -107,6 +204,11 @@ export function load() {
       if (Array.isArray(data.meta.deleted)) meta.deleted = data.meta.deleted;
     }
     normalizeProjects();
+    // Pruned cache shells must never be uploaded over the real cloud rows:
+    // clear their dirty flags and let the next pull refill them.
+    for (const p of state.projects) {
+      if (p._pruned) delete meta.dirty.projects[p.id];
+    }
   } catch (e) {
     console.error('[store] failed to load persisted state', e);
   }
@@ -118,6 +220,10 @@ export function putRow(table, row, { silent = false } = {}) {
   const arr = state[table];
   const i = arr.findIndex((r) => r.id === row.id);
   if (i >= 0) arr[i] = row; else arr.push(row);
+  // A pruned project shell becomes authoritative again once it has content.
+  if (row._pruned && (table !== 'projects' || row.html || Object.keys(row.files || {}).length)) {
+    delete row._pruned;
+  }
   row.updated_at = nowISO();
   if (!row.created_at) row.created_at = row.updated_at;
   meta.dirty[table][row.id] = true;
