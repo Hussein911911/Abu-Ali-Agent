@@ -1,0 +1,21 @@
+{
+  "name": "abu-ali-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Private single-user Personal AI Studio — AI chat, website builder with live preview, AI image generation, automatic GitHub + Supabase persistence.",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "build": "node scripts/build.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "vendor": "node scripts/vendor-codemirror.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "codemirror": "5.65.20",
+    "jsdom": "^26.1.0"
+  }
+}

@@ -1,0 +1,167 @@
+/**
+ * Compact, dependency-free Markdown renderer for chat messages.
+ * Supports: fenced code blocks (with copy / open-in-builder hooks), headings,
+ * bold/italic/strikethrough, inline code, links, images, lists, blockquotes,
+ * tables and horizontal rules. All HTML is escaped before inline transforms.
+ */
+import { esc, b64FromText } from './util.js';
+
+function safeUrl(url) {
+  const u = String(url || '').trim();
+  if (/^(https?:|mailto:|#|\/|\.\/|\.\.\/)/i.test(u)) return u;
+  if (/^data:image\//i.test(u)) return u;
+  return '';
+}
+
+function inline(text) {
+  let s = esc(text);
+  // inline code first (protect content from further transforms)
+  const codes = [];
+  s = s.replace(/`([^`\n]+)`/g, (_, c) => {
+    codes.push(c);
+    return `\u0000${codes.length - 1}\u0000`;
+  });
+  // images
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, (_, alt, url) => {
+    const u = safeUrl(url);
+    return u ? `<img src="${u}" alt="${alt}" class="md-img" loading="lazy">` : alt;
+  });
+  // links
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) => {
+    const u = safeUrl(url);
+    return u ? `<a href="${u}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
+  });
+  s = s.replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?;:]|$)/g, '$1<em>$2</em>');
+  s = s.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?;:]|$)/g, '$1<em>$2</em>');
+  s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code class="md-code">${codes[Number(i)]}</code>`);
+  return s;
+}
+
+function codeBlockHtml(lang, raw) {
+  const b64 = b64FromText(raw);
+  const isHtml = /^(html|htm)$/i.test(lang) || /^\s*(<!doctype html|<html)/i.test(raw);
+  return `<div class="md-codeblock" data-code="${b64}" data-lang="${esc(lang || 'text')}">
+    <div class="md-codeblock-head">
+      <span class="md-codeblock-lang">${esc(lang || 'code')}</span>
+      <span class="md-codeblock-actions">
+        ${isHtml ? `<button class="mini-btn use-in-builder" type="button">⚡ Open in Builder</button>` : ''}
+        <button class="mini-btn copy-code" type="button">Copy</button>
+      </span>
+    </div>
+    <pre><code>${esc(raw)}</code></pre>
+  </div>`;
+}
+
+function renderTable(rows) {
+  const cells = (line) => line.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map((c) => c.trim());
+  const head = cells(rows[0]);
+  const body = rows.slice(2).map(cells);
+  let html = '<div class="md-table-wrap"><table class="md-table"><thead><tr>';
+  html += head.map((h) => `<th>${inline(h)}</th>`).join('');
+  html += '</tr></thead><tbody>';
+  for (const r of body) {
+    html += '<tr>' + head.map((_, i) => `<td>${inline(r[i] ?? '')}</td>`).join('') + '</tr>';
+  }
+  return html + '</tbody></table></div>';
+}
+
+export function renderMarkdown(text) {
+  if (!text) return '';
+  const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  let para = [];
+
+  const flushPara = () => {
+    if (para.length) {
+      out.push(`<p>${para.map(inline).join('<br>')}</p>`);
+      para = [];
+    }
+  };
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // fenced code block (tolerate unterminated fence while streaming)
+    const fence = line.match(/^\s*```([a-zA-Z0-9_+-]*)\s*$/);
+    if (fence) {
+      flushPara();
+      const lang = fence[1] || '';
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { buf.push(lines[i]); i++; }
+      i++; // skip closing fence (or EOF)
+      out.push(codeBlockHtml(lang, buf.join('\n')));
+      continue;
+    }
+
+    if (/^\s*$/.test(line)) { flushPara(); i++; continue; }
+
+    const h = line.match(/^(#{1,4})\s+(.*)$/);
+    if (h) { flushPara(); const n = h[1].length; out.push(`<h${n + 2} class="md-h">${inline(h[2])}</h${n + 2}>`); i++; continue; }
+
+    if (/^\s*([-*_])\s*\1\s*\1[\s\1]*$/.test(line)) { flushPara(); out.push('<hr class="md-hr">'); i++; continue; }
+
+    if (/^\s*&gt;|^\s*>/.test(line)) {
+      flushPara();
+      const buf = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
+      out.push(`<blockquote>${buf.map(inline).join('<br>')}</blockquote>`);
+      continue;
+    }
+
+    // table
+    if (/\|/.test(line) && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1]) && /-/.test(lines[i + 1])) {
+      flushPara();
+      const rows = [line];
+      i++;
+      while (i < lines.length && /\|/.test(lines[i]) && !/^\s*$/.test(lines[i])) { rows.push(lines[i]); i++; }
+      out.push(renderTable(rows));
+      continue;
+    }
+
+    // lists (single level + 2-space nested)
+    const ul = line.match(/^(\s*)[-*+]\s+(.*)$/);
+    const ol = line.match(/^(\s*)\d+[.)]\s+(.*)$/);
+    if (ul || ol) {
+      flushPara();
+      const ordered = !!ol;
+      const tag = ordered ? 'ol' : 'ul';
+      const items = [];
+      while (i < lines.length) {
+        const m = ordered ? lines[i].match(/^(\s*)\d+[.)]\s+(.*)$/) : lines[i].match(/^(\s*)[-*+]\s+(.*)$/);
+        if (!m) break;
+        items.push({ indent: m[1].length, text: m[2] });
+        i++;
+      }
+      let html = `<${tag}>`;
+      let openSub = false;
+      for (let k = 0; k < items.length; k++) {
+        const it = items[k];
+        const next = items[k + 1];
+        if (it.indent >= 2 && k > 0) {
+          if (!openSub) { html += `<${tag}>`; openSub = true; }
+          html += `<li>${inline(it.text)}</li>`;
+          if (!next || next.indent < 2) { html += `</${tag}></li>`; openSub = false; }
+        } else {
+          if (openSub) { html += `</${tag}></li>`; openSub = false; }
+          html += `<li>${inline(it.text)}`;
+          if (next && next.indent >= 2) { /* sub-list opens on next iteration */ }
+          else html += '</li>';
+        }
+      }
+      if (openSub) html += `</${tag}></li>`;
+      html += `</${tag}>`;
+      out.push(html);
+      continue;
+    }
+
+    para.push(line);
+    i++;
+  }
+  flushPara();
+  return out.join('\n');
+}

@@ -1,0 +1,5 @@
+# Cloudflare Pages configuration — the studio is a fully static app.
+# Pages CI reads this file: output directory = public (no build step needed).
+name = "abu-ali-agent"
+pages_build_output_dir = "public"
+compatibility_date = "2026-12-01"

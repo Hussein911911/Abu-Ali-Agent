@@ -1,1 +1,115 @@
-# Abu-Ali-Agent
+# ⚡ Abu Ali Studio
+
+A **private, single-user Personal AI Studio** — AI chat, a website builder with live preview, and an AI image generator, with automatic **GitHub** and **Supabase** persistence. Dark mode, gold & neon-blue, fully responsive on mobile and desktop.
+
+![stack](https://img.shields.io/badge/runtime-Node%2018%2B-f6c945) ![deps](https://img.shields.io/badge/runtime%20dependencies-0-3fd0ff)
+
+## ✨ Features
+
+| Area | What you get |
+|---|---|
+| **AI Chat** | Gemini · Groq · OpenRouter with instant model switching, SSE streaming, stop button, Markdown + code blocks with copy, Arabic/English (auto RTL), conversation history |
+| **Website Builder** | Prompt → complete `index.html` with **live preview** (desktop / tablet / mobile viewports), syntax-highlighted code editor (CodeMirror, vendored), iterative AI edits streamed into the preview, download / open in new tab |
+| **Image Studio** | Text → image via Pollinations (Flux, Turbo, GPT Image, Nano Banana…), size presets, seeds, prompt enhancement, instant gallery, download, copy URL, regenerate, **insert straight into any project** |
+| **GitHub sync** | Auto-creates repos and pushes `index.html` + README on save (debounced) or on demand; one-click **GitHub Pages** publishing |
+| **Supabase sync** | Projects, chats, messages, images and settings auto-sync to your own Supabase project (RLS-protected, per-user). Generated images are backed up to a private Storage bucket. Local-first: everything works offline and syncs when connected |
+| **Mobile** | Bottom tab bar (Chat · Builder · Images · Settings), Builder sub-tabs (Chat · Preview · Code), drawer conversation list, safe-area aware |
+
+## 🚀 Run it
+
+```bash
+npm start          # zero runtime dependencies — Node 18+
+# open http://localhost:3000
+```
+
+That's it. The server is a tiny static file server; **all AI / Supabase / GitHub / Pollinations calls happen directly from your browser** (each of those APIs supports CORS), so your secret keys never touch this server.
+
+Optional bootstrap: copy `data/config.example.json` → `data/config.json` and fill in your Supabase URL + publishable key; the Settings page then pre-fills itself. (This file is git-ignored.)
+
+## 🔑 First-time setup (inside the app)
+
+1. **Settings → AI Providers** — paste at least one free key:
+   - Groq: <https://console.groq.com/keys> (fastest; `openai/gpt-oss-120b` default)
+   - Gemini: <https://aistudio.google.com/apikey>
+   - OpenRouter: <https://openrouter.ai/settings/keys> (`openrouter/free` router = $0)
+   - Use **Test** to verify, and the ↻ button in the model picker to fetch the provider's live model list. Any custom model ID can be added.
+2. **Settings → Supabase Cloud Sync** — URL + publishable key are pre-filled in the Arena preview. Enter any email + password and tap **Create account** (email auto-confirm is enabled on the project, so it's instant), then everything syncs automatically. Sign in with the same account on your other devices.
+3. **Settings → GitHub** — paste a personal access token (classic with `repo` scope, or fine-grained with *Contents + Pages + Administration* read/write). The owner is auto-detected. Auto-push is on by default.
+4. **Images** work with no key (free tier ≈ 1 image / 45 s). A free key from <https://enter.pollinations.ai> removes limits.
+
+## 🗄️ Backend (already provisioned)
+
+Supabase project `Abu-Ali-Agent` (`hqrprutdylqjjhceprxk`, eu-central-1):
+
+- Tables: `projects`, `conversations`, `messages`, `images`, `settings` — all with row-level security (`auth.uid() = user_id`), `updated_at` triggers and indexes.
+- Storage: private bucket `studio-images`, per-user folders (`{user_id}/{image_id}.jpg`), authenticated CRUD policies.
+- Auth: email/password with auto-confirm enabled.
+- Migration source: [`supabase/migrations/0001_studio_init.sql`](supabase/migrations/0001_studio_init.sql) (idempotent — safe to re-apply on a fresh project).
+
+To use a **different** Supabase project: run the migration SQL in its SQL editor (it also creates the `studio-images` bucket and policies), enable email auth with auto-confirm, and point Settings at it.
+
+## 🔄 How sync works
+
+- Every change saves to `localStorage` **instantly** (local-first) and marks the row dirty.
+- A debounced (~1.6 s) background push upserts dirty rows to Supabase; deletes are tombstoned and replayed; a pull merges remote rows by `updated_at` (last-write-wins). Also syncs every 45 s, on tab focus, and when you come back online.
+- The header pill shows live state: **Local only → Syncing… → Synced ✓ / Sync error** (click it to force a sync).
+- Settings (optionally including API keys) sync as one RLS-protected JSON row, so your devices share configuration. Sessions never leave the device.
+- GitHub auto-push fires ~6 s after you stop editing a project (toggle in Settings).
+
+## 🧱 Architecture
+
+```
+server.js                  zero-dependency static server + /api/config, /api/health
+public/
+  index.html               shell (header, view, mobile bottom nav)
+  css/app.css              full dark theme (gold #f6c945 / neon-blue #3fd0ff)
+  js/
+    app.js                 boot, tab router, sync pill
+    store.js               local-first state + dirty tracking + events
+    sync.js                Supabase auto-sync engine (LWW merge)
+    supabase.js            fetch-based Supabase client (auth/REST/storage)
+    ai.js                  Gemini/Groq/OpenRouter SSE streaming + live model lists
+    github.js              repo create/push + Pages via REST
+    pollinations.js        image generation (gen + classic endpoints)
+    chat.js                chat panel engine (shared by Chat & Builder)
+    builder.js             live preview, viewports, CodeMirror, auto-push
+    images.js              gallery, insert-into-site, cloud backup
+    settings.js            keys, accounts, toggles, backup export/import
+    markdown.js, ui.js, icons.js, util.js
+  vendor/codemirror/       vendored CodeMirror 5 (MIT) — no CDN needed
+scripts/
+  smoke.mjs                jsdom headless boot + flow tests (npm run smoke)
+  vendor-codemirror.mjs    re-vendor CM after npm install (npm run vendor)
+supabase/migrations/       applied schema (provenance)
+data/config.json           git-ignored bootstrap (Supabase URL + publishable key)
+```
+
+**Preview safety:** generated sites run in a sandboxed iframe *without* `allow-same-origin`, so AI-written code can never read the studio's keys or storage; a tiny shim polyfills `localStorage` inside the sandbox so typical generated apps still work.
+
+## 🧪 Tests
+
+```bash
+npm install     # dev-only deps (jsdom, codemirror)
+npm run smoke   # boots the real app headlessly, walks all tabs & core flows
+```
+
+## 🔒 Privacy
+
+Single-user by design. Keys live in your browser (and optionally your own RLS-protected Supabase row). Data goes only to: the AI provider you call, your Supabase project, your GitHub account, and Pollinations for images. No analytics, no third-party backend. To lock the project to just your account after signing up, disable signups in Supabase Auth settings (or ask the agent to do it).
+
+## 🌐 Deploying to Cloudflare Pages
+
+The repo is Cloudflare-ready (`wrangler.toml` sets `pages_build_output_dir = "public"`):
+
+1. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git** → pick this repo.
+2. Build settings:
+   - **Production branch:** `main`
+   - **Build command:** *(leave empty)* — or `npm run build` if you prefer
+   - **Build output directory:** `public` (or `dist` if you used `npm run build`)
+3. Deploy. Every push to `main` redeploys automatically.
+
+`public/config.json` ships the Supabase URL + **publishable** key (public by design, data protected by RLS), so the deployed site configures itself — users only create their account in Settings. Delete that file if you'd rather enter the values manually.
+
+## 🌐 Deploying anywhere else
+
+The studio is fully static apart from the optional `/api/config` bootstrap — host `public/` on GitHub Pages / Netlify / any static host (it falls back to `public/config.json`). Or run `node server.js` on any box (set `PORT` as needed).
