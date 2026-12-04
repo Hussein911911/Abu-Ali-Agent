@@ -17,6 +17,8 @@ export function defaultSettings() {
     supabase: { url: '', anonKey: '', email: '' },
     github: { token: '', owner: '', autoPush: true, privateRepos: true },
     sync: { enabled: true, syncKeys: true },
+    memories: [],                 // أبو علي persistent memory (synced via settings row)
+    agent: { autoFixPreview: false },
     image: {
       endpoint: 'gen',            // 'gen' = gen.pollinations.ai, 'classic' = image.pollinations.ai
       key: '',                    // optional pollinations key

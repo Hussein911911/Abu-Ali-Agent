@@ -306,3 +306,52 @@ export async function testProvider(provider, key) {
   const j = await res.json().catch(() => ({}));
   return `Key works ✓ (${(j.data || []).length} models available)`;
 }
+
+/**
+ * One-shot vision analysis (image + prompt → text). Used by the vision_to_ui
+ * tool. Supports Gemini (inline_data) and OpenAI-compatible vision (Groq /
+ * OpenRouter image_url). Non-streaming; the caller enforces a strict timeout.
+ */
+export async function visionAnalyze({ provider, model, imageDataUrl, prompt, system, signal }) {
+  const p = PROVIDERS[provider];
+  if (!p) throw new Error(`Unknown provider: ${provider}`);
+  const key = state.settings.keys[provider];
+  if (!key) { const e = new Error(`No ${p.label} API key for vision.`); e.code = 'NO_KEY'; throw e; }
+  const comma = imageDataUrl.indexOf(',');
+  const meta = imageDataUrl.slice(0, comma);
+  const b64 = imageDataUrl.slice(comma + 1);
+  const mime = (meta.match(/data:([^;]+)/) || [])[1] || 'image/png';
+
+  if (provider === 'gemini') {
+    const url = `${p.base}/models/${encodeURIComponent(model)}:generateContent`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      signal,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
+        generationConfig: { temperature: 0.4 },
+      }),
+    });
+    if (!res.ok) throw await apiError(res);
+    const j = await res.json();
+    return (j.candidates?.[0]?.content?.parts || []).map((pt) => pt.text || '').join('');
+  }
+
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+  if (provider === 'openrouter') { headers['HTTP-Referer'] = location.origin; headers['X-Title'] = 'Abu Ali Studio'; }
+  const res = await fetch(`${p.base}/chat/completions`, {
+    method: 'POST', headers, signal,
+    body: JSON.stringify({
+      model, temperature: 0.4,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: imageDataUrl } }] },
+      ],
+    }),
+  });
+  if (!res.ok) throw await apiError(res);
+  const j = await res.json();
+  return j.choices?.[0]?.message?.content || '';
+}

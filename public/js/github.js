@@ -5,7 +5,7 @@
  * Supabase settings row).
  */
 import { state, patchRow } from './store.js';
-import { b64FromText, slugify } from './util.js';
+import { b64FromText, b64ToText, slugify } from './util.js';
 
 const API = 'https://api.github.com';
 
@@ -23,11 +23,12 @@ function ghHeaders() {
   };
 }
 
-async function gh(path, { method = 'GET', body } = {}) {
+async function gh(path, { method = 'GET', body, signal } = {}) {
   const res = await fetch(`${API}${path}`, {
     method,
     headers: { ...ghHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   });
   if (res.status === 204) return null;
   let j = null;
@@ -170,4 +171,25 @@ export async function enablePages(project) {
   const url = pages?.html_url || `https://${owner}.github.io/${name}/`;
   patchRow('projects', project.id, { github_pages_url: url });
   return url;
+}
+
+/** Read a file (or list a directory) from a repo. repo = "owner/name". */
+export async function readRepoFile({ repo, path, ref, signal } = {}) {
+  const [owner, name] = String(repo || '').split('/');
+  if (!owner || !name) throw new Error('Invalid repo — expected "owner/name".');
+  const q = ref ? `?ref=${encodeURIComponent(ref)}` : '';
+  const j = await gh(`/repos/${owner}/${name}/contents/${encodePath(path || '')}${q}`, { signal });
+  if (Array.isArray(j)) {
+    return { type: 'dir', path: path || '', entries: j.map((e) => ({ name: e.name, path: e.path, type: e.type, size: e.size })) };
+  }
+  const content = j.encoding === 'base64' ? b64ToText(String(j.content || '').replace(/\n/g, '')) : (j.content || '');
+  return { type: 'file', path: j.path, content, sha: j.sha, size: j.size };
+}
+
+/** Recursively list a repo's tree (project structure). */
+export async function listRepoTree({ repo, ref = 'HEAD', signal } = {}) {
+  const [owner, name] = String(repo || '').split('/');
+  if (!owner || !name) throw new Error('Invalid repo — expected "owner/name".');
+  const j = await gh(`/repos/${owner}/${name}/git/trees/${encodeURIComponent(ref)}?recursive=1`, { signal });
+  return (j.tree || []).map((e) => ({ path: e.path, type: e.type === 'tree' ? 'dir' : 'file', size: e.size }));
 }
