@@ -2,7 +2,7 @@
  * Website Builder: prompt chat + live preview (desktop/tablet/mobile) + code
  * editor, with automatic GitHub push and one-click GitHub Pages publishing.
  */
-import { state, on, setUI, getRow, patchRow, sortedRows, createProject, deleteProject } from './store.js';
+import { state, on, emit, setUI, getRow, patchRow, sortedRows, createProject, deleteProject } from './store.js';
 import { esc, debounce, throttle, downloadText, slugify, isMobileViewport, copyText } from './util.js';
 import { icon } from './icons.js';
 import { toast, confirmModal, promptModal, modal } from './ui.js';
@@ -10,6 +10,8 @@ import { renderChatPanel } from './chat.js';
 import { pushProject, enablePages } from './github.js';
 import { composeProjectHtml } from './codeextract.js';
 import { syncNow } from './sync.js';
+import { AGENT_STAGES } from './agent.js';
+import { fixPreviewErrorTool, normalizePreviewError } from './tools.js';
 
 const STARTER_HTML = `<!doctype html>
 <html lang="en">
@@ -48,9 +50,11 @@ const BLANK_HTML = (name) => `<!doctype html>
 /** Polyfill storage inside the sandboxed (opaque-origin) preview iframe. */
 function withShim(html) {
   const shim = `<script>(function(){function mem(){var m={};return{getItem:function(k){return k in m?m[k]:null},setItem:function(k,v){m[k]=String(v)},removeItem:function(k){delete m[k]},clear:function(){m={}},key:function(i){return Object.keys(m)[i]||null},get length(){return Object.keys(m).length}}}try{window.localStorage.getItem('__t')}catch(e){try{Object.defineProperty(window,'localStorage',{value:mem()});Object.defineProperty(window,'sessionStorage',{value:mem()})}catch(e2){}}})();<\/script>`;
-  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => m + shim);
-  if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, (m) => `${m}<head>${shim}</head>`);
-  return shim + html;
+  const errShim = `<script>(function(){function rep(k,d){try{d.__abuAliPreview=k;parent.postMessage(d,'*')}catch(e){}}window.addEventListener('error',function(e){rep('error',{message:String(e.message||''),source:String(e.filename||''),lineno:e.lineno,colno:e.colno,stack:String((e.error&&e.error.stack)||'')})});window.addEventListener('unhandledrejection',function(e){var r=e.reason;rep('rejection',{message:String((r&&r.message)||r||''),stack:String((r&&r.stack)||'')})});var oe=console.error;console.error=function(){try{rep('console',{message:Array.prototype.map.call(arguments,function(a){return String((a&&a.message)||a)}).join(' ')})}catch(e){}return oe.apply(console,arguments)}})();<\/script>`;
+  const inject = shim + errShim;
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => m + inject);
+  if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, (m) => `${m}<head>${inject}</head>`);
+  return inject + html;
 }
 
 /* ---------- CodeMirror lazy loader (vendored, no CDN) ---------- */
@@ -198,6 +202,12 @@ export function renderBuilderView(root) {
                 <button class="icon-btn refresh-preview-btn" title="Reload preview">${icon('refresh')}</button>
               </div>
             </div>
+            <div class="preview-repair" hidden>
+              <span class="preview-repair-ic">${icon('alert')}</span>
+              <span class="preview-repair-text"></span>
+              <button class="btn btn-blue btn-sm preview-repair-fix">${icon('wand')} أبو علي يصلح</button>
+              <button class="preview-repair-x icon-btn" title="تجاهل">${icon('x')}</button>
+            </div>
             <div class="stage-preview">
               <div class="device-frame" style="width:${VIEWPORTS[state.ui.viewport].w}">
                 <iframe class="preview-iframe" title="Live preview" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock"></iframe>
@@ -234,6 +244,75 @@ export function renderBuilderView(root) {
     };
     const refreshPreviewThrottled = throttle(refreshPreview, 1100);
     refreshPreview();
+
+    /* ----- preview runtime error capture + one-tap auto-fix (fix_preview_error) ----- */
+    const repairBar = root.querySelector('.preview-repair');
+    const repairText = root.querySelector('.preview-repair-text');
+    const repairFixBtn = root.querySelector('.preview-repair-fix');
+    let lastPreviewError = null;
+    let fixingPreview = false;
+    const fixedSignatures = new Set();
+
+    function showRepairBanner(err) {
+      lastPreviewError = err;
+      repairText.textContent = `خطأ في المعاينة: ${err.message}`.slice(0, 160);
+      repairBar.hidden = false;
+      repairBar.classList.remove('fixing');
+      repairFixBtn.disabled = false;
+    }
+    function hideRepairBanner() { repairBar.hidden = true; }
+    function setRepairStage(stage) {
+      if (!stage) { repairBar.classList.remove('fixing'); repairFixBtn.disabled = false; return; }
+      repairBar.classList.add('fixing');
+      repairFixBtn.disabled = true;
+      repairText.textContent = AGENT_STAGES[stage] || stage;
+    }
+    repairBar.querySelector('.preview-repair-x').addEventListener('click', hideRepairBanner);
+    repairFixBtn.addEventListener('click', () => { if (lastPreviewError) runPreviewFix(lastPreviewError); });
+
+    async function runPreviewFix(err) {
+      if (fixingPreview || destroyed) return;
+      const p = getRow('projects', project.id);
+      if (!p) return;
+      fixingPreview = true;
+      const ctl = new AbortController();
+      try {
+        const files = { 'index.html': p.html || '', ...(p.files || {}) };
+        const res = await fixPreviewErrorTool({ error: err, files, signal: ctl.signal, onStatus: (s) => setRepairStage(s) });
+        if (destroyed) return;
+        if (res.ok) {
+          const extra = { ...res.files }; delete extra['index.html'];
+          patchRow('projects', project.id, { html: res.files['index.html'] ?? p.html, files: extra });
+          refreshPreview();
+          hideRepairBanner();
+          toast('أبو علي أصلح خطأ المعاينة ✓', 'success', 3000);
+          emit('build-status', { projectId: project.id, status: 'complete' });
+        } else {
+          setRepairStage(null);
+          repairText.textContent = `ما كدرت أصلحها تلقائياً — ${res.message || 'جرّب تعديل يدوي أو أعد البناء.'}`;
+          toast('أبو علي ما كدر يصلح الخطأ تلقائياً — جرّب تعديل يدوي.', 'warn', 4000);
+        }
+      } catch (e) {
+        if (e?.name !== 'AbortError') toast(e?.message || 'فشل الإصلاح', 'error', 4000);
+      } finally {
+        fixingPreview = false;
+        setRepairStage(null);
+      }
+    }
+
+    const onPreviewMessage = (e) => {
+      if (destroyed || e.source !== iframe.contentWindow) return;
+      const d = e.data;
+      if (!d || typeof d !== 'object' || !d.__abuAliPreview) return;
+      const err = normalizePreviewError({ message: d.message, stack: d.stack, source: d.source, lineno: d.lineno, colno: d.colno });
+      showRepairBanner(err);
+      if (state.settings.agent?.autoFixPreview && !fixedSignatures.has(err.signature)) {
+        fixedSignatures.add(err.signature);
+        runPreviewFix(err);
+      }
+    };
+    window.addEventListener('message', onPreviewMessage);
+    offs.push(() => window.removeEventListener('message', onPreviewMessage));
 
     const composedNow = () => {
       const p = getRow('projects', project.id);

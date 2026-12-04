@@ -62,6 +62,10 @@ export function renderSettingsView(root) {
             <button class="btn btn-ghost btn-sm custom-model-add">${icon('plus')} Add</button>
           </div>
         </div>
+        <div class="settings-toggles">
+          <label class="toggle-row"><span>أبو علي يصلح أخطاء المعاينة تلقائياً <small>(auto-fix preview runtime errors; otherwise one-tap)</small></span><input type="checkbox" class="tg-autofix" ${s.agent?.autoFixPreview ? 'checked' : ''}><i class="switch"></i></label>
+        </div>
+        <p class="card-note">أبو علي يستخدم أدوات تلقائياً: تعديل موضعي للكود، إصلاح أخطاء المعاينة، قراءة الروابط، ذاكرة دائمة، GitHub، وتحويل الصور إلى واجهات — Groq يختار الأداة المناسبة.</p>
       </section>
 
       <section class="card settings-card">
@@ -272,6 +276,7 @@ export function renderSettingsView(root) {
     await sb.signOut();
     toast('Signed out — local data stays on this device', 'info');
   });
+  root.querySelector('.tg-autofix')?.addEventListener('change', (e) => setSettings({ agent: { autoFixPreview: e.target.checked } }));
   root.querySelector('.tg-sync').addEventListener('change', (e) => setSettings({ sync: { enabled: e.target.checked } }));
   root.querySelector('.tg-keys').addEventListener('change', (e) => setSettings({ sync: { syncKeys: e.target.checked } }));
 

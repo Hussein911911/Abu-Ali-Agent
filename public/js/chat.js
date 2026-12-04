@@ -11,7 +11,7 @@ import { icon, LOGO_SVG } from './icons.js';
 import { toast, confirmModal, popover, closePopovers } from './ui.js';
 import { renderMarkdown, renderBuilderMessage } from './markdown.js';
 import { PROVIDERS, modelsFor, fetchModels, streamChat, CHAT_SYSTEM, BUILD_SYSTEM } from './ai.js';
-import { AGENT_NAME, AGENT_STAGES, AUTO, routeRequest, planAndEnhance, agentStream } from './agent.js';
+import { AGENT_NAME, AGENT_STAGES, AUTO, routeRequest, planAndEnhance, agentStream, prepareTools } from './agent.js';
 import { generateImage, buildImageUrl } from './pollinations.js';
 
 /* ================= model picker ================= */
@@ -139,7 +139,10 @@ export function renderChatPanel(root, opts = {}) {
         <button class="chat-warn-x icon-btn" title="Dismiss">${icon('x')}</button>
       </div>` : ''}
       <div class="composer">
+        <div class="attach-preview" hidden></div>
         <div class="composer-box">
+          <button class="attach-btn icon-btn" title="أرفق صورة — لقطة شاشة أو مخطط UI">${icon('image')}</button>
+          <input type="file" class="attach-input" accept="image/*" hidden>
           <textarea class="composer-input" rows="1" dir="auto"
             placeholder="${mode === 'build' ? 'صف الموقع أو التعديل لأبو علي…' : 'اسأل أبو علي أي شيء…'}"></textarea>
           <button class="send-btn" title="Send">${icon('send')}</button>
@@ -152,6 +155,33 @@ export function renderChatPanel(root, opts = {}) {
   const input = root.querySelector('.composer-input');
   const sendBtn = root.querySelector('.send-btn');
   const titleEl = root.querySelector('.chat-title');
+
+  /* ---------- image attachment (vision_to_ui) ---------- */
+  let attachment = null; // data URL
+  const attachBtn = root.querySelector('.attach-btn');
+  const attachInput = root.querySelector('.attach-input');
+  const attachPreview = root.querySelector('.attach-preview');
+  function renderAttachment() {
+    if (!attachment) { attachPreview.hidden = true; attachPreview.innerHTML = ''; attachBtn.classList.remove('active'); return; }
+    attachPreview.hidden = false;
+    attachBtn.classList.add('active');
+    attachPreview.innerHTML = `
+      <img class="attach-thumb" src="${attachment}" alt="attached UI image">
+      <span class="attach-name">صورة مرفقة — أبو علي يحللها إلى UI</span>
+      <button class="attach-remove icon-btn" title="إزالة">${icon('x')}</button>`;
+    attachPreview.querySelector('.attach-remove').addEventListener('click', () => { attachment = null; attachInput.value = ''; renderAttachment(); });
+  }
+  attachBtn.addEventListener('click', () => attachInput.click());
+  attachInput.addEventListener('change', () => {
+    const file = attachInput.files?.[0];
+    if (!file) return;
+    if (!/^image\//.test(file.type)) { toast('أرفق صورة فقط (PNG/JPG/WebP).', 'warn', 3000); return; }
+    if (file.size > 6 * 1024 * 1024) { toast('الصورة كبيرة — الحد 6MB.', 'warn', 3000); return; }
+    const reader = new FileReader();
+    reader.onload = () => { attachment = String(reader.result || ''); renderAttachment(); };
+    reader.onerror = () => toast('تعذّر قراءة الصورة.', 'error', 3000);
+    reader.readAsDataURL(file);
+  });
   const modelPill = root.querySelector('.model-pill');
   const modelText = root.querySelector('.model-pill-text');
   const errorBar = root.querySelector('.chat-error');
@@ -504,53 +534,91 @@ export function renderChatPanel(root, opts = {}) {
           patchRow('conversations', conv.id, { project_id: proj.id });
           conv = getRow('conversations', conv.id);
         }
-        const system = route === 'code' ? BUILD_SYSTEM : CHAT_SYSTEM;
+        const projectId = mode === 'build' ? opts.projectId : conv.project_id;
+        const project = projectId ? getRow('projects', projectId) : null;
+        let system = route === 'code' ? BUILD_SYSTEM : CHAT_SYSTEM;
         let engineMessages = history;
-        // Groq (the orchestrator) plans/enhances specialized requests first.
-        if (isAuto && route === 'code') {
-          const brief = await planAndEnhance({ kind: 'code', request: text, signal: controller.signal });
-          if (brief && engineMessages.length) {
+
+        // Groq-led modular tool pipeline (Auto mode): memory, read_url, vision,
+        // github and surgical patches — each updating the live Arabic status.
+        let toolResult = null;
+        if (isAuto) {
+          toolResult = await prepareTools({
+            request: text, mode, route, projectId, project, attachment,
+            signal: controller.signal, onStatus: (s, tag) => setAgentStatus(s, tag),
+          });
+          system += toolResult.systemSuffix || '';
+        }
+
+        if (toolResult?.githubResult?.ok && toolResult.githubResult.action === 'push') {
+          // GitHub push handled directly by the tool — confirm and finish.
+          const g = toolResult.githubResult;
+          acc = `أنا أبو علي — دفعت المشروع إلى GitHub ✓\n\n[${g.repo}](${g.url})`;
+          patchRow('messages', assistant.id, { content: acc });
+        } else if (toolResult?.patchResult?.ok) {
+          // Surgical patch applied — preserve every other feature and data.
+          setAgentStatus('editing', 'Patch');
+          const pf = toolResult.patchResult.files;
+          const extra = { ...pf }; delete extra['index.html'];
+          applyCode({ html: pf['index.html'] ?? null, files: extra, found: true }, { streaming: false });
+          acc = `أنا أبو علي — عدّلت المشروع بدقة ✨ (${toolResult.patchResult.applied.length} تعديل موضعي مع الحفاظ على كل الميزات والبيانات).`;
+          patchRow('messages', assistant.id, { content: acc });
+          emitBuildStatus('complete');
+        } else {
+          // Inject tool context (URL docs, vision brief, GitHub files) into the request.
+          if (toolResult?.contextBlock && engineMessages.length) {
             const last = engineMessages[engineMessages.length - 1];
-            if (last.role === 'user') {
-              engineMessages = [...engineMessages.slice(0, -1), { role: 'user', content: `${brief}\n\nOriginal request: ${last.content}` }];
+            if (last.role === 'user') engineMessages = [...engineMessages.slice(0, -1), { role: 'user', content: last.content + toolResult.contextBlock }];
+          }
+          // Groq plans/enhances specialized build requests.
+          if (isAuto && route === 'code') {
+            const brief = await planAndEnhance({ kind: 'code', request: text, signal: controller.signal });
+            if (brief && engineMessages.length) {
+              const last = engineMessages[engineMessages.length - 1];
+              if (last.role === 'user') {
+                engineMessages = [...engineMessages.slice(0, -1), { role: 'user', content: `${brief}\n\nOriginal request: ${last.content}` }];
+              }
+            }
+          }
+          const onToken = (t) => {
+            if (!firstToken) { firstToken = true; setAgentStatus(route === 'code' ? 'working' : 'writing', engineLabel); }
+            acc += t;
+            try { paintBubble(); } catch (e) { console.error('[chat] paint failed', e); }
+            persistPartial();
+            if (route === 'code') streamPreview(acc);
+          };
+          let result;
+          if (isAuto) {
+            result = await agentStream({
+              kind: route === 'code' ? 'code' : 'chat',
+              system, messages: engineMessages, signal: controller.signal,
+              onStatus: (s, tag) => setAgentStatus(s, tag),
+              onEngine: (e) => { engineLabel = PROVIDERS[e.provider]?.label || e.provider; },
+              onToken,
+            });
+          } else {
+            setAgentStatus('thinking', engineLabel);
+            result = await streamChat({ provider, model, system, messages: engineMessages, signal: controller.signal, onToken });
+          }
+          acc = result.text || acc;
+          patchRow('messages', assistant.id, { content: acc });
+          if (route === 'code') {
+            setAgentStatus('editing', engineLabel);
+            // Guaranteed final pass: extract every artifact from the COMPLETE
+            // response (fences, <file> tags, bare HTML) into the project.
+            const artifacts = extractCodeArtifacts(acc);
+            if (artifacts.found) applyCode(artifacts, { streaming: false });
+            if (mode === 'build') {
+              const trunc = detectTruncation(acc, result.finishReason, artifacts);
+              if (trunc.truncated) { showWarn(trunc.message); emitBuildStatus('truncated'); }
+              else if (artifacts.found) emitBuildStatus('complete');
+            } else if (artifacts.found) {
+              toast('أبو علي بنى الموقع — افتح المعاينة من البطاقة ✨', 'success', 3500);
             }
           }
         }
-        const onToken = (t) => {
-          if (!firstToken) { firstToken = true; setAgentStatus(route === 'code' ? 'working' : 'writing', engineLabel); }
-          acc += t;
-          try { paintBubble(); } catch (e) { console.error('[chat] paint failed', e); }
-          persistPartial();
-          if (route === 'code') streamPreview(acc);
-        };
-        let result;
-        if (isAuto) {
-          result = await agentStream({
-            kind: route === 'code' ? 'code' : 'chat',
-            system, messages: engineMessages, signal: controller.signal,
-            onStatus: (s, tag) => setAgentStatus(s, tag),
-            onEngine: (e) => { engineLabel = PROVIDERS[e.provider]?.label || e.provider; },
-            onToken,
-          });
-        } else {
-          setAgentStatus('thinking', engineLabel);
-          result = await streamChat({ provider, model, system, messages: engineMessages, signal: controller.signal, onToken });
-        }
-        acc = result.text || acc;
-        patchRow('messages', assistant.id, { content: acc });
-        if (route === 'code') {
-          setAgentStatus('editing', engineLabel);
-          // Guaranteed final pass: extract every artifact from the COMPLETE
-          // response (fences, <file> tags, bare HTML) into the project.
-          const artifacts = extractCodeArtifacts(acc);
-          if (artifacts.found) applyCode(artifacts, { streaming: false });
-          if (mode === 'build') {
-            const trunc = detectTruncation(acc, result.finishReason, artifacts);
-            if (trunc.truncated) { showWarn(trunc.message); emitBuildStatus('truncated'); }
-            else if (artifacts.found) emitBuildStatus('complete');
-          } else if (artifacts.found) {
-            toast('أبو علي بنى الموقع — افتح المعاينة من البطاقة ✨', 'success', 3500);
-          }
+        if (toolResult?.githubResult && !toolResult.githubResult.ok && toolResult.githubResult.message) {
+          toast(toolResult.githubResult.message, 'warn', 4000);
         }
       }
     } catch (err) {
@@ -585,6 +653,7 @@ export function renderChatPanel(root, opts = {}) {
       setAgentStatus(null);
       setStreamingUI(false);
       controller = null;
+      attachment = null; attachInput.value = ''; renderAttachment();
       patchRow('conversations', conv.id, {});
       renderMessages();
       scrollBottom();

@@ -22,7 +22,8 @@ const { window } = dom;
 
 for (const key of ['window', 'document', 'localStorage', 'location', 'history',
   'HTMLElement', 'Element', 'Node', 'CustomEvent', 'Event', 'KeyboardEvent',
-  'MutationObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame']) {
+  'MutationObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame',
+  'DOMParser', 'MessageEvent', 'FileReader', 'Blob']) {
   try {
     Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
   } catch { /* read-only Node globals */ }
@@ -607,6 +608,176 @@ bSend.click();
 await wait(700);
 check('auto builder populated via Gemini code chain', store.getRow('projects', store.state.ui.projectId)?.html.includes('Auto Builder Site'));
 check('auto builder preview rendered', doc.querySelector('.preview-iframe')?.srcdoc.includes('Auto Builder Site'));
+fetchHandler = null;
+
+console.log('— أبو علي modular toolset: pure helpers —');
+const tools = await import('../public/js/tools.js');
+check('TOOLS registry has all 6 tools', ['patch_code', 'fix_preview_error', 'read_url', 'memory_store', 'github_tool', 'vision_to_ui'].every((id) => tools.TOOLS[id]));
+check('new Arabic status stages exist', agent.AGENT_STAGES.inspecting === 'أبو علي يفحص…' && agent.AGENT_STAGES.searching === 'أبو علي يبحث…' && agent.AGENT_STAGES.syncing === 'أبو علي يزامن…' && agent.AGENT_STAGES.analyzing === 'أبو علي يحلل الصورة…');
+
+// patch_code helpers
+const pFiles = { 'index.html': '<html><body><h1 style="color:red">Hi</h1><p>keep</p></body></html>' };
+const pRes = tools.applyPatches(pFiles, [{ file: 'index.html', search: 'color:red', replace: 'color:blue' }]);
+check('applyPatches: targeted replace', pRes.files['index.html'].includes('color:blue') && pRes.applied.length === 1);
+check('applyPatches: preserves everything else', pRes.files['index.html'].includes('<p>keep</p>') && pRes.files['index.html'].includes('Hi</h1>'));
+const pMiss = tools.applyPatches(pFiles, [{ file: 'index.html', search: 'NOPE', replace: 'x' }]);
+check('applyPatches: reports missed targets', pMiss.missed.length === 1 && pMiss.applied.length === 0);
+check('parsePatchResponse: raw JSON', tools.parsePatchResponse('[{"file":"index.html","search":"a","replace":"b"}]').length === 1);
+check('parsePatchResponse: fenced JSON', tools.parsePatchResponse('```json\n[{"file":"x","search":"a","replace":"b"}]\n```').length === 1);
+check('parsePatchResponse: {patches:[]} wrapper', tools.parsePatchResponse('{"patches":[{"file":"x","search":"a","replace":"b"}]}').length === 1);
+check('parsePatchResponse: garbage → []', tools.parsePatchResponse('sorry, no patches').length === 0);
+
+// read_url helpers
+check('extractUrls: finds + dedupes', tools.extractUrls('see https://a.test and https://a.test plus https://b.test').length === 2);
+const readable = tools.extractReadableText('<html><head><title>T</title></head><body><nav>menu</nav><main><p>Real content here</p></main><script>evil()</script></body></html>');
+check('extractReadableText: strips chrome/scripts', readable.text.includes('Real content') && !readable.text.includes('evil()') && !readable.text.includes('menu') && readable.title === 'T');
+
+// fix_preview_error helper
+const nErr = tools.normalizePreviewError({ message: 'x is not defined', lineno: 3, colno: 5, source: 'app.js' });
+check('normalizePreviewError: shape + signature', nErr.message.includes('x is not defined') && nErr.line === 3 && typeof nErr.signature === 'string');
+
+// memory helpers
+store.setSettings({ memories: [] });
+tools.remember({ kind: 'preference', text: 'always use dark theme', projectId: null });
+tools.remember({ kind: 'preference', text: 'always use dark theme', projectId: null });
+check('remember: dedupes', store.state.settings.memories.length === 1);
+tools.remember({ kind: 'rule', text: 'project rule', projectId: 'p1' });
+check('recallMemories: global + project scoped', tools.recallMemories({ projectId: 'p1' }).length === 2 && tools.recallMemories({ projectId: 'p2' }).length === 1);
+check('detectPreferences: explicit remember', tools.detectPreferences('remember: use gold accents').some((p) => /gold/.test(p.text)));
+check('detectGithubAction: push/read/list', tools.detectGithubAction('push to github') === 'push' && tools.detectGithubAction('read the repo files') === 'read' && tools.detectGithubAction('show repo structure') === 'list');
+check('isLocalizedEdit: tweak vs full build', agent.isLocalizedEdit('change the header color') === true && agent.isLocalizedEdit('build a new website') === false);
+
+console.log('— أبو علي modular toolset: tool execution (mocked) —');
+store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } });
+
+// patch_code tool (Gemini engine returns JSON patches)
+fetchHandler = async (u) => (u.includes('generativelanguage.googleapis.com')
+  ? sseGemini([JSON.stringify([{ file: 'index.html', search: 'color:red', replace: 'color:blue' }])]) : null);
+const pcOk = await tools.patchCodeTool({ request: 'change color to blue', files: pFiles, onStatus: () => {} });
+check('patch_code tool applies patch', pcOk.ok && pcOk.files['index.html'].includes('color:blue'));
+fetchHandler = async (u) => (u.includes('generativelanguage.googleapis.com')
+  ? sseGemini([JSON.stringify([{ file: 'index.html', search: 'MISSING', replace: 'x' }])]) : null);
+const pcFb = await tools.patchCodeTool({ request: 'change something', files: pFiles, onStatus: () => {} });
+check('patch_code tool falls back when unmatched', pcFb.ok === false && pcFb.fallback === true);
+
+// fix_preview_error tool
+const fixStages = [];
+fetchHandler = async (u) => (u.includes('generativelanguage.googleapis.com')
+  ? sseGemini([JSON.stringify([{ file: 'index.html', search: 'brokenFn()', replace: 'fixedFn()' }])]) : null);
+const fx = await tools.fixPreviewErrorTool({ error: { message: 'brokenFn is not defined' }, files: { 'index.html': '<script>brokenFn()</script>' }, onStatus: (s) => fixStages.push(s) });
+check('fix_preview_error patches the bug', fx.ok && fx.files['index.html'].includes('fixedFn()'));
+check('fix_preview_error status inspecting → editing', fixStages.includes('inspecting') && fixStages.includes('editing'));
+
+// read_url tool
+fetchHandler = async (u) => (u === 'https://example.com/docs'
+  ? { ok: true, status: 200, headers: { get: () => 'text/html' }, text: async () => '<html><head><title>Docs</title></head><body><nav>menu</nav><main><p>Hello docs content</p></main></body></html>' } : null);
+const ru = await tools.readUrlTool({ url: 'https://example.com/docs', onStatus: () => {} });
+check('read_url extracts clean text + title', ru.ok && ru.text.includes('Hello docs content') && ru.title === 'Docs');
+fetchHandler = async (u) => {
+  if (u === 'https://blocked.test') throw new TypeError('Failed to fetch');
+  if (u.startsWith('https://r.jina.ai/')) return { ok: true, status: 200, headers: { get: () => 'text/plain' }, text: async () => 'Reader fallback text' };
+  return null;
+};
+const ruFb = await tools.readUrlTool({ url: 'https://blocked.test', onStatus: () => {} });
+check('read_url reader-proxy fallback', ruFb.ok && ruFb.via === 'reader' && ruFb.text.includes('Reader fallback'));
+fetchHandler = async () => { throw new TypeError('offline'); };
+const ruOff = await tools.readUrlTool({ url: 'https://x.test', onStatus: () => {} });
+check('read_url graceful when offline', ruOff.ok === false);
+
+// memory_store tool
+store.setSettings({ memories: [] });
+await tools.memoryTool({ request: 'remember: always use dark theme with gold', projectId: null, onStatus: () => {} });
+check('memory_store auto-saves preference', (store.state.settings.memories || []).some((m) => /dark theme/.test(m.text)));
+const memRecall = await tools.memoryTool({ request: 'build a page', projectId: null, onStatus: () => {} });
+check('memory_store recalls into system suffix', memRecall.systemSuffix.includes('dark theme'));
+
+// github_tool
+store.setSettings({ github: { token: 'ghp_test', owner: 'testuser', autoPush: false, privateRepos: true } });
+const ghProj = store.createProject('GH Project', '<html>x</html>');
+store.patchRow('projects', ghProj.id, { github_repo: 'testuser/myrepo' });
+fetchHandler = async (u, opts) => {
+  if (u.includes('/contents/index.html') && opts?.method === 'PUT') return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ content: { sha: 'new' } }) };
+  if (u.includes('/contents/index.html')) return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ type: 'file', path: 'index.html', encoding: 'base64', content: btoa('<html>GH</html>'), sha: 'old' }) };
+  if (u.includes('/git/trees/')) return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ tree: [{ path: 'index.html', type: 'blob' }, { path: 'styles.css', type: 'blob' }] }) };
+  if (/\/repos\/testuser\/myrepo(\?|$)/.test(u)) return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ name: 'myrepo', full_name: 'testuser/myrepo', default_branch: 'main', owner: { login: 'testuser' }, html_url: 'https://github.com/testuser/myrepo' }) };
+  return null;
+};
+const ghRead = await tools.githubTool({ action: 'read', project: store.getRow('projects', ghProj.id), path: 'index.html', onStatus: () => {} });
+check('github_tool reads a repo file', ghRead.ok && ghRead.file.content.includes('GH'));
+const ghList = await tools.githubTool({ action: 'list', project: store.getRow('projects', ghProj.id), onStatus: () => {} });
+check('github_tool lists repo structure', ghList.ok && ghList.tree.length === 2);
+const ghPush = await tools.githubTool({ action: 'push', project: store.getRow('projects', ghProj.id), onStatus: () => {} });
+check('github_tool pushes the project', ghPush.ok && ghPush.action === 'push' && ghPush.url.includes('github.com'));
+store.setSettings({ github: { token: '', owner: '', autoPush: false, privateRepos: true } });
+const ghNo = await tools.githubTool({ action: 'read', project: null, onStatus: () => {} });
+check('github_tool graceful without token', ghNo.ok === false && ghNo.error === 'NO_TOKEN');
+
+// vision_to_ui tool
+store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } });
+const vStages = [];
+fetchHandler = async (u) => (u.includes('generativelanguage.googleapis.com') && u.includes(':generateContent')
+  ? { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Layout: hero + grid. Palette: #0e121b, gold #f6c945. Font: Inter.' }] } }] }) } : null);
+const dataUrl = 'data:image/png;base64,' + btoa('fakepng');
+const vu = await tools.visionToUiTool({ imageDataUrl: dataUrl, request: 'recreate this', onStatus: (s) => vStages.push(s) });
+check('vision_to_ui produces a build brief', vu.ok && vu.brief.includes('Palette'));
+check('vision_to_ui status analyzing → working', vStages.includes('analyzing') && vStages.includes('working'));
+store.setSettings({ keys: { groq: '', gemini: '', openrouter: '' } });
+const vuNo = await tools.visionToUiTool({ imageDataUrl: dataUrl, onStatus: () => {} });
+check('vision_to_ui graceful without a vision model', vuNo.ok === false && vuNo.error === 'NO_VISION');
+
+console.log('— أبو علي tool selection & orchestrator integration —');
+// Heuristic selection (Groq planner skipped when no Groq key).
+const selUrl = await agent.selectTools({ request: 'read https://example.com then build a site', mode: 'chat', hasContent: false });
+check('selectTools: URL → read_url', selUrl.tools.includes('read_url'));
+const selVis = await agent.selectTools({ request: 'recreate this', mode: 'build', attachment: dataUrl, hasContent: false });
+check('selectTools: attachment → vision_to_ui', selVis.tools.includes('vision_to_ui'));
+const selGh = await agent.selectTools({ request: 'push to github', mode: 'build', hasContent: true });
+check('selectTools: github push detected', selGh.tools.includes('github_tool') && selGh.githubAction === 'push');
+const selPatch = await agent.selectTools({ request: 'change the header color to blue', mode: 'build', hasContent: true });
+check('selectTools: localized edit → patch_code', selPatch.tools.includes('patch_code') && selPatch.patch === true);
+store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } });
+
+// Full Builder integration: localized edit in Auto mode → surgical patch (no rewrite).
+const patchProj = store.createProject('Patch Site', '<html><body><h1 style="color:red">Title</h1><p>keep me</p></body></html>');
+store.setUI({ projectId: patchProj.id, stagePane: 'preview', mobileBuilderPane: 'chat' });
+window.studio.switchTab('builder');
+await wait(60);
+const pbConv = store.state.conversations.find((c) => c.mode === 'build' && c.project_id === patchProj.id);
+store.patchRow('conversations', pbConv.id, { provider: 'auto', model: 'auto' });
+window.studio.switchTab('builder');
+await wait(60);
+fetchHandler = async (u) => {
+  if (u.includes('api.groq.com')) return sseResponse([JSON.stringify({ tools: ['patch_code', 'memory_store'], patch: true, github_action: null })]);
+  if (u.includes('generativelanguage.googleapis.com')) return sseGemini([JSON.stringify([{ file: 'index.html', search: 'color:red', replace: 'color:blue' }])]);
+  return null;
+};
+const pInput = doc.querySelector('.builder-chat .composer-input');
+const pSend = doc.querySelector('.builder-chat .send-btn');
+pInput.value = 'change the title color to blue';
+pSend.click();
+await wait(600);
+const patched = store.getRow('projects', patchProj.id);
+check('Builder localized edit uses surgical patch', patched.html.includes('color:blue'));
+check('surgical patch preserved other content', patched.html.includes('<p>keep me</p>'));
+check('patch confirmation message in chat', store.state.messages.some((m) => m.conversation_id === pbConv.id && /عدّلت المشروع بدقة/.test(m.content)));
+
+// Builder preview error capture + one-tap repair.
+const repairProj = store.createProject('Repair Site', '<html><body><script>brokenFn()</script></body></html>');
+store.setUI({ projectId: repairProj.id, stagePane: 'preview', mobileBuilderPane: 'preview' });
+window.studio.switchTab('builder');
+await wait(80);
+const bif = doc.querySelector('.preview-iframe');
+const evt = new window.MessageEvent('message', { data: { __abuAliPreview: 'error', message: 'brokenFn is not defined', source: 'index.html', lineno: 1, colno: 1, stack: '' }, source: bif.contentWindow });
+window.dispatchEvent(evt);
+await wait(40);
+check('preview runtime error shows repair banner', doc.querySelector('.preview-repair').hidden === false);
+check('repair banner shows the error message', doc.querySelector('.preview-repair-text').textContent.includes('brokenFn'));
+fetchHandler = async (u) => (u.includes('generativelanguage.googleapis.com')
+  ? sseGemini([JSON.stringify([{ file: 'index.html', search: 'brokenFn()', replace: 'fixedFn()' }])]) : null);
+doc.querySelector('.preview-repair-fix').click();
+await wait(300);
+check('one-tap repair patches the project', store.getRow('projects', repairProj.id).html.includes('fixedFn()'));
+check('repair banner hidden after successful fix', doc.querySelector('.preview-repair').hidden === true);
 fetchHandler = null;
 
 // Cleanup test rows.
