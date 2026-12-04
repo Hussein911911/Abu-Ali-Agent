@@ -15,6 +15,10 @@ import {
   TOOLS, extractUrls, detectGithubAction, memoryTool, readUrlTool,
   visionToUiTool, githubTool, patchCodeTool,
 } from './tools.js';
+import {
+  CONNECTOR_CATALOG, activeProfiles, getProfile, isBound,
+  detectConnectorRequest, connectorSystemSuffix, runConnectorAction,
+} from './connectors.js';
 
 export const AGENT_NAME = 'أبو علي';
 export const AUTO = 'auto';
@@ -30,6 +34,8 @@ export const AGENT_STAGES = {
   searching: 'أبو علي يبحث…',
   syncing: 'أبو علي يزامن…',
   analyzing: 'أبو علي يحلل الصورة…',
+  connecting: 'أبو علي يتصل…',
+  running: 'أبو علي يشغّل الأداة…',
 };
 
 export const hasKey = (p) => !!(state.settings.keys || {})[p];
@@ -174,9 +180,36 @@ const TOOL_SELECT_SYSTEM = `You are أبو علي's tool router, running on Groq
 - github_tool: read/inspect/push the user's GitHub repository
 - vision_to_ui: the user attached a screenshot/sketch to recreate as UI
 - fix_preview_error: repair a runtime error in the live preview
-Respond with ONLY raw JSON: {"tools":["..."],"github_action":"push|read|list|null","patch":true|false}. Prefer the minimal set. memory_store is usually helpful.`;
+Respond with ONLY raw JSON: {"tools":["..."],"github_action":"push|read|list|null","patch":true|false,"connector":null}. Prefer the minimal set. memory_store is usually helpful.
+When active external connectors are listed, you may instead/additionally set "connector":{"profile":"<id>","action":"<action>","params":{...}} — ONLY using a listed profile id and one of its listed actions. Write actions are gated by user confirmation, so select them freely when the user asks.`;
 
-function parseToolPlan(text) {
+/** Describe the conversation's active connectors for the Groq router. */
+function connectorPlannerBlock(profiles) {
+  if (!profiles?.length) return '';
+  const lines = profiles.map((p) => {
+    const cat = CONNECTOR_CATALOG[p.type];
+    const acts = Object.entries(cat.actions)
+      .map(([id, a]) => `${id}(${typeof a.write === 'function' ? 'read/write' : a.write ? 'write' : 'read'})`).join(', ');
+    const target = p.config.repo || p.config.url || p.config.baseUrl || p.config.chatId || '';
+    const extra = p.type === 'rest' && p.config.capabilities ? ` — ${p.config.capabilities}` : '';
+    return `- id=${p.id} type=${p.type} name="${p.name}"${target ? ` target=${target}` : ''}${extra}; actions: ${acts}`;
+  });
+  return `\nActive external connectors for THIS conversation (the ONLY ones usable):\n${lines.join('\n')}`;
+}
+
+/** Validate a connector plan against the conversation's active profiles. */
+export function parseConnectorPlan(raw, profiles) {
+  if (!raw || typeof raw !== 'object' || !profiles?.length) return null;
+  const profile = profiles.find((p) => p.id === raw.profile);
+  if (!profile) return null;
+  const cat = CONNECTOR_CATALOG[profile.type];
+  const action = String(raw.action || '');
+  if (!cat?.actions?.[action]) return null;
+  const params = raw.params && typeof raw.params === 'object' && !Array.isArray(raw.params) ? raw.params : {};
+  return { profileId: profile.id, action, params };
+}
+
+function parseToolPlan(text, connectorProfiles = []) {
   if (!text) return null;
   let s = String(text).trim();
   const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -189,11 +222,12 @@ function parseToolPlan(text) {
       tools: Array.isArray(j.tools) ? j.tools.filter((t) => TOOLS[t]) : [],
       github_action: ['push', 'read', 'list'].includes(j.github_action) ? j.github_action : null,
       patch: typeof j.patch === 'boolean' ? j.patch : null,
+      connector: parseConnectorPlan(j.connector, connectorProfiles),
     };
   } catch { return null; }
 }
 
-async function groqSelectTools({ request, mode, attachment, urls, hasContent, signal }) {
+async function groqSelectTools({ request, mode, attachment, urls, hasContent, connectorProfiles, signal }) {
   if (!hasKey('groq')) return null;
   const model = pickModel('groq', 'plan');
   if (!model) return null;
@@ -201,11 +235,11 @@ async function groqSelectTools({ request, mode, attachment, urls, hasContent, si
   const timer = setTimeout(() => t.abort(), 7_000);
   try {
     const { text } = await streamChat({
-      provider: 'groq', model, system: TOOL_SELECT_SYSTEM,
+      provider: 'groq', model, system: TOOL_SELECT_SYSTEM + connectorPlannerBlock(connectorProfiles),
       messages: [{ role: 'user', content: `mode=${mode}; attached_image=${!!attachment}; urls=${JSON.stringify(urls)}; project_has_content=${!!hasContent}\nRequest: ${request}` }],
       signal: combinedSignal(signal, t.signal), onToken: () => {},
     });
-    return parseToolPlan(text);
+    return parseToolPlan(text, connectorProfiles);
   } catch { return null; }
   finally { clearTimeout(timer); }
 }
@@ -215,7 +249,7 @@ async function groqSelectTools({ request, mode, attachment, urls, hasContent, si
  * (critical tools like vision/read_url are never missed); Groq then refines the
  * selection when configured. Never blocks — falls back to heuristics on error.
  */
-export async function selectTools({ request, mode = 'chat', attachment, projectId, hasContent, signal }) {
+export async function selectTools({ request, mode = 'chat', attachment, projectId, hasContent, conversationId, signal }) {
   const urls = extractUrls(request);
   const ghAction = detectGithubAction(request);
   const heuristic = new Set(['memory_store']);
@@ -225,14 +259,18 @@ export async function selectTools({ request, mode = 'chat', attachment, projectI
   const localized = mode === 'build' && hasContent && isLocalizedEdit(request);
   if (localized) heuristic.add('patch_code');
 
+  // External connectors: ONLY the profiles bound to this conversation.
+  const connectorProfiles = activeProfiles(conversationId);
+  let connector = detectConnectorRequest(request, connectorProfiles);
+
   const selected = new Set(heuristic);
   let githubAction = ghAction;
   let patch = localized;
 
   // Groq refines the selection only when tools are actually in play; plain chat
   // stays instant (no extra round-trip). Heuristics remain the safety net.
-  const hasSignals = urls.length || attachment || ghAction || localized;
-  const plan = hasSignals ? await groqSelectTools({ request, mode, attachment, urls, hasContent, signal }) : null;
+  const hasSignals = urls.length || attachment || ghAction || localized || connectorProfiles.length;
+  const plan = hasSignals ? await groqSelectTools({ request, mode, attachment, urls, hasContent, connectorProfiles, signal }) : null;
   if (plan) {
     for (const id of plan.tools) selected.add(id);
     if (plan.github_action) githubAction = plan.github_action;
@@ -240,8 +278,9 @@ export async function selectTools({ request, mode = 'chat', attachment, projectI
     if (attachment) selected.add('vision_to_ui');
     if (urls.length) selected.add('read_url');
     if (githubAction) selected.add('github_tool');
+    if (plan.connector) connector = plan.connector;
   }
-  return { tools: [...selected], urls, githubAction, patch };
+  return { tools: [...selected], urls, githubAction, patch, connector, connectorProfiles };
 }
 
 /**
@@ -249,17 +288,36 @@ export async function selectTools({ request, mode = 'chat', attachment, projectI
  * response: memory system suffix, reference/vision/github context, an optional
  * surgical patch result, and github action results. Each tool degrades gracefully.
  */
-export async function prepareTools({ request, mode, route, projectId, project, attachment, signal, onStatus }) {
+export async function prepareTools({ request, mode, route, projectId, project, attachment, conversationId, confirmAction, signal, onStatus }) {
   const hasContent = !!(project && ((project.html && project.html.trim()) || Object.keys(project.files || {}).length));
-  const sel = await selectTools({ request, mode, attachment, projectId, hasContent, signal });
+  const sel = await selectTools({ request, mode, attachment, projectId, hasContent, conversationId, signal });
   const result = {
     tools: sel.tools, urls: sel.urls, githubAction: sel.githubAction, patch: sel.patch,
     systemSuffix: '', contextBlock: '', visionBrief: null, githubResult: null, patchResult: null,
+    connectorResult: null, connectorProfiles: sel.connectorProfiles,
   };
 
   if (sel.tools.includes('memory_store')) {
     const mem = await memoryTool({ request, projectId, onStatus });
     result.systemSuffix += mem.systemSuffix;
+  }
+  // Expose ONLY this conversation's connectors to the model.
+  result.systemSuffix += connectorSystemSuffix(sel.connectorProfiles);
+  if (sel.connector) {
+    const profile = getProfile(sel.connector.profileId);
+    // Re-check the binding at execution time — isolation is never bypassed.
+    if (profile && isBound(conversationId, profile.id)) {
+      const r = await runConnectorAction({
+        profile, action: sel.connector.action, params: sel.connector.params,
+        project, signal, onStatus, confirm: confirmAction,
+      });
+      result.connectorResult = r;
+      if (r.ok) {
+        result.contextBlock += `\n\nConnector ${r.type} («${r.name}») action "${r.action}" result:\n${r.summary}`;
+      } else if (!r.cancelled) {
+        result.contextBlock += `\n\nConnector ${r.type} action "${r.action}" failed: ${r.message}`;
+      }
+    }
   }
   if (sel.tools.includes('read_url')) {
     for (const u of sel.urls) {

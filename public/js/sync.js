@@ -39,11 +39,16 @@ function rowForUpload(table, row) {
   return out;
 }
 
-function stripSecrets(settings) {
+export function stripSecrets(settings) {
   const s = deepClone(settings);
   s.keys = { gemini: '', groq: '', openrouter: '' };
   if (s.github) s.github.token = '';
   if (s.image) s.image.key = '';
+  // Connector profiles sync (names/config/bindings) but secrets stay local
+  // unless the user enabled key-sync — same policy as provider API keys.
+  if (s.connectors?.profiles) {
+    s.connectors.profiles = s.connectors.profiles.map((p) => ({ ...p, secrets: {} }));
+  }
   return s;
 }
 
@@ -78,6 +83,16 @@ async function pullSettings() {
       incoming.keys = state.settings.keys;
       if (incoming.github) incoming.github.token = state.settings.github.token;
       if (incoming.image) incoming.image.key = state.settings.image.key;
+      // Keep local connector secrets when the cloud copy was synced without keys.
+      if (incoming.connectors?.profiles) {
+        const localProfiles = state.settings.connectors?.profiles || [];
+        incoming.connectors.profiles = incoming.connectors.profiles.map((p) => {
+          const hasRemote = p.secrets && Object.values(p.secrets).some(Boolean);
+          if (hasRemote) return p;
+          const local = localProfiles.find((x) => x.id === p.id);
+          return { ...p, secrets: local?.secrets || {} };
+        });
+      }
     }
     // Connection fields for THIS device stay local if remote left them empty.
     if (!incoming.supabase?.url && state.settings.supabase.url) incoming.supabase = state.settings.supabase;

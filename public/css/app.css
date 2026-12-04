@@ -443,6 +443,79 @@ textarea.inp { resize: vertical; min-height: 44px; }
 .composer-hint { text-align: center; color: var(--faint); font-size: 10.5px; margin-top: 7px; }
 
 /* ---------- image attachment (vision_to_ui) ---------- */
+/* ---------- connectors: composer button, badge, confirm banner, drawer ---------- */
+.conn-btn { position: relative; width: 34px; height: 34px; flex: none; align-self: center; color: var(--muted); }
+.conn-btn:hover { color: var(--blue); }
+.conn-btn.active { color: var(--gold); }
+.conn-btn .ic { width: 17px; height: 17px; }
+.conn-badge {
+  position: absolute; top: -3px; right: -3px; min-width: 15px; height: 15px; padding: 0 4px;
+  border-radius: 8px; background: var(--gold); color: #14100a; font-size: 10px; font-weight: 800;
+  display: flex; align-items: center; justify-content: center; line-height: 1;
+  box-shadow: 0 0 8px rgba(246, 201, 69, .55);
+}
+.conn-badge[hidden] { display: none; }
+.conn-confirm {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap; max-width: 880px; margin: 0 auto 8px;
+  padding: 9px 12px; background: rgba(246, 201, 69, .08); border: 1px solid rgba(246, 201, 69, .4);
+  border-radius: 12px; font-size: 12.5px; color: var(--text);
+}
+.conn-confirm[hidden] { display: none; }
+.conn-confirm .ic { width: 16px; height: 16px; color: var(--gold); flex: none; }
+.conn-confirm-text { flex: 1; min-width: 180px; line-height: 1.5; }
+.conn-drawer { display: flex; flex-direction: column; gap: 12px; }
+.conn-scope {
+  display: flex; align-items: center; gap: 8px; padding: 8px 11px; border-radius: 10px;
+  background: rgba(63, 208, 255, .07); border: 1px solid rgba(63, 208, 255, .25);
+  font-size: 12px; color: var(--muted);
+}
+.conn-scope .ic { width: 15px; height: 15px; color: var(--blue); flex: none; }
+.conn-security {
+  padding: 8px 11px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border2);
+  font-size: 11.5px; color: var(--muted); line-height: 1.7;
+}
+.conn-security code { font-size: 10.5px; color: var(--gold); }
+.conn-cards { display: flex; flex-direction: column; gap: 10px; }
+.conn-card { border: 1px solid var(--border2); border-radius: 14px; background: var(--panel2); padding: 11px 12px; }
+.conn-card-head { display: flex; align-items: center; gap: 10px; }
+.conn-ic { width: 34px; height: 34px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: rgba(255, 255, 255, .04); border: 1px solid var(--border2); }
+.conn-ic .ic { width: 18px; height: 18px; }
+.conn-card-titles { flex: 1; min-width: 0; }
+.conn-card-titles b { display: block; font-size: 13.5px; }
+.conn-card-titles b small { color: var(--faint); font-weight: 500; font-size: 11px; margin-inline-start: 5px; }
+.conn-card-titles > small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.conn-open { flex: none; }
+.conn-profiles { margin-top: 9px; display: flex; flex-direction: column; gap: 6px; }
+.conn-none { font-size: 11.5px; color: var(--faint); padding: 4px 2px; }
+.conn-profile {
+  display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 10px;
+  border: 1px solid var(--border2); background: var(--panel);
+}
+.conn-profile.on { border-color: rgba(246, 201, 69, .45); background: rgba(246, 201, 69, .05); }
+.conn-profile .conn-toggle { flex: none; margin: 0; }
+.conn-profile-info { flex: 1; min-width: 0; }
+.conn-profile-info b { display: block; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conn-profile-info small { display: block; color: var(--faint); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.conn-profile .icon-btn { width: 27px; height: 27px; flex: none; }
+.conn-card-foot { display: flex; align-items: flex-start; gap: 10px; margin-top: 9px; }
+.conn-card-foot .btn { flex: none; }
+.conn-guide { font-size: 10.5px; color: var(--faint); line-height: 1.6; }
+.conn-form { margin-top: 10px; border-top: 1px dashed var(--border2); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.conn-form[hidden] { display: none; }
+.conn-form-title { font-size: 12.5px; font-weight: 700; }
+.conn-form-title small { color: var(--faint); font-weight: 400; }
+.conn-field { margin: 0; }
+.conn-form-note { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--gold); }
+.conn-form-note .ic { width: 14px; height: 14px; flex: none; }
+.conn-form-err { font-size: 12px; color: #ff8585; background: rgba(255, 90, 90, .08); border: 1px solid rgba(255, 90, 90, .3); border-radius: 9px; padding: 7px 10px; }
+.conn-form-err[hidden] { display: none; }
+.conn-form-actions { display: flex; gap: 8px; }
+@media (max-width: 640px) {
+  .conn-card-head { flex-wrap: wrap; }
+  .conn-card-foot { flex-direction: column; }
+  .conn-confirm-text { min-width: 100%; }
+}
+
 .attach-btn { width: 34px; height: 34px; flex: none; align-self: center; color: var(--muted); }
 .attach-btn:hover { color: var(--blue); }
 .attach-btn.active { color: var(--gold); }

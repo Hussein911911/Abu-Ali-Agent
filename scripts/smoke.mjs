@@ -780,9 +780,282 @@ check('one-tap repair patches the project', store.getRow('projects', repairProj.
 check('repair banner hidden after successful fix', doc.querySelector('.preview-repair').hidden === true);
 fetchHandler = null;
 
+console.log('— connectors: catalog, profiles & security helpers —');
+const conn = await import('../public/js/connectors.js');
+check('catalog has all 6 connector types', ['github', 'supabase', 'cloudflare', 'n8n', 'telegram', 'rest'].every((t) => conn.CONNECTOR_CATALOG[t]));
+check('catalog cards have Arabic descriptions + guides', conn.CONNECTOR_TYPES.every((t) => conn.CONNECTOR_CATALOG[t].descAr && conn.CONNECTOR_CATALOG[t].guide));
+check('official dashboard links present', conn.CONNECTOR_CATALOG.github.dashboardUrl.includes('github.com/settings/tokens') && conn.CONNECTOR_CATALOG.supabase.dashboardUrl.includes('supabase.com/dashboard') && conn.CONNECTOR_CATALOG.cloudflare.dashboardUrl.includes('dash.cloudflare.com') && conn.CONNECTOR_CATALOG.telegram.dashboardUrl.includes('BotFather'));
+check('maskSecret shows only last 4', conn.maskSecret('abcdef123456') === '••••3456' && !conn.maskSecret('abcdef123456').includes('abcdef'));
+
+const serviceRoleJwt = `${btoa(JSON.stringify({ alg: 'HS256' }))}.${btoa(JSON.stringify({ role: 'service_role' }))}.sig`;
+check('validate rejects Supabase service_role JWT', conn.validateProfile('supabase', { name: 'x', config: { url: 'https://a.supabase.co' }, secrets: { anonKey: serviceRoleJwt } }).ok === false);
+check('validate rejects sb_secret_ key', conn.validateProfile('supabase', { name: 'x', config: { url: 'https://a.supabase.co' }, secrets: { anonKey: 'sb_secret_abcdefghijklmnop' } }).ok === false);
+check('validate accepts publishable key', conn.validateProfile('supabase', { name: 'x', config: { url: 'https://a.supabase.co' }, secrets: { anonKey: 'sb_publishable_abcdefghijklmnop' } }).ok === true);
+check('validate rejects Cloudflare Global API Key', conn.validateProfile('cloudflare', { name: 'x', config: { accountId: 'acc1' }, secrets: { apiToken: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a' } }).ok === false);
+check('validate rejects missing required fields', conn.validateProfile('github', { name: 'x', config: {}, secrets: {} }).ok === false);
+check('validate rejects bad URLs', conn.validateProfile('rest', { name: 'x', config: { baseUrl: 'not-a-url' }, secrets: {} }).ok === false);
+
+const redactProfiles = [{ type: 'telegram', config: {}, secrets: { botToken: '123456789:AAHsupersecrettoken1234567890' } }, { type: 'github', config: {}, secrets: { token: 'ghp_supersecrettoken999' } }];
+const redacted = conn.redactSecrets('failed https://api.telegram.org/bot123456789:AAHsupersecrettoken1234567890/send Authorization: Bearer ghp_supersecrettoken999', redactProfiles);
+check('redactSecrets scrubs known tokens + bot URL + Bearer', !redacted.includes('AAHsupersecret') && !redacted.includes('ghp_supersecret') && redacted.includes('••••'));
+
+console.log('— connectors: multi-profile storage & per-chat isolation —');
+const sb1 = conn.saveProfile({ type: 'supabase', name: 'مشروع المتجر', config: { url: 'https://shop.supabase.co' }, secrets: { anonKey: 'sb_publishable_shopkey123456' } }).profile;
+const sb2 = conn.saveProfile({ type: 'supabase', name: 'مشروع المدونة', config: { url: 'https://blog.supabase.co' }, secrets: { anonKey: 'sb_publishable_blogkey123456' } }).profile;
+const ghProf = conn.saveProfile({ type: 'github', name: 'حساب الشغل', config: { repo: 'testuser/connrepo' }, secrets: { token: 'ghp_profile_token_abc' } }).profile;
+const tgProf = conn.saveProfile({ type: 'telegram', name: 'بوت التنبيهات', config: { chatId: '555000111' }, secrets: { botToken: '123456789:AAHsecretsecretsecret1234' } }).profile;
+const cfProf = conn.saveProfile({ type: 'cloudflare', name: 'حساب النشر', config: { accountId: 'acc123', deployHookUrl: 'https://api.cloudflare.com/client/v4/pages/webhooks/deploy_hooks/hooksecret99' }, secrets: { apiToken: 'cf-scoped-token-abc123' } }).profile;
+const n8nProf = conn.saveProfile({ type: 'n8n', name: 'تدفق الطلبات', config: { webhookUrl: 'https://n8n.test/webhook/abc', method: 'POST', headerName: 'X-Auth' }, secrets: { headerValue: 'hook-secret-value-777' } }).profile;
+const restProf = conn.saveProfile({ type: 'rest', name: 'API المتجر', config: { baseUrl: 'https://api.shop.test/v1', method: 'GET', capabilities: 'إدارة الطلبات' }, secrets: { token: 'rest-secret-token-555' } }).profile;
+check('multiple profiles per type saved', conn.getProfiles('supabase').length === 2 && [sb1, sb2, ghProf, tgProf, cfProf, n8nProf, restProf].every(Boolean));
+
+const convA = store.createConversation({ mode: 'chat', title: 'Chat A' });
+const convB = store.createConversation({ mode: 'chat', title: 'Chat B' });
+conn.setBinding(convA.id, sb1.id, true);
+conn.setBinding(convA.id, ghProf.id, true);
+conn.setBinding(convB.id, sb2.id, true);
+check('Chat A binds its own connectors', conn.activeProfiles(convA.id).map((p) => p.id).sort().join() === [sb1.id, ghProf.id].sort().join());
+check('Chat B is fully isolated', conn.activeProfiles(convB.id).map((p) => p.id).join() === sb2.id && !conn.isBound(convB.id, sb1.id));
+conn.setBinding(convA.id, ghProf.id, false);
+check('per-chat toggle OFF removes binding', !conn.isBound(convA.id, ghProf.id) && conn.isBound(convB.id, sb2.id));
+conn.setBinding(convA.id, ghProf.id, true);
+
+const edited = conn.saveProfile({ id: sb1.id, type: 'supabase', name: 'مشروع المتجر', config: { url: 'https://shop.supabase.co' }, secrets: {} });
+check('edit with empty secret keeps stored key', edited.ok && conn.getProfile(sb1.id).secrets.anonKey === 'sb_publishable_shopkey123456');
+
+const { stripSecrets } = await import('../public/js/sync.js');
+const stripped = stripSecrets(store.state.settings);
+check('sync strips connector secrets when key-sync off', stripped.connectors.profiles.every((p) => Object.keys(p.secrets).length === 0));
+check('sync keeps connector names/config/bindings', stripped.connectors.profiles.length === 7 && stripped.connectors.bindings[convA.id].includes(sb1.id));
+
+console.log('— connectors: safe execution (mocked) + write gating —');
+let connCalls = [];
+const jsonRes = (obj, status = 200) => ({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: async () => obj, text: async () => JSON.stringify(obj) });
+
+// Supabase schema inspection (read → no confirmation needed).
+fetchHandler = async (u, opts) => {
+  connCalls.push({ u, opts });
+  if (u === 'https://shop.supabase.co/rest/v1/') return jsonRes({ definitions: { users: {}, orders: {} } });
+  if (u.startsWith('https://shop.supabase.co/rest/v1/users?')) return jsonRes([{ id: 1, name: 'Ali' }, { id: 2, name: 'Hussein' }]);
+  if (u.startsWith('https://shop.supabase.co/rest/v1/orders?') && opts?.method === 'DELETE') return jsonRes([]);
+  return null;
+};
+const sbStatuses = [];
+const sbTables = await conn.runConnectorAction({ profile: conn.getProfile(sb1.id), action: 'tables', onStatus: (s) => sbStatuses.push(s) });
+check('supabase tables inspection works', sbTables.ok && sbTables.summary.includes('users') && sbTables.summary.includes('orders'));
+check('live status: أبو علي يتصل بـ Supabase… + يشغّل الأداة', sbStatuses.includes('أبو علي يتصل بـ Supabase…') && sbStatuses.includes('أبو علي يشغّل الأداة…'));
+const sbSelect = await conn.runConnectorAction({ profile: conn.getProfile(sb1.id), action: 'select', params: { table: 'users', limit: 5 } });
+check('supabase select reads rows', sbSelect.ok && sbSelect.summary.includes('Hussein'));
+check('read actions never ask for confirmation', !connCalls.some((c) => c.opts?.method === 'DELETE'));
+
+connCalls = [];
+const delDenied = await conn.runConnectorAction({ profile: conn.getProfile(sb1.id), action: 'delete', params: { table: 'orders', filter: 'id=eq.5' }, confirm: async () => false });
+check('delete denied → cancelled, zero network calls', delDenied.cancelled === true && connCalls.length === 0);
+const delNoConfirm = await conn.runConnectorAction({ profile: conn.getProfile(sb1.id), action: 'delete', params: { table: 'orders', filter: 'id=eq.5' } });
+check('write without confirm handler is denied by default', delNoConfirm.cancelled === true);
+const delOk = await conn.runConnectorAction({ profile: conn.getProfile(sb1.id), action: 'delete', params: { table: 'orders', filter: 'id=eq.5' }, confirm: async () => true });
+check('delete after one-tap confirm executes with filter', delOk.ok && connCalls.some((c) => c.opts?.method === 'DELETE' && c.u.includes('id=eq.5')));
+const delNoFilter = await conn.runConnectorAction({ profile: conn.getProfile(sb1.id), action: 'delete', params: { table: 'orders' }, confirm: async () => true });
+check('delete without filter is refused (never wipes a table)', delNoFilter.ok === false && /فلتر/.test(delNoFilter.message));
+
+// GitHub push uses the PROFILE token, not the global Settings token.
+store.setSettings({ github: { token: 'ghp_settings_token', owner: 'testuser', autoPush: false, privateRepos: true } });
+const connProj = store.createProject('Conn Push Site', '<html><body>conn push</body></html>');
+fetchHandler = async (u, opts) => {
+  connCalls.push({ u, opts });
+  if (u.endsWith('/repos/testuser/connrepo') && !opts?.method) return jsonRes({ default_branch: 'main' });
+  if (u.includes('/contents/index.html') && opts?.method === 'PUT') return jsonRes({ content: { sha: 'new' } });
+  if (u.includes('/contents/index.html')) return { ok: false, status: 404, headers: { get: () => '' }, json: async () => ({}), text: async () => '' };
+  return null;
+};
+connCalls = [];
+const ghStatuses = [];
+const cGhPush = await conn.runConnectorAction({ profile: ghProf, action: 'push', project: connProj, confirm: async () => true, onStatus: (s) => ghStatuses.push(s) });
+check('github push executes after confirm', cGhPush.ok && connCalls.some((c) => c.opts?.method === 'PUT'));
+check('github push uses profile credentials', connCalls.every((c) => (c.opts?.headers?.Authorization || '') === 'Bearer ghp_profile_token_abc'));
+check('live status: أبو علي يزامن مع GitHub…', ghStatuses.includes('أبو علي يزامن مع GitHub…'));
+const ghPushDenied = await conn.runConnectorAction({ profile: ghProf, action: 'push', project: connProj, confirm: async () => false });
+check('github push denied → cancelled', ghPushDenied.cancelled === true);
+
+// Cloudflare review + deploy hook gating.
+fetchHandler = async (u, opts) => {
+  connCalls.push({ u, opts });
+  if (u.includes('/pages/projects') && !u.includes('deployments') && !u.includes('webhooks')) return jsonRes({ success: true, result: [{ name: 'abu-ali-agent', subdomain: 'abu-ali-agent.pages.dev' }] });
+  if (u.includes('/deployments')) return jsonRes({ success: true, result: [{ id: 'd1', latest_stage: { name: 'deploy', status: 'success' } }] });
+  if (u.includes('/webhooks/deploy_hooks/') && opts?.method === 'POST') return jsonRes({ success: true, result: {} });
+  return null;
+};
+const cfStatuses = [];
+const cfPages = await conn.runConnectorAction({ profile: cfProf, action: 'pages', onStatus: (s) => cfStatuses.push(s) });
+check('cloudflare pages review works', cfPages.ok && cfPages.summary.includes('abu-ali-agent'));
+check('live status: أبو علي يراجع Cloudflare…', cfStatuses.includes('أبو علي يراجع Cloudflare…'));
+connCalls = [];
+const cfDenied = await conn.runConnectorAction({ profile: cfProf, action: 'deploy', confirm: async () => false });
+check('deploy denied → no hook fired', cfDenied.cancelled === true && connCalls.length === 0);
+const cfDeploy = await conn.runConnectorAction({ profile: cfProf, action: 'deploy', confirm: async () => true });
+check('deploy fires hook after confirm', cfDeploy.ok && connCalls.some((c) => c.opts?.method === 'POST' && c.u.includes('deploy_hooks')));
+
+// Telegram send gating + secret redaction in errors.
+fetchHandler = async (u, opts) => {
+  connCalls.push({ u, opts });
+  if (u.includes('/sendMessage')) return jsonRes({ ok: true, result: { message_id: 1 } });
+  return null;
+};
+connCalls = [];
+const tgDenied = await conn.runConnectorAction({ profile: tgProf, action: 'send', params: { text: 'تم النشر' }, confirm: async () => false });
+check('telegram send denied → cancelled', tgDenied.cancelled === true && connCalls.length === 0);
+const tgSent = await conn.runConnectorAction({ profile: tgProf, action: 'send', params: { text: 'تم النشر بنجاح' }, confirm: async () => true });
+check('telegram send after confirm', tgSent.ok && connCalls.some((c) => c.u.includes('/sendMessage') && JSON.parse(c.opts.body).chat_id === '555000111'));
+fetchHandler = async () => jsonRes({ ok: false, description: 'Bad token 123456789:AAHsecretsecretsecret1234 rejected' }, 401);
+const tgErr = await conn.runConnectorAction({ profile: tgProf, action: 'send', params: { text: 'x' }, confirm: async () => true });
+check('telegram error is redacted (no token leak)', tgErr.ok === false && !tgErr.message.includes('AAHsecretsecret') && tgErr.message.includes('••••'));
+
+// n8n webhook trigger with auth header + payload.
+fetchHandler = async (u, opts) => {
+  connCalls.push({ u, opts });
+  if (u === 'https://n8n.test/webhook/abc') return { ok: true, status: 200, headers: { get: () => 'application/json' }, text: async () => '{"started":true}', json: async () => ({ started: true }) };
+  return null;
+};
+connCalls = [];
+const n8nRun = await conn.runConnectorAction({ profile: n8nProf, action: 'trigger', params: { payload: { order: 42 } }, confirm: async () => true });
+check('n8n trigger posts payload + auth header', n8nRun.ok && connCalls[0].opts.method === 'POST' && connCalls[0].opts.headers['X-Auth'] === 'hook-secret-value-777' && JSON.parse(connCalls[0].opts.body).order === 42);
+
+// Custom REST: GET reads run smoothly, POST writes are gated.
+fetchHandler = async (u, opts) => {
+  connCalls.push({ u, opts });
+  if (u.startsWith('https://api.shop.test/v1')) return { ok: true, status: 200, headers: { get: () => 'application/json' }, text: async () => '{"items":3}', json: async () => ({ items: 3 }) };
+  return null;
+};
+connCalls = [];
+const restGet = await conn.runConnectorAction({ profile: restProf, action: 'call' });
+check('REST GET runs without confirmation + auth header', restGet.ok && connCalls[0].opts.headers.Authorization === 'Bearer rest-secret-token-555');
+const restPostDenied = await conn.runConnectorAction({ profile: restProf, action: 'call', params: { method: 'POST', body: { x: 1 } }, confirm: async () => false });
+check('REST POST gated by confirmation', restPostDenied.cancelled === true);
+
+// Graceful network failure — redacted, never throws.
+fetchHandler = async () => { throw new TypeError('Failed to fetch https://x.test with Bearer cf-scoped-token-abc123'); };
+const cfOffline = await conn.runConnectorAction({ profile: cfProf, action: 'pages' });
+check('connector network failure degrades gracefully + redacted', cfOffline.ok === false && !cfOffline.message.includes('cf-scoped-token'));
+
+console.log('— connectors: Groq orchestrator routing & isolation —');
+store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' }, provider: 'auto', model: 'auto' });
+fetchHandler = null; // planner fetch blocked → heuristics must carry routing
+const selA = await agent.selectTools({ request: 'اعرض جداول Supabase', conversationId: convA.id });
+check('orchestrator routes Chat A to its own Supabase', selA.connector?.profileId === sb1.id && selA.connector?.action === 'tables');
+const selB = await agent.selectTools({ request: 'اعرض جداول Supabase', conversationId: convB.id });
+check('orchestrator routes Chat B to the other Supabase', selB.connector?.profileId === sb2.id);
+const selC = await agent.selectTools({ request: 'اعرض جداول Supabase', conversationId: store.createConversation({ mode: 'chat' }).id });
+check('unbound conversation gets no connectors', selC.connector === null && selC.connectorProfiles.length === 0);
+check('parseConnectorPlan rejects foreign profile/action', agent.parseConnectorPlan({ profile: 'cp-nope', action: 'tables' }, [sb1]) === null && agent.parseConnectorPlan({ profile: sb1.id, action: 'drop_database' }, [sb1]) === null);
+
+fetchHandler = async (u) => {
+  if (u === 'https://shop.supabase.co/rest/v1/') return jsonRes({ definitions: { users: {} } });
+  if (u === 'https://blog.supabase.co/rest/v1/') return jsonRes({ definitions: { posts: {} } });
+  return null;
+};
+const prepA = await agent.prepareTools({ request: 'اعرض جداول Supabase', mode: 'chat', route: 'chat', conversationId: convA.id });
+check('prepareTools injects Chat A connector result', prepA.contextBlock.includes('users') && prepA.connectorResult?.ok);
+check('system suffix exposes ONLY Chat A connectors', prepA.systemSuffix.includes('مشروع المتجر') && !prepA.systemSuffix.includes('مشروع المدونة'));
+const prepB = await agent.prepareTools({ request: 'اعرض جداول Supabase', mode: 'chat', route: 'chat', conversationId: convB.id });
+check('prepareTools isolates Chat B data', prepB.contextBlock.includes('posts') && !prepB.contextBlock.includes('users'));
+
+// Groq refines routing when heuristics find nothing (English, no keywords).
+fetchHandler = async (u) => {
+  if (u.includes('api.groq.com')) return sseResponse([JSON.stringify({ tools: [], github_action: null, patch: false, connector: { profile: sb2.id, action: 'tables', params: {} } })]);
+  if (u === 'https://blog.supabase.co/rest/v1/') return jsonRes({ definitions: { posts: {} } });
+  return null;
+};
+const selGroq = await agent.selectTools({ request: 'what does my backend look like?', conversationId: convB.id });
+check('Groq planner selects a valid bound connector', selGroq.connector?.profileId === sb2.id && selGroq.connector?.action === 'tables');
+const selGroqBad = await (async () => {
+  fetchHandler = async (u) => (u.includes('api.groq.com') ? sseResponse([JSON.stringify({ tools: [], connector: { profile: sb1.id, action: 'tables' } })]) : null);
+  return agent.selectTools({ request: 'what does my backend look like?', conversationId: convB.id });
+})();
+check('Groq cannot reach a connector bound to another chat', selGroqBad.connector === null);
+
+console.log('— connectors: UI (drawer, badge, confirm banner, sandbox) —');
+check('preview iframe is strictly sandboxed (no same-origin)', doc.querySelector('.preview-iframe')?.getAttribute('sandbox') === 'allow-scripts');
+
+const connConv = store.createConversation({ mode: 'chat', title: 'محادثة الكونكترات' });
+store.setUI({ conversationId: connConv.id, tab: 'chat' });
+window.studio.switchTab('chat');
+await wait(80);
+const connBtnEl = doc.querySelector('.chat-main .conn-btn');
+check('Connectors button lives in the chat composer', !!connBtnEl && !!connBtnEl.querySelector('.conn-badge'));
+check('badge hidden with zero active connectors', connBtnEl.querySelector('.conn-badge').hidden === true);
+conn.setBinding(connConv.id, tgProf.id, true);
+await wait(30);
+check('live badge counts this conversation only', connBtnEl.querySelector('.conn-badge').hidden === false && connBtnEl.querySelector('.conn-badge').textContent === '1');
+
+connBtnEl.click();
+await wait(60);
+const drawer = doc.querySelector('.conn-drawer');
+check('drawer opens scoped to the conversation', !!drawer && drawer.closest('.modal') && drawer.textContent.includes('محادثة الكونكترات'));
+check('drawer shows all 6 app cards', drawer.querySelectorAll('.conn-card').length === 6);
+const ghOpen = drawer.querySelector('.conn-card[data-type="github"] .conn-open');
+check('Connect opens official dashboard in new tab safely', ghOpen?.href.includes('github.com/settings/tokens') && ghOpen?.target === '_blank' && ghOpen?.rel.includes('noopener'));
+check('drawer masks secrets (last 4 only)', drawer.innerHTML.includes('••••1234') && !drawer.innerHTML.includes('AAHsecretsecret'));
+check('scoped-token security reminder shown', drawer.textContent.includes('service_role') && drawer.textContent.includes('Global API Key'));
+
+// Per-chat toggle inside the drawer binds sb1 to THIS conv without touching others.
+const sbRow = drawer.querySelector(`.conn-profile[data-id="${sb1.id}"]`);
+sbRow.querySelector('.conn-toggle input').click();
+await wait(30);
+check('drawer toggle binds profile to this chat', conn.isBound(connConv.id, sb1.id) && connBtnEl.querySelector('.conn-badge').textContent === '2');
+check('other chats keep their own bindings', conn.isBound(convA.id, sb1.id) && !conn.isBound(convB.id, sb1.id));
+
+// Inline add-account form: save → auto-bind; service_role rejected inline.
+const sbCard = drawer.querySelector('.conn-card[data-type="supabase"]');
+sbCard.querySelector('.conn-add').click();
+await wait(20);
+const setField = (form, key, val) => { form.querySelector(`.conn-input[data-key="${key}"]`).value = val; };
+setField(sbCard, 'name', 'مشروع ثالث'); setField(sbCard, 'url', 'https://third.supabase.co'); setField(sbCard, 'anonKey', serviceRoleJwt);
+sbCard.querySelector('.conn-save').click();
+await wait(20);
+check('service_role rejected inline with Arabic error', sbCard.querySelector('.conn-form-err').hidden === false && sbCard.querySelector('.conn-form-err').textContent.includes('service_role'));
+setField(sbCard, 'anonKey', 'sb_publishable_thirdkey999');
+sbCard.querySelector('.conn-save').click();
+await wait(40);
+const thirdProf = conn.getProfiles('supabase').find((p) => p.name === 'مشروع ثالث');
+check('inline form saves + auto-binds new profile', !!thirdProf && conn.isBound(connConv.id, thirdProf.id));
+doc.querySelector('.modal-close')?.click();
+await wait(40);
+
+// End-to-end: telegram alert via chat → one-tap confirm banner → send.
+store.patchRow('conversations', connConv.id, { provider: 'auto', model: 'auto' });
+let tgSends = 0;
+fetchHandler = async (u, opts) => {
+  if (u.includes('api.groq.com')) return sseResponse([JSON.stringify({ tools: ['memory_store'], github_action: null, patch: false, connector: null })]);
+  if (u.includes('/sendMessage')) { tgSends++; return jsonRes({ ok: true, result: { message_id: tgSends } }); }
+  return null;
+};
+const ccInput = doc.querySelector('.chat-main .composer-input');
+ccInput.value = 'أرسل تنبيه تليكرام: تم النشر بنجاح';
+doc.querySelector('.chat-main .send-btn').click();
+await wait(250);
+const confirmBar = doc.querySelector('.chat-main .conn-confirm');
+check('write action shows one-tap confirmation banner', confirmBar.hidden === false && confirmBar.textContent.includes('Telegram'));
+check('nothing sent before confirmation', tgSends === 0);
+confirmBar.querySelector('.conn-confirm-yes').click();
+await wait(250);
+check('confirmed alert was sent exactly once', tgSends === 1);
+check('chat confirms the executed action', store.state.messages.some((m) => m.conversation_id === connConv.id && /نفذت الإجراء عبر بوت التنبيهات/.test(m.content)));
+check('confirmation banner hidden after action', confirmBar.hidden === true);
+
+ccInput.value = 'أرسل تنبيه تليكرام: رسالة ثانية';
+doc.querySelector('.chat-main .send-btn').click();
+await wait(250);
+doc.querySelector('.chat-main .conn-confirm-no').click();
+await wait(250);
+check('declined action sends nothing', tgSends === 1);
+check('chat reports safe cancellation', store.state.messages.some((m) => m.conversation_id === connConv.id && /تم الإلغاء بأمان/.test(m.content)));
+check('no raw connector token ever reached messages', store.state.messages.every((m) => !(m.content || '').includes('AAHsecretsecret') && !(m.content || '').includes('ghp_profile_token')));
+fetchHandler = null;
+
 // Cleanup test rows.
 store.removeRow('images', 'img-test-1', { silent: true });
 store.deleteProject(project.id);
+store.deleteProject(connProj.id);
 
 console.log(failures ? `\nSMOKE FAILED (${failures} failures)` : '\nSMOKE PASSED ✅');
 process.exit(failures ? 1 : 0);

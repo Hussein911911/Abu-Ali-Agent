@@ -1,0 +1,169 @@
+/**
+ * Connectors drawer — scoped to ONE conversation.
+ * App cards with one-tap access to the official dashboard/token pages,
+ * inline bind/save forms, masked secrets, and per-chat ON/OFF toggles.
+ * Shared by the Chat composer and the Builder composer.
+ */
+import { esc } from './util.js';
+import { icon } from './icons.js';
+import { modal, toast, confirmModal } from './ui.js';
+import {
+  CONNECTOR_CATALOG, CONNECTOR_TYPES, getProfiles, getProfile, saveProfile,
+  deleteProfile, isBound, setBinding, maskSecret, profileSecretValues,
+} from './connectors.js';
+
+/** Masked one-line summary of a profile — raw secrets never enter the DOM. */
+function profileSummary(p) {
+  const cat = CONNECTOR_CATALOG[p.type];
+  const parts = [];
+  const target = p.config.repo || p.config.url || p.config.baseUrl || p.config.accountId || p.config.chatId;
+  if (target) {
+    let shown = String(target);
+    if (profileSecretValues(p).includes(shown)) shown = maskSecret(shown);
+    else if (/^https?:\/\//.test(shown)) shown = shown.replace(/^https?:\/\//, '').slice(0, 40);
+    parts.push(shown);
+  }
+  for (const f of cat.fields) {
+    if (f.secret && p.secrets?.[f.key]) parts.push(maskSecret(p.secrets[f.key]));
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * Open the connectors drawer for a conversation.
+ * opts: { conversationId, conversationTitle, onChange }
+ */
+export function openConnectorsDrawer({ conversationId, conversationTitle = '', onChange } = {}) {
+  const body = document.createElement('div');
+  body.className = 'conn-drawer';
+  body.setAttribute('dir', 'rtl');
+  const m = modal({ title: 'الكونكترات — هذه المحادثة فقط', body, wide: true });
+
+  function render() {
+    body.innerHTML = `
+      <div class="conn-scope">
+        ${icon('info')}
+        <span>التفعيل هنا يخص محادثة <b dir="auto">«${esc(conversationTitle || 'الجديدة')}»</b> فقط — كل محادثة إلها كونكتراتها المستقلة.</span>
+      </div>
+      <div class="conn-security">
+        🔒 المفاتيح تنحفظ مقنّعة (آخر 4 أحرف فقط) وما تظهر بالسجلات أو الرسائل.
+        استخدم توكنات محدودة الصلاحيات — <b>أبداً</b> مفتاح <code>service_role</code> من Supabase أو <code>Global API Key</code> من Cloudflare.
+        إجراءات الكتابة والنشر تحتاج تأكيدك بضغطة وحدة.
+      </div>
+      <div class="conn-cards">
+        ${CONNECTOR_TYPES.map((type) => cardHtml(type)).join('')}
+      </div>`;
+    wire();
+    onChange?.();
+  }
+
+  function cardHtml(type) {
+    const cat = CONNECTOR_CATALOG[type];
+    const profiles = getProfiles(type);
+    const dash = cat.dashboardUrl || profiles[0]?.config?.baseUrl || null;
+    return `
+      <div class="conn-card" data-type="${type}">
+        <div class="conn-card-head">
+          <span class="conn-ic" style="color:${cat.color}">${icon(cat.icon)}</span>
+          <div class="conn-card-titles">
+            <b>${esc(cat.name)} <small>${esc(cat.nameAr)}</small></b>
+            <small>${esc(cat.descAr)}</small>
+          </div>
+          ${dash ? `<a class="btn btn-ghost btn-sm conn-open" href="${esc(dash)}" target="_blank" rel="noopener noreferrer" title="${esc(cat.dashboardLabel)}">${icon('external')}<span>اتصال</span></a>` : ''}
+        </div>
+        <div class="conn-profiles">
+          ${profiles.length ? profiles.map((p) => `
+            <div class="conn-profile ${isBound(conversationId, p.id) ? 'on' : ''}" data-id="${p.id}">
+              <label class="toggle-row conn-toggle" title="تفعيل/إيقاف لهذه المحادثة">
+                <input type="checkbox" ${isBound(conversationId, p.id) ? 'checked' : ''}><i class="switch"></i>
+              </label>
+              <div class="conn-profile-info">
+                <b dir="auto">${esc(p.name)}</b>
+                <small dir="ltr">${esc(profileSummary(p))}</small>
+              </div>
+              <button class="icon-btn conn-edit" title="تعديل">${icon('edit')}</button>
+              <button class="icon-btn conn-del" title="حذف الحساب">${icon('trash')}</button>
+            </div>`).join('')
+          : `<div class="conn-none">ماكو حساب محفوظ بعد — اضغط «اتصال» لفتح لوحة الخدمة، ثم «إضافة حساب».</div>`}
+        </div>
+        <div class="conn-card-foot">
+          <button class="btn btn-blue btn-sm conn-add">${icon('plus')} إضافة حساب</button>
+          <span class="conn-guide">${esc(cat.guide)}</span>
+        </div>
+        <div class="conn-form" hidden></div>
+      </div>`;
+  }
+
+  function formHtml(type, profile) {
+    const cat = CONNECTOR_CATALOG[type];
+    return `
+      <div class="conn-form-title">${profile ? 'تعديل الحساب' : `حساب ${esc(cat.name)} جديد`} <small>— ينربط تلقائياً بهذه المحادثة</small></div>
+      ${cat.fields.map((f) => {
+        const val = f.key === 'name' ? (profile?.name || '') : f.secret ? '' : (profile?.config?.[f.key] ?? f.default ?? '');
+        const ph = f.secret && profile?.secrets?.[f.key] ? 'محفوظ •••• — اتركه فارغ للإبقاء عليه' : (f.placeholder || '');
+        return `
+          <label class="field conn-field">
+            <span class="field-label">${esc(f.label)}${f.required ? ' *' : ''}</span>
+            <input class="inp conn-input ${f.secret ? 'conn-secret' : ''}" data-key="${f.key}" data-secret="${f.secret ? 1 : 0}"
+              type="${f.secret ? 'password' : 'text'}" value="${esc(val)}" placeholder="${esc(ph)}"
+              autocomplete="off" spellcheck="false" dir="${f.secret || /url|token|id|repo|method|header/i.test(f.key) ? 'ltr' : 'auto'}">
+          </label>`;
+      }).join('')}
+      <div class="conn-form-note">${icon('alert')} ${esc(cat.securityNote)}</div>
+      <div class="conn-form-err" hidden></div>
+      <div class="conn-form-actions">
+        <button class="btn btn-gold btn-sm conn-save">${icon('check')} حفظ وربط</button>
+        <button class="btn btn-ghost btn-sm conn-cancel">إلغاء</button>
+      </div>`;
+  }
+
+  function openForm(card, type, profile) {
+    const form = card.querySelector('.conn-form');
+    form.hidden = false;
+    form.innerHTML = formHtml(type, profile);
+    form.querySelector('.conn-cancel').addEventListener('click', () => { form.hidden = true; form.innerHTML = ''; });
+    form.querySelector('.conn-save').addEventListener('click', () => {
+      const inputs = [...form.querySelectorAll('.conn-input')];
+      const name = inputs.find((i) => i.dataset.key === 'name')?.value || '';
+      const config = {}, secrets = {};
+      for (const i of inputs) {
+        if (i.dataset.key === 'name') continue;
+        if (i.dataset.secret === '1') { if (i.value.trim()) secrets[i.dataset.key] = i.value.trim(); }
+        else config[i.dataset.key] = i.value.trim();
+      }
+      const res = saveProfile({ id: profile?.id, type, name, config, secrets, bindTo: conversationId });
+      const errEl = form.querySelector('.conn-form-err');
+      if (!res.ok) { errEl.textContent = res.error; errEl.hidden = false; return; }
+      toast(`تم حفظ «${res.profile.name}» وربطه بهذه المحادثة ✓`, 'success', 2600);
+      render();
+    });
+    form.querySelector('.conn-input')?.focus();
+  }
+
+  function wire() {
+    for (const card of body.querySelectorAll('.conn-card')) {
+      const type = card.dataset.type;
+      card.querySelector('.conn-add').addEventListener('click', () => openForm(card, type, null));
+      for (const row of card.querySelectorAll('.conn-profile')) {
+        const id = row.dataset.id;
+        row.querySelector('.conn-toggle input').addEventListener('change', (e) => {
+          setBinding(conversationId, id, e.target.checked);
+          row.classList.toggle('on', e.target.checked);
+          onChange?.();
+        });
+        row.querySelector('.conn-edit').addEventListener('click', () => openForm(card, type, getProfile(id)));
+        row.querySelector('.conn-del').addEventListener('click', async () => {
+          const p = getProfile(id);
+          if (await confirmModal(`حساب «${p?.name || ''}» بينحذف من كل المحادثات. متأكد؟`, { title: 'حذف الحساب', confirmLabel: 'حذف' })) {
+            deleteProfile(id);
+            toast('انحذف الحساب.', 'success', 2000);
+            render();
+          }
+        });
+      }
+    }
+  }
+
+  render();
+  return m;
+}
