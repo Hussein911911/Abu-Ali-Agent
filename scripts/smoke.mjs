@@ -449,6 +449,166 @@ check('provider key persists to settings', store.state.settings.keys.groq === 'g
 store.flushSave();
 check('localStorage persisted', (window.localStorage.getItem('abu-ali-studio:v1') || '').includes('gsk_test_123'));
 
+console.log('— أبو علي agent: identity, routing & orchestration —');
+const agent = await import('../public/js/agent.js');
+const aiMod = await import('../public/js/ai.js');
+check('agent name is أبو علي', agent.AGENT_NAME === 'أبو علي');
+check('Arabic status stages', agent.AGENT_STAGES.planning === 'أبو علي يخطط…' && agent.AGENT_STAGES.thinking === 'أبو علي يفكر…' && agent.AGENT_STAGES.writing === 'أبو علي يكتب…' && agent.AGENT_STAGES.working === 'أبو علي يعمل…' && agent.AGENT_STAGES.editing === 'أبو علي يعدّل…');
+check('CHAT_SYSTEM brands أبو علي + Groq primary', aiMod.CHAT_SYSTEM.includes('أبو علي') && /Groq is your primary engine/i.test(aiMod.CHAT_SYSTEM));
+check('BUILD_SYSTEM brands أبو علي', aiMod.BUILD_SYSTEM.includes('أبو علي'));
+const htmlText = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+check('header/title brand أبو علي', htmlText.includes('أبو علي') && htmlText.includes('Groq Primary'));
+
+check('route: Arabic image → image', agent.routeRequest('ارسم لي صورة قطة', 'chat') === 'image');
+check('route: English image → image', agent.routeRequest('draw a logo for my shop', 'chat') === 'image');
+check('route: Arabic website → code', agent.routeRequest('ابني موقع portfolio', 'chat') === 'code');
+check('route: English website → code', agent.routeRequest('build a landing page', 'chat') === 'code');
+check('route: plain question → chat', agent.routeRequest('اشرح لي كيف يشتغل الانترنت', 'chat') === 'chat');
+check('route: builder always code', agent.routeRequest('مرحبا', 'build') === 'code');
+
+store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' }, provider: 'auto', model: 'auto' });
+check('chat chain leads with Groq', agent.engineChain('chat')[0].provider === 'groq');
+check('code chain leads with Gemini', agent.engineChain('code')[0].provider === 'gemini');
+check('chains contain only configured providers', agent.engineChain('code').every((e) => store.state.settings.keys[e.provider]));
+store.setSettings({ keys: { groq: '', gemini: '', openrouter: '' } });
+check('no keys → empty chain (graceful)', agent.engineChain('chat').length === 0);
+store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } });
+
+// One-time migration to Auto.
+store.flushSave();
+const savedRaw = realLS.getItem('abu-ali-studio:v1');
+const oldData = JSON.parse(savedRaw);
+delete oldData.settings.agentV2;
+oldData.settings.provider = 'groq'; oldData.settings.model = 'openai/gpt-oss-120b';
+oldData.conversations = [{ id: 'c-old', title: 'Old', mode: 'chat', project_id: null, provider: 'gemini', model: 'gemini-3.8-flash', created_at: '2026-01-01', updated_at: '2026-01-01' }];
+realLS.setItem('abu-ali-studio:v1', JSON.stringify(oldData));
+store.load();
+check('migration: default provider → auto', store.state.settings.provider === 'auto');
+check('migration: old conversation → auto', store.getRow('conversations', 'c-old')?.provider === 'auto');
+realLS.setItem('abu-ali-studio:v1', savedRaw);
+store.load();
+
+/** SSE mock that delivers tokens over time so status stages are observable. */
+function sseDelayed(chunks, gap = 130) {
+  const enc = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      for (const c of chunks) {
+        controller.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: c } }] })}\n\n`));
+        await new Promise((r) => setTimeout(r, gap));
+      }
+      controller.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`));
+      controller.enqueue(enc.encode('data: [DONE]\n\n'));
+      controller.close();
+    },
+  });
+  return { ok: true, status: 200, headers: { get: () => 'text/event-stream' }, body: stream };
+}
+/** Gemini-format SSE mock (candidates → content → parts → text). */
+function sseGemini(chunks, finish = 'STOP') {
+  const enc = new TextEncoder();
+  const stream = new ReadableStream({
+    start(controller) {
+      for (const t of chunks) controller.enqueue(enc.encode(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] })}\n\n`));
+      controller.enqueue(enc.encode(`data: ${JSON.stringify({ candidates: [{ finishReason: finish }] })}\n\n`));
+      controller.close();
+    },
+  });
+  return { ok: true, status: 200, headers: { get: () => 'text/event-stream' }, body: stream };
+}
+const statusText = () => doc.querySelector('.chat-main .agent-status-text')?.textContent || '';
+const statusHidden = () => doc.querySelector('.chat-main .agent-status')?.hidden;
+
+// Auto chat → Groq answers directly, live status transitions.
+const autoConv = store.createConversation({ mode: 'chat', title: 'Agent test', provider: 'auto', model: 'auto' });
+store.setUI({ conversationId: autoConv.id });
+window.studio.switchTab('chat');
+await wait(80);
+check('model pill shows أبو علي Auto', (doc.querySelector('.chat-main .model-pill-text')?.textContent || '').includes('أبو علي'));
+fetchHandler = async (u) => (u.includes('api.groq.com') && u.includes('chat/completions')
+  ? sseDelayed(['مرحبا! أنا أبو علي. ', 'كيف أقدر ', 'أساعدك اليوم؟']) : null);
+const cInput = doc.querySelector('.chat-main .composer-input');
+const cSend = doc.querySelector('.chat-main .send-btn');
+cInput.value = 'مرحبا ابو علي';
+cSend.click();
+check('status visible on send', statusHidden() === false);
+await wait(220);
+check('status: أبو علي يكتب… while streaming', statusText().includes('يكتب'));
+await wait(600);
+check('auto chat answered via Groq', store.state.messages.some((m) => m.conversation_id === autoConv.id && m.content.includes('أنا أبو علي')));
+check('status cleared when done', statusHidden() === true);
+check('assistant bubble labeled أبو علي', !!doc.querySelector('.chat-main .msg-agent'));
+
+// Image tool: Groq enhances → Pollinations paints → inserted in chat + gallery.
+fetchHandler = async (u) => {
+  if (u.includes('api.groq.com') && u.includes('chat/completions')) return new Promise((r) => setTimeout(() => r(sseResponse(['cute cat, digital art, vibrant colors'])), 150));
+  if (u.includes('pollinations.ai')) return new Promise((r) => setTimeout(() => r({ ok: true, status: 200, headers: { get: (h) => (h === 'Content-Type' ? 'image/png' : '') }, blob: async () => new Blob(['imgdata'], { type: 'image/png' }) }), 260));
+  return null;
+};
+cInput.value = 'ارسم لي صورة قطة';
+cSend.click();
+check('image: أبو علي يخطط… during enhancement', statusText().includes('يخطط'));
+await wait(260);
+check('image: أبو علي يعمل… during generation', statusText().includes('يعمل'));
+await wait(500);
+const imgMsg = store.state.messages.find((m) => m.conversation_id === autoConv.id && m.content.includes('!['));
+check('image inserted into chat bubble', !!imgMsg && imgMsg.content.includes('pollinations'));
+check('image saved to gallery as ready', store.state.images.some((i) => /cat/i.test(i.prompt) && i.status === 'ready'));
+check('image status cleared', statusHidden() === true);
+
+// Graceful fallback: Groq rate-limited → Gemini takes over (no tokens yet).
+fetchHandler = async (u) => {
+  if (u.includes('api.groq.com')) return { ok: false, status: 429, headers: { get: () => 'application/json' }, json: async () => ({ error: { message: 'rate limited' } }) };
+  if (u.includes('generativelanguage.googleapis.com')) return sseGemini(['إجابة من المحرك البديل ✓']);
+  return null;
+};
+cInput.value = 'سؤال سريع ثاني';
+cSend.click();
+await wait(500);
+check('fallback answered via Gemini after Groq 429', store.state.messages.some((m) => m.conversation_id === autoConv.id && m.content.includes('المحرك البديل')));
+check('no error banner after successful fallback', doc.querySelector('.chat-main .chat-error').hidden === true);
+
+// Chat-mode code tool: creates a project, saves artifacts, offers Preview/Code cards.
+fetchHandler = async (u) => {
+  if (u.includes('api.groq.com') && u.includes('chat/completions')) return sseResponse(['build brief: a portfolio page']); // planning
+  if (u.includes('generativelanguage.googleapis.com')) return sseGemini(['```html\n<!doctype html><html><body><h1>Agent Portfolio</h1></body></html>\n```']);
+  return null;
+};
+cInput.value = 'ابني موقع portfolio شخصي';
+cSend.click();
+await wait(600);
+const codeConv = store.getRow('conversations', autoConv.id);
+check('chat code tool created a project', !!codeConv.project_id && !!store.getRow('projects', codeConv.project_id));
+check('chat code tool saved the html', store.getRow('projects', codeConv.project_id)?.html.includes('Agent Portfolio'));
+check('chat code tool renders artifact card', !!doc.querySelector('.chat-main .artifact-card[data-file="index.html"]'));
+// Card Preview action opens the Builder on that project.
+const previewCardBtn = doc.querySelector('.chat-main .artifact-card[data-file="index.html"] .artifact-preview');
+if (previewCardBtn) previewCardBtn.click();
+await wait(100);
+check('card Preview opens Builder with the project', store.state.ui.tab === 'builder' && store.state.ui.projectId === codeConv.project_id);
+
+// Builder in Auto mode uses the code chain (Gemini) and still auto-populates.
+store.setUI({ stagePane: 'preview', mobileBuilderPane: 'chat' });
+window.studio.switchTab('builder');
+await wait(80);
+const bConv = store.state.conversations.find((c) => c.mode === 'build' && c.project_id === store.state.ui.projectId);
+if (bConv) store.patchRow('conversations', bConv.id, { provider: 'auto', model: 'auto' });
+window.studio.switchTab('builder');
+await wait(80);
+fetchHandler = async (u) => {
+  if (u.includes('api.groq.com') && u.includes('chat/completions')) return sseResponse(['enhanced build brief']);
+  if (u.includes('generativelanguage.googleapis.com')) return sseGemini(['```html\n<!doctype html><html><body><h1>Auto Builder Site</h1></body></html>\n```']);
+  return null;
+};
+const bInput = doc.querySelector('.builder-chat .composer-input');
+const bSend = doc.querySelector('.builder-chat .send-btn');
+bInput.value = 'build a hello site';
+bSend.click();
+await wait(700);
+check('auto builder populated via Gemini code chain', store.getRow('projects', store.state.ui.projectId)?.html.includes('Auto Builder Site'));
+check('auto builder preview rendered', doc.querySelector('.preview-iframe')?.srcdoc.includes('Auto Builder Site'));
+fetchHandler = null;
+
 // Cleanup test rows.
 store.removeRow('images', 'img-test-1', { silent: true });
 store.deleteProject(project.id);

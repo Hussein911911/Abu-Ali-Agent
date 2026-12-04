@@ -9,8 +9,9 @@ const LS_KEY = 'abu-ali-studio:v1';
 
 export function defaultSettings() {
   return {
-    provider: 'groq',
-    model: 'openai/gpt-oss-120b',
+    provider: 'auto',
+    model: 'auto',
+    agentV2: true,
     keys: { gemini: '', groq: '', openrouter: '' },
     customModels: { gemini: [], groq: [], openrouter: [] },
     supabase: { url: '', anonKey: '', email: '' },
@@ -193,10 +194,18 @@ export function load() {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return;
     const data = JSON.parse(raw);
+    const needsAgentMigration = !!(data.settings && data.settings.agentV2 == null);
     if (data.settings) deepMerge(state.settings, data.settings);
     for (const k of ['conversations', 'messages', 'projects', 'images']) {
       if (Array.isArray(data[k])) state[k] = data[k];
     }
+    // One-time migration to the unified أبو علي agent (Auto · Groq primary).
+    if (needsAgentMigration) {
+      state.settings.provider = 'auto';
+      state.settings.model = 'auto';
+      for (const c of state.conversations) { c.provider = 'auto'; c.model = 'auto'; }
+    }
+    state.settings.agentV2 = true;
     if (data.session) state.session = data.session;
     if (data.ui) Object.assign(state.ui, data.ui);
     if (data.meta) {

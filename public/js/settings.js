@@ -49,6 +49,7 @@ export function renderSettingsView(root) {
           <label class="field-label">Default provider &amp; model</label>
           <div class="settings-inline">
             <select class="inp default-provider">
+              <option value="auto" ${s.provider === 'auto' ? 'selected' : ''}>⚡ أبو علي Auto — Groq Primary</option>
               ${Object.entries(PROVIDERS).map(([id, p]) => `<option value="${id}" ${id === s.provider ? 'selected' : ''}>${p.label}</option>`).join('')}
             </select>
             <select class="inp default-model"></select>
@@ -145,7 +146,7 @@ export function renderSettingsView(root) {
 
       <section class="card settings-card about-card">
         <h2>${icon('spark')} About</h2>
-        <p class="card-sub"><b>Abu Ali Studio</b> v1.0 — your private, single-user AI studio. Chat (Gemini · Groq · OpenRouter), website builder with live preview, and AI image generation. Dark mode, gold &amp; neon-blue. Built to run anywhere: <code>npm start</code> and open the page.</p>
+        <p class="card-sub"><b>أبو علي — Abu Ali Studio</b> v1.0 — وكيلك الذكي الموحّد. Groq هو المحرك الأساسي الذي يخطط ويوزّع المهام تلقائياً: Gemini / OpenRouter للمواقع والأكواد المعقدة، ومولّد الصور للصور. استوديو خاص لمستخدم واحد: محادثة، بناء مواقع بمعاينة حية، وتوليد صور. Dark mode, gold &amp; neon-blue. Built to run anywhere: <code>npm start</code> and open the page.</p>
         <p class="card-note">Privacy: AI keys go only to their providers; your data goes only to your own Supabase project and GitHub account. No analytics, no third-party servers.</p>
       </section>
     </div>`;
@@ -180,6 +181,10 @@ export function renderSettingsView(root) {
   const defModel = root.querySelector('.default-model');
   function fillModels() {
     const p = defProvider.value;
+    if (p === 'auto') {
+      defModel.innerHTML = '<option value="auto" selected>أبو علي يختار المحرك تلقائياً</option>';
+      return;
+    }
     const models = modelsFor(p);
     const current = p === s.provider ? s.model : models[0]?.id;
     defModel.innerHTML = models.map((m) => `<option value="${esc(m.id)}" ${m.id === current ? 'selected' : ''}>${esc(m.label)}</option>`).join('')

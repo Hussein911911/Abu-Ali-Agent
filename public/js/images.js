@@ -213,7 +213,7 @@ export function renderImagesView(root) {
         <button class="btn btn-blue btn-sm img-retry">${icon('refresh')} Retry</button></div>`;
     } else {
       media = `
-        ${busy ? `<div class="img-loading">${spinner()}<span>${r.status === 'rate' ? 'Waiting…' : 'Painting…'}</span></div>` : ''}
+        ${busy ? `<div class="img-loading">${spinner()}<span>${r.status === 'rate' ? 'بانتظار الدور…' : 'أبو علي يرسم…'}</span></div>` : ''}
         <img class="img-el" data-id="${r.id}" alt="${esc(r.prompt)}" ${r.status === 'loading-direct' ? `src="${esc(r.url)}"` : ''} style="${busy && r.status !== 'loading-direct' ? 'opacity:0' : ''}">`;
     }
     return `
