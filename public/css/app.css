@@ -356,6 +356,29 @@ textarea.inp { resize: vertical; min-height: 44px; }
 .chat-warn-x { width: 24px; height: 24px; color: var(--warn); }
 .chat-panel.compact .chat-warn { margin: 0 10px 6px; }
 
+/* ---------- أبو علي live status pill ---------- */
+.agent-status {
+  flex: none; display: flex; align-items: center; gap: 9px;
+  margin: 0 16px 8px; padding: 7px 14px;
+  border: 1px solid rgba(63, 208, 255, .38); border-radius: 999px;
+  background: linear-gradient(120deg, rgba(63, 208, 255, .09), rgba(246, 201, 69, .06));
+  color: var(--blue); font: 700 12.5px var(--font);
+  animation: agentPulse 1.8s ease-in-out infinite;
+}
+.agent-status[hidden] { display: none; }
+.agent-status .spinner { width: 13px; height: 13px; flex: none; }
+.agent-status-text { flex: 1; min-width: 0; }
+.agent-status-engine {
+  flex: none; font: 700 10px var(--mono); color: var(--gold);
+  border: 1px solid rgba(246, 201, 69, .4); border-radius: 999px; padding: 2px 8px;
+}
+.agent-status-engine:empty { display: none; }
+.chat-panel.compact .agent-status { margin: 0 10px 6px; padding: 6px 12px; font-size: 12px; }
+@keyframes agentPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(63, 208, 255, .12); } 50% { box-shadow: 0 0 0 4px rgba(63, 208, 255, .05); } }
+.msg-agent { color: var(--gold); font-weight: 700; font-size: 11px; }
+.mp-list .mp-item[data-m="auto"] .mp-item-label { white-space: normal; }
+.mp-item-label small { display: block; white-space: normal; color: var(--muted); font-size: 11px; margin-top: 3px; font-weight: 500; }
+
 /* ---------- builder artifact cards (code stays out of chat) ---------- */
 .artifact-card {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -798,6 +821,7 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
   .msg-content { padding: 10px 12px; font-size: 14px; }
   .msg-copy { opacity: 1; }
   .composer { padding: 8px 10px 10px; }
+  .agent-status { margin: 0 10px 6px; padding: 6px 12px; font-size: 12px; }
   .composer-hint { display: none; }
   .chat-empty { margin-top: 4vh; }
   .model-pill { max-width: 55%; }

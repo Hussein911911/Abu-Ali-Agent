@@ -1,6 +1,6 @@
-# ⚡ Abu Ali Studio
+# ⚡ أبو علي — Abu Ali Studio
 
-A **private, single-user Personal AI Studio** — AI chat, a website builder with live preview, and an AI image generator, with automatic **GitHub** and **Supabase** persistence. Dark mode, gold & neon-blue, fully responsive on mobile and desktop.
+**أبو علي (Abu Ali)** is a single, cohesive personal AI agent inside a **private, single-user studio** — AI chat, a website builder with live preview, and an AI image generator, with automatic **GitHub** and **Supabase** persistence. **Groq is the primary engine/orchestrator**: it plans, enhances prompts and answers fast chat directly, then delegates specialized work behind the scenes — **Gemini / OpenRouter** for websites & complex code, and the **image generator** for pictures — with automatic fallbacks so the agent never gets stuck. Dark mode, gold & neon-blue, fully responsive on mobile and desktop.
 
 ![stack](https://img.shields.io/badge/runtime-Node%2018%2B-f6c945) ![deps](https://img.shields.io/badge/runtime%20dependencies-0-3fd0ff)
 
@@ -8,7 +8,8 @@ A **private, single-user Personal AI Studio** — AI chat, a website builder wit
 
 | Area | What you get |
 |---|---|
-| **AI Chat** | Gemini · Groq · OpenRouter with instant model switching, SSE streaming, stop button, Markdown + code blocks with copy, Arabic/English (auto RTL), conversation history |
+| **🤖 أبو علي Agent** | One unified identity across Chat, Builder, headers, empty states and system prompts (first-person «أنا أبو علي»). **Auto (أبو علي — Groq Primary)** is the default mode: Groq orchestrates planning/routing and fast chat; website & complex-code requests go to Gemini → OpenRouter → Groq, image requests go to the built-in image tool (Groq enhances the prompt first). Only configured providers are used, with graceful fallback on rate limits / missing keys / network errors. Live Arabic status pill: **«أبو علي يخطط… → يفكر… → يكتب… → يعمل… / يعدّل…»**, compact on mobile & desktop, cleared cleanly when done |
+| **AI Chat** | Auto (أبو علي) or manual Gemini · Groq · OpenRouter with instant model switching, SSE streaming, stop button, Markdown + code blocks with copy, Arabic/English (auto RTL), conversation history. Asking for a website in chat builds it into a new project with Preview/Code cards; asking for an image paints it inline and saves it to the gallery |
 | **Website Builder** | Prompt → complete `index.html` with **live preview** (desktop / tablet / mobile viewports), syntax-highlighted code editor (CodeMirror, vendored), iterative AI edits streamed into the preview, download / open in new tab. Code is auto-extracted from ` ```html/css/js ` fences, `<file name="…">` tags, or bare HTML — saved to the project (state + Supabase) and rendered instantly, no manual clicks. Multi-file projects (`styles.css`, `script.js`, …) get a file switcher, are composed into the preview, and push to GitHub as real files. Stalled models time out with a clear error instead of hanging. **Chat stays clean**: generated code renders as compact artifact cards (file name, size, saved/cut-short status, Preview / Code / Copy quick actions) instead of raw code dumps. The Code tab has a toolbar (always-visible file switcher, size/line meta, one-click copy) with a full-height scrollable editor on mobile and desktop — guaranteed `min-height` layout, a `ResizeObserver` that re-measures CodeMirror on pane/viewport changes, and an automatic plain-text fallback if CodeMirror fails to load or initialize, so the editor is never an empty box. Truncated generations (provider `finish_reason: length`, unclosed code blocks, unfinished HTML) surface a warning chip + **Continue build** button so you always know whether the build completed |
 | **Image Studio** | Text → image via Pollinations (Flux, Turbo, GPT Image, Nano Banana…), size presets, seeds, prompt enhancement, instant gallery, download, copy URL, regenerate, **insert straight into any project** |
 | **GitHub sync** | Auto-creates repos and pushes `index.html` + README on save (debounced) or on demand; one-click **GitHub Pages** publishing |
@@ -29,7 +30,7 @@ Optional bootstrap: copy `data/config.example.json` → `data/config.json` and f
 ## 🔑 First-time setup (inside the app)
 
 1. **Settings → AI Providers** — paste at least one free key:
-   - Groq: <https://console.groq.com/keys> (fastest; `openai/gpt-oss-120b` default)
+   - Groq: <https://console.groq.com/keys> (primary engine — add this first; Auto mode uses `openai/gpt-oss-120b` for chat and `openai/gpt-oss-20b` for fast planning)
    - Gemini: <https://aistudio.google.com/apikey>
    - OpenRouter: <https://openrouter.ai/settings/keys> (`openrouter/free` router = $0)
    - Use **Test** to verify, and the ↻ button in the model picker to fetch the provider's live model list. Any custom model ID can be added.
@@ -70,6 +71,7 @@ public/
     sync.js                Supabase auto-sync engine (LWW merge)
     supabase.js            fetch-based Supabase client (auth/REST/storage)
     ai.js                  Gemini/Groq/OpenRouter SSE streaming + live model lists
+    agent.js               أبو علي orchestrator: routing, Groq planning, engine fallback chains
     github.js              repo create/push + Pages via REST
     pollinations.js        image generation (gen + classic endpoints)
     chat.js                chat panel engine (shared by Chat & Builder)

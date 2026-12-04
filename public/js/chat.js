@@ -5,12 +5,14 @@
  */
 import { state, on, emit, setUI, createConversation, addMessage, patchRow, putRow, getRow,
   messagesFor, deleteConversation, removeRow, sortedRows, createProject } from './store.js';
-import { esc, fmtClock, timeAgo, copyText, throttle, b64ToText } from './util.js';
+import { esc, fmtClock, timeAgo, copyText, throttle, b64ToText, uuid, nowISO } from './util.js';
 import { extractCodeArtifacts, artifactsFromCodeBlock, splitCodeSegments } from './codeextract.js';
 import { icon, LOGO_SVG } from './icons.js';
 import { toast, confirmModal, popover, closePopovers } from './ui.js';
 import { renderMarkdown, renderBuilderMessage } from './markdown.js';
 import { PROVIDERS, modelsFor, fetchModels, streamChat, CHAT_SYSTEM, BUILD_SYSTEM } from './ai.js';
+import { AGENT_NAME, AGENT_STAGES, AUTO, routeRequest, planAndEnhance, agentStream } from './agent.js';
+import { generateImage, buildImageUrl } from './pollinations.js';
 
 /* ================= model picker ================= */
 
@@ -20,47 +22,56 @@ export function openModelPicker(anchor, current, onPick) {
   let provider = current.provider;
 
   const render = () => {
-    const models = modelsFor(provider);
+    const isAuto = provider === AUTO;
+    const models = isAuto ? [] : modelsFor(provider);
     wrap.innerHTML = `
       <div class="mp-tabs">
+        <button class="mp-tab ${isAuto ? 'active' : ''}" data-p="${AUTO}">⚡ أبو علي Auto</button>
         ${Object.entries(PROVIDERS).map(([id, p]) =>
           `<button class="mp-tab ${id === provider ? 'active' : ''}" data-p="${id}">${p.label}</button>`).join('')}
       </div>
       <div class="mp-list">
-        ${models.map((m) => `<button class="mp-item ${m.id === current.model && provider === current.provider ? 'active' : ''}" data-m="${esc(m.id)}">
+        ${isAuto ? `<button class="mp-item ${current.provider === AUTO ? 'active' : ''}" data-m="auto">
+          <span class="mp-item-label">Groq Primary — يخطط ويوزع تلقائياً<br><small>Chat → Groq · Code → Gemini/OpenRouter · Images → مولد الصور</small></span>
+          ${current.provider === AUTO ? icon('check') : ''}
+        </button>` : models.map((m) => `<button class="mp-item ${m.id === current.model && provider === current.provider ? 'active' : ''}" data-m="${esc(m.id)}">
           <span class="mp-item-label">${esc(m.label)}</span>
           ${m.id === current.model && provider === current.provider ? icon('check') : ''}
         </button>`).join('')}
       </div>
-      <div class="mp-custom">
+      ${isAuto ? '' : `<div class="mp-custom">
         <input class="inp mp-custom-input" placeholder="Custom model ID…" />
         <button class="btn btn-blue btn-sm mp-refresh" title="Fetch live model list from provider">${icon('refresh')}</button>
-      </div>
-      <div class="mp-hint">${esc(PROVIDERS[provider].tagline)} · <a href="${PROVIDERS[provider].keyUrl}" target="_blank" rel="noopener">Get API key ↗</a></div>`;
+      </div>`}
+      <div class="mp-hint">${isAuto
+        ? 'الوضع الذكي: أبو علي يختار المحرك والأداة تلقائياً، مع بدائل احتياطية عند الحدود أو الأعطال.'
+        : `${esc(PROVIDERS[provider].tagline)} · <a href="${PROVIDERS[provider].keyUrl}" target="_blank" rel="noopener">Get API key ↗</a>`}</div>`;
 
     wrap.querySelectorAll('.mp-tab').forEach((b) => b.addEventListener('click', () => { provider = b.dataset.p; render(); }));
     wrap.querySelectorAll('.mp-item').forEach((b) => b.addEventListener('click', () => {
       onPick({ provider, model: b.dataset.m });
       closePopovers();
     }));
-    const input = wrap.querySelector('.mp-custom-input');
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && input.value.trim()) {
-        onPick({ provider, model: input.value.trim() });
-        closePopovers();
-      }
-    });
-    wrap.querySelector('.mp-refresh').addEventListener('click', async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      try {
-        const ids = await fetchModels(provider);
-        toast(`${PROVIDERS[provider].label}: ${ids.length} models loaded`, 'success');
-        render();
-      } catch (err) {
-        toast(err.message, 'error');
-      } finally { btn.disabled = false; }
-    });
+    if (!isAuto) {
+      const input = wrap.querySelector('.mp-custom-input');
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && input.value.trim()) {
+          onPick({ provider, model: input.value.trim() });
+          closePopovers();
+        }
+      });
+      wrap.querySelector('.mp-refresh').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          const ids = await fetchModels(provider);
+          toast(`${PROVIDERS[provider].label}: ${ids.length} models loaded`, 'success');
+          render();
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally { btn.disabled = false; }
+      });
+    }
   };
   render();
   popover(anchor, wrap, { width: 360 });
@@ -112,6 +123,11 @@ export function renderChatPanel(root, opts = {}) {
         <button class="model-pill" title="Switch model">${icon('bolt')}<span class="model-pill-text"></span>${icon('chevronDown')}</button>
       </div>
       <div class="messages" aria-live="polite"></div>
+      <div class="agent-status" hidden dir="rtl" aria-live="polite">
+        <span class="spinner"></span>
+        <span class="agent-status-text"></span>
+        <span class="agent-status-engine" dir="ltr"></span>
+      </div>
       <div class="chat-error" hidden>
         ${icon('alert')}<span class="chat-error-text"></span>
         <button class="chat-error-x icon-btn" title="Dismiss">${icon('x')}</button>
@@ -125,10 +141,10 @@ export function renderChatPanel(root, opts = {}) {
       <div class="composer">
         <div class="composer-box">
           <textarea class="composer-input" rows="1" dir="auto"
-            placeholder="${mode === 'build' ? 'Describe the website or the change you want…' : 'Message Abu Ali…'}"></textarea>
+            placeholder="${mode === 'build' ? 'صف الموقع أو التعديل لأبو علي…' : 'اسأل أبو علي أي شيء…'}"></textarea>
           <button class="send-btn" title="Send">${icon('send')}</button>
         </div>
-        <div class="composer-hint">${mode === 'build' ? 'AI writes a full index.html → live preview updates instantly' : 'Enter to send · Shift+Enter for a new line'}</div>
+        <div class="composer-hint">${mode === 'build' ? 'أبو علي يبني موقعك → المعاينة تتحدث فوراً' : 'Enter للإرسال · Shift+Enter لسطر جديد'}</div>
       </div>
     </div>`;
 
@@ -140,6 +156,18 @@ export function renderChatPanel(root, opts = {}) {
   const modelText = root.querySelector('.model-pill-text');
   const errorBar = root.querySelector('.chat-error');
   const errorText = root.querySelector('.chat-error-text');
+  const statusEl = root.querySelector('.agent-status');
+  const statusText = root.querySelector('.agent-status-text');
+  const statusEngine = root.querySelector('.agent-status-engine');
+
+  /** Live Arabic status pill for أبو علي (planning → thinking → writing/working → editing). */
+  function setAgentStatus(stage, tag) {
+    if (!statusEl) return;
+    if (!stage) { statusEl.hidden = true; statusText.textContent = ''; statusEngine.textContent = ''; return; }
+    statusEl.hidden = false;
+    statusText.textContent = AGENT_STAGES[stage] || stage;
+    statusEngine.textContent = tag || '';
+  }
 
   function showError(msg) {
     errorText.textContent = msg;
@@ -194,7 +222,9 @@ export function renderChatPanel(root, opts = {}) {
 
   function updateModelPill() {
     const { provider, model } = currentProviderModel();
-    modelText.textContent = `${PROVIDERS[provider]?.label || provider} · ${model}`;
+    modelText.textContent = provider === AUTO
+      ? 'أبو علي · Auto (Groq)'
+      : `${PROVIDERS[provider]?.label || provider} · ${model}`;
   }
   updateModelPill();
 
@@ -206,7 +236,7 @@ export function renderChatPanel(root, opts = {}) {
         opts.onConversationChange?.(conv);
       }
       updateModelPill();
-      toast(`Model: ${PROVIDERS[provider].label} · ${model}`, 'info', 2200);
+      toast(provider === AUTO ? 'أبو علي Auto — Groq Primary ⚡' : `Model: ${PROVIDERS[provider].label} · ${model}`, 'info', 2200);
     });
   });
 
@@ -220,9 +250,11 @@ export function renderChatPanel(root, opts = {}) {
   }
 
   function messageHtml(m) {
+    // Chat-mode code-tool conversations carry a project_id → render artifact cards.
+    const buildRender = mode === 'build' || (conv?.project_id && m.role === 'assistant');
     const body = m.role === 'assistant'
       ? (m.content
-        ? (mode === 'build' ? renderBuilderMessage(m.content) : renderMarkdown(m.content, mdOpts))
+        ? (buildRender ? renderBuilderMessage(m.content) : renderMarkdown(m.content, mdOpts))
         : `<span class="typing-dots"><i></i><i></i><i></i></span>`)
       : esc(m.content).replace(/\n/g, '<br>');
     return `
@@ -231,6 +263,7 @@ export function renderChatPanel(root, opts = {}) {
         <div class="msg-body">
           <div class="msg-content" dir="auto">${body}</div>
           <div class="msg-meta">
+            ${m.role === 'assistant' ? `<span class="msg-agent">${AGENT_NAME}</span>` : ''}
             <span class="msg-time">${fmtClock(m.created_at)}</span>
             ${m.content ? `<button class="mini-btn msg-copy" type="button">${icon('copy')} Copy</button>` : ''}
           </div>
@@ -244,17 +277,17 @@ export function renderChatPanel(root, opts = {}) {
       messagesEl.innerHTML = `
         <div class="chat-empty">
           <div class="chat-empty-icon">${icon('wand')}</div>
-          <h3>Describe it. I'll build it.</h3>
-          <p>A landing page, a portfolio, a dashboard, a game — describe your idea and watch the live preview come alive. Then iterate: “make the hero bigger”, “add a contact form”…</p>
-          ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} Add a free AI key to start</button>`}
+          <h3>وصف الموقع… وأبو علي يبنيه.</h3>
+          <p>صفحة هبوط، معرض أعمال، لوحة تحكم، لعبة — صف فكرتك وشاهد المعاينة الحية تنبض. ثم عدّل: «كبّر الواجهة»، «أضف نموذج تواصل»…</p>
+          ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} أضف مفتاح Groq مجاني للبدء</button>`}
         </div>`;
     } else {
       messagesEl.innerHTML = `
         <div class="chat-empty">
           <div class="chat-empty-logo">${LOGO_SVG}</div>
-          <h3>Ahlan! I'm Abu Ali.</h3>
-          <p>Your private AI assistant — ask anything, in Arabic or English.</p>
-          ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} Add a free AI key to start</button>`}
+          <h3>أهلاً! أنا أبو علي.</h3>
+          <p>وكيلك الذكي الشخصي — اسألني بالعربي أو الإنجليزي. Groq محركي الأساسي، وأوزّع الشغل على الأدوات تلقائياً: مواقع، أكواد، وصور.</p>
+          ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} أضف مفتاح Groq مجاني للبدء</button>`}
           <div class="suggestions">
             ${SUGGESTIONS.map((s) => `<button class="suggestion" dir="auto">${esc(s)}</button>`).join('')}
           </div>
@@ -307,8 +340,8 @@ export function renderChatPanel(root, opts = {}) {
         : { html: null, files: { [name]: code }, found: true };
       const wantCode = artBtn.classList.contains('artifact-code');
       applyCode(artifacts, { streaming: false, manual: true, pane: wantCode ? 'code' : 'preview' });
-      if (wantCode) opts.onShowCode?.(name);
-      else opts.onShowPreview?.();
+      if (wantCode) (opts.onShowCode || (() => showProjectPane('code')))(name);
+      else (opts.onShowPreview || (() => showProjectPane('preview')))();
       return;
     }
     const copyCode = e.target.closest('.copy-code');
@@ -350,7 +383,7 @@ export function renderChatPanel(root, opts = {}) {
   /* ---------- streaming ---------- */
 
   const streamPreview = throttle((text) => {
-    if (mode !== 'build') return;
+    if (mode !== 'build' && !conv?.project_id) return;
     try {
       const artifacts = extractCodeArtifacts(text);
       if (artifacts.found) applyCode(artifacts, { streaming: true });
@@ -360,12 +393,30 @@ export function renderChatPanel(root, opts = {}) {
   }, 1000);
 
   function applyCode(artifacts, meta) {
-    try {
-      opts.onCode?.(artifacts, meta);
-    } catch (e) {
-      console.error('[builder] code apply failed', e);
-      toast(`Could not apply code: ${e.message}`, 'error', 5000);
+    if (opts.onCode) {
+      try { opts.onCode(artifacts, meta); }
+      catch (e) { console.error('[builder] code apply failed', e); toast(`Could not apply code: ${e.message}`, 'error', 5000); }
+      return;
     }
+    // Chat-mode code tool: save artifacts into this conversation's project.
+    const pid = conv?.project_id;
+    if (pid && artifacts?.found) {
+      const p = getRow('projects', pid);
+      if (p) {
+        const patch = {};
+        if (artifacts.html != null && artifacts.html !== p.html) patch.html = artifacts.html;
+        if (Object.keys(artifacts.files || {}).length) patch.files = { ...(p.files || {}), ...artifacts.files };
+        if (Object.keys(patch).length) patchRow('projects', pid, patch, { silent: !!meta?.streaming });
+      }
+    }
+  }
+
+  /** Open the conversation's project in the Builder (chat-mode code tool). */
+  function showProjectPane(pane) {
+    const pid = conv?.project_id || opts.projectId;
+    if (!pid) return;
+    setUI({ projectId: pid, stagePane: pane, mobileBuilderPane: pane });
+    window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'builder' }));
   }
 
   function setStreamingUI(on_) {
@@ -399,12 +450,17 @@ export function renderChatPanel(root, opts = {}) {
     scrollBottom(true);
 
     const { provider, model } = currentProviderModel();
+    const isAuto = provider === AUTO;
+    const route = isAuto ? routeRequest(text, mode) : (mode === 'build' ? 'code' : 'chat');
+    const renderAsBuild = route === 'code';
+    let engineLabel = isAuto ? 'Groq' : (PROVIDERS[provider]?.label || provider);
+
     let history = messagesFor(conv.id)
       .filter((m) => m.id !== assistant.id && m.content && m.content.trim())
       .slice(-24)
       .map((m) => ({ role: m.role, content: m.content }));
 
-    if (mode === 'build') {
+    if (route === 'code') {
       const currentCode = opts.getCurrentHtml?.() || '';
       if (currentCode.trim() && history.length) {
         const last = history[history.length - 1];
@@ -419,11 +475,13 @@ export function renderChatPanel(root, opts = {}) {
 
     controller = new AbortController();
     setStreamingUI(true);
+    setAgentStatus('planning', engineLabel);
     const bubble = messagesEl.querySelector(`.msg[data-id="${assistant.id}"] .msg-content`);
     let acc = '';
+    let firstToken = false;
     const paintBubble = throttle(() => {
       if (bubble) {
-        bubble.innerHTML = mode === 'build'
+        bubble.innerHTML = renderAsBuild
           ? renderBuilderMessage(acc, { streaming: true })
           : renderMarkdown(acc, mdOpts);
         scrollBottom();
@@ -435,38 +493,71 @@ export function renderChatPanel(root, opts = {}) {
     }, 3000);
 
     try {
-      const { text: full, finishReason } = await streamChat({
-        provider, model,
-        system: mode === 'build' ? BUILD_SYSTEM : CHAT_SYSTEM,
-        messages: history,
-        signal: controller.signal,
-        onToken: (t) => {
+      if (route === 'image') {
+        await runImageTool(text, assistant);
+      } else {
+        // Chat-mode code tool → create a project to build into, so Preview/Code
+        // cards can open it in the Builder seamlessly.
+        if (route === 'code' && mode === 'chat' && !conv.project_id) {
+          const name = text.replace(/\s+/g, ' ').trim().slice(0, 48) || 'موقع أبو علي';
+          const proj = createProject(name, '');
+          patchRow('conversations', conv.id, { project_id: proj.id });
+          conv = getRow('conversations', conv.id);
+        }
+        const system = route === 'code' ? BUILD_SYSTEM : CHAT_SYSTEM;
+        let engineMessages = history;
+        // Groq (the orchestrator) plans/enhances specialized requests first.
+        if (isAuto && route === 'code') {
+          const brief = await planAndEnhance({ kind: 'code', request: text, signal: controller.signal });
+          if (brief && engineMessages.length) {
+            const last = engineMessages[engineMessages.length - 1];
+            if (last.role === 'user') {
+              engineMessages = [...engineMessages.slice(0, -1), { role: 'user', content: `${brief}\n\nOriginal request: ${last.content}` }];
+            }
+          }
+        }
+        const onToken = (t) => {
+          if (!firstToken) { firstToken = true; setAgentStatus(route === 'code' ? 'working' : 'writing', engineLabel); }
           acc += t;
           try { paintBubble(); } catch (e) { console.error('[chat] paint failed', e); }
           persistPartial();
-          streamPreview(acc);
-        },
-      });
-      acc = full || acc;
-      patchRow('messages', assistant.id, { content: acc });
-      if (mode === 'build') {
-        // Guaranteed final pass: extract every artifact from the COMPLETE
-        // response (fences, <file> tags, bare HTML) into the active project.
-        const artifacts = extractCodeArtifacts(acc);
-        if (artifacts.found) applyCode(artifacts, { streaming: false });
-        const trunc = detectTruncation(acc, finishReason, artifacts);
-        if (trunc.truncated) {
-          showWarn(trunc.message);
-          emitBuildStatus('truncated');
-        } else if (artifacts.found) {
-          emitBuildStatus('complete');
+          if (route === 'code') streamPreview(acc);
+        };
+        let result;
+        if (isAuto) {
+          result = await agentStream({
+            kind: route === 'code' ? 'code' : 'chat',
+            system, messages: engineMessages, signal: controller.signal,
+            onStatus: (s, tag) => setAgentStatus(s, tag),
+            onEngine: (e) => { engineLabel = PROVIDERS[e.provider]?.label || e.provider; },
+            onToken,
+          });
+        } else {
+          setAgentStatus('thinking', engineLabel);
+          result = await streamChat({ provider, model, system, messages: engineMessages, signal: controller.signal, onToken });
+        }
+        acc = result.text || acc;
+        patchRow('messages', assistant.id, { content: acc });
+        if (route === 'code') {
+          setAgentStatus('editing', engineLabel);
+          // Guaranteed final pass: extract every artifact from the COMPLETE
+          // response (fences, <file> tags, bare HTML) into the project.
+          const artifacts = extractCodeArtifacts(acc);
+          if (artifacts.found) applyCode(artifacts, { streaming: false });
+          if (mode === 'build') {
+            const trunc = detectTruncation(acc, result.finishReason, artifacts);
+            if (trunc.truncated) { showWarn(trunc.message); emitBuildStatus('truncated'); }
+            else if (artifacts.found) emitBuildStatus('complete');
+          } else if (artifacts.found) {
+            toast('أبو علي بنى الموقع — افتح المعاينة من البطاقة ✨', 'success', 3500);
+          }
         }
       }
     } catch (err) {
       if (err.name === 'AbortError') {
         patchRow('messages', assistant.id, { content: acc.trim() ? acc + '\n\n*(stopped)*' : '*(stopped)*' });
         // Still apply whatever code already streamed in before the stop.
-        if (mode === 'build' && acc.trim()) {
+        if (route === 'code' && acc.trim()) {
           const artifacts = extractCodeArtifacts(acc);
           if (artifacts.found) applyCode(artifacts, { streaming: false });
         }
@@ -476,7 +567,7 @@ export function renderChatPanel(root, opts = {}) {
         // removeRow tombstones it so a half-synced placeholder can't resurrect.
         if (acc.trim()) {
           patchRow('messages', assistant.id, { content: acc + '\n\n*(generation interrupted)*' });
-          if (mode === 'build') {
+          if (route === 'code') {
             const artifacts = extractCodeArtifacts(acc);
             if (artifacts.found) applyCode(artifacts, { streaming: false });
           }
@@ -491,11 +582,54 @@ export function renderChatPanel(root, opts = {}) {
         }
       }
     } finally {
+      setAgentStatus(null);
       setStreamingUI(false);
       controller = null;
       patchRow('conversations', conv.id, {});
       renderMessages();
       scrollBottom();
+    }
+  }
+
+  /** Image tool: Groq enhances the prompt, Pollinations paints it, the result
+   *  is inserted into the chat and saved to the Images gallery. */
+  async function runImageTool(request, assistant) {
+    setAgentStatus('planning', 'Groq');
+    let prompt = request;
+    const enhanced = await planAndEnhance({ kind: 'image', request, signal: controller.signal });
+    if (enhanced) prompt = enhanced;
+    if (controller.signal.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; throw e; }
+    setAgentStatus('working', 'Image');
+    const cfg = state.settings.image || {};
+    const imgOpts = {
+      prompt,
+      model: cfg.model || 'flux',
+      width: cfg.width || 1024,
+      height: cfg.height || 1024,
+      seed: Math.floor(Math.random() * 1e6),
+      enhance: true,
+    };
+    const record = putRow('images', {
+      id: uuid(), prompt, url: buildImageUrl(imgOpts), storage_path: null,
+      width: imgOpts.width, height: imgOpts.height, model: imgOpts.model, seed: imgOpts.seed,
+      enhance: true, project_id: conv?.project_id || null,
+      status: 'loading', error: null, created_at: nowISO(), updated_at: nowISO(),
+    });
+    try {
+      const { url, blob } = await generateImage(imgOpts, { signal: controller.signal });
+      patchRow('images', record.id, { status: blob ? 'ready' : 'loading-direct', url });
+      const caption = (prompt.length > 160 ? prompt.slice(0, 160) + '…' : prompt).replace(/[[\]]/g, '');
+      patchRow('messages', assistant.id, {
+        content: `أنا أبو علي — رسمت لك الصورة ✨\n\n![${caption}](${url})\n\n*${caption}*`,
+      });
+    } catch (err) {
+      if (err.name === 'AbortError') { patchRow('images', record.id, { status: 'error', error: 'stopped' }); throw err; }
+      const reason = err.code === 'RATE_LIMIT'
+        ? 'وصلت حد الصور المجاني — انتظر شوية أو أضف مفتاح Pollinations من الإعدادات.'
+        : (err.message || 'صار خطأ غير متوقع.');
+      patchRow('images', record.id, { status: err.code === 'RATE_LIMIT' ? 'rate' : 'error', error: err.message });
+      patchRow('messages', assistant.id, { content: `أنا أبو علي — ما كدرت أرسم الصورة هسه. ${reason}` });
+      toast(reason, 'warn', 5000);
     }
   }
 
@@ -562,7 +696,7 @@ export function renderChatView(root) {
       <div class="conv-item ${c.id === activeId ? 'active' : ''}" data-id="${c.id}">
         <div class="conv-item-main">
           <div class="conv-item-title" dir="auto">${esc(c.title)}</div>
-          <div class="conv-item-sub">${timeAgo(c.updated_at)} · ${esc(PROVIDERS[c.provider]?.label || c.provider || '')}</div>
+          <div class="conv-item-sub">${timeAgo(c.updated_at)} · ${c.provider === AUTO ? 'أبو علي Auto' : esc(PROVIDERS[c.provider]?.label || c.provider || '')}</div>
         </div>
         <button class="icon-btn conv-del" title="Delete conversation">${icon('trash')}</button>
       </div>`).join('')

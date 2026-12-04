@@ -117,11 +117,11 @@ export function renderBuilderView(root) {
       <div class="builder-empty">
         <div class="builder-empty-card">
           <div class="builder-empty-icon">${icon('wand')}</div>
-          <h2>Build a website with AI</h2>
-          <p>Describe what you want — a portfolio, a shop, a landing page, a game — and Abu Ali writes the whole thing with a live preview.</p>
-          <textarea class="inp builder-empty-input" rows="3" dir="auto" placeholder="e.g. A sleek landing page for a coffee shop in Baghdad, dark theme with gold accents, menu section and contact form"></textarea>
+          <h2>ابنِ موقعك مع أبو علي</h2>
+          <p>صف ما تريد — معرض أعمال، متجر، صفحة هبوط، لعبة — وأبو علي يكتبه كاملاً بمعاينة حية. Groq يخطط، وأدوات الكود المتخصصة تنفّذ.</p>
+          <textarea class="inp builder-empty-input" rows="3" dir="auto" placeholder="مثال: صفحة هبوط أنيقة لمقهى في بغداد، ثيم داكن بلمسات ذهبية، قسم قائمة ونموذج تواصل"></textarea>
           <div class="builder-empty-actions">
-            <button class="btn btn-gold builder-empty-go">${icon('spark')} Create &amp; Build</button>
+            <button class="btn btn-gold builder-empty-go">${icon('spark')} أنشئ وابنِ مع أبو علي</button>
             <button class="btn btn-ghost builder-empty-blank">${icon('plus')} Blank project</button>
           </div>
         </div>
