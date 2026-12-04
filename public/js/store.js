@@ -19,6 +19,9 @@ export function defaultSettings() {
     sync: { enabled: true, syncKeys: true },
     memories: [],                 // أبو علي persistent memory (synced via settings row)
     agent: { autoFixPreview: false },
+    // External connectors: saved accounts/profiles + per-conversation bindings.
+    // Secrets follow the syncKeys preference (stripped when key-sync is off).
+    connectors: { profiles: [], bindings: {} },
     image: {
       endpoint: 'gen',            // 'gen' = gen.pollinations.ai, 'classic' = image.pollinations.ai
       key: '',                    // optional pollinations key

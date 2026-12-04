@@ -13,6 +13,8 @@ import { renderMarkdown, renderBuilderMessage } from './markdown.js';
 import { PROVIDERS, modelsFor, fetchModels, streamChat, CHAT_SYSTEM, BUILD_SYSTEM } from './ai.js';
 import { AGENT_NAME, AGENT_STAGES, AUTO, routeRequest, planAndEnhance, agentStream, prepareTools } from './agent.js';
 import { generateImage, buildImageUrl } from './pollinations.js';
+import { activeProfiles } from './connectors.js';
+import { openConnectorsDrawer } from './connectors-ui.js';
 
 /* ================= model picker ================= */
 
@@ -138,9 +140,16 @@ export function renderChatPanel(root, opts = {}) {
         <button class="btn btn-blue btn-sm chat-warn-continue">${icon('play')} Continue build</button>
         <button class="chat-warn-x icon-btn" title="Dismiss">${icon('x')}</button>
       </div>` : ''}
+      <div class="conn-confirm" hidden dir="rtl">
+        ${icon('alert')}
+        <span class="conn-confirm-text"></span>
+        <button class="btn btn-gold btn-sm conn-confirm-yes">${icon('check')} تأكيد</button>
+        <button class="btn btn-ghost btn-sm conn-confirm-no">إلغاء</button>
+      </div>
       <div class="composer">
         <div class="attach-preview" hidden></div>
         <div class="composer-box">
+          <button class="conn-btn icon-btn" title="الكونكترات — اربط خدماتك الخارجية بهذه المحادثة">${icon('plug')}<span class="conn-badge" hidden></span></button>
           <button class="attach-btn icon-btn" title="أرفق صورة — لقطة شاشة أو مخطط UI">${icon('image')}</button>
           <input type="file" class="attach-input" accept="image/*" hidden>
           <textarea class="composer-input" rows="1" dir="auto"
@@ -182,6 +191,51 @@ export function renderChatPanel(root, opts = {}) {
     reader.onerror = () => toast('تعذّر قراءة الصورة.', 'error', 3000);
     reader.readAsDataURL(file);
   });
+
+  /* ---------- connectors: per-conversation button + drawer ---------- */
+  const connBtn = root.querySelector('.conn-btn');
+  const connBadge = root.querySelector('.conn-badge');
+  function updateConnBadge() {
+    const n = conv ? activeProfiles(conv.id).length : 0;
+    connBadge.hidden = !n;
+    connBadge.textContent = String(n);
+    connBtn.classList.toggle('active', n > 0);
+  }
+  updateConnBadge();
+  offs.push(on('settings', updateConnBadge));
+  connBtn.addEventListener('click', () => {
+    if (!conv) {
+      conv = createConversation({ mode, projectId: opts.projectId || null });
+      opts.onConversationChange?.(conv);
+    }
+    openConnectorsDrawer({
+      conversationId: conv.id,
+      conversationTitle: conv.title,
+      onChange: updateConnBadge,
+    });
+  });
+
+  /* ---------- one-tap confirmation for external write/deploy actions ---------- */
+  const connConfirmBar = root.querySelector('.conn-confirm');
+  const connConfirmText = root.querySelector('.conn-confirm-text');
+  let pendingConfirm = null; // resolver of the in-flight confirmation
+  function resolveConnectorConfirm(value) {
+    connConfirmBar.hidden = true;
+    const fn = pendingConfirm;
+    pendingConfirm = null;
+    fn?.(value);
+  }
+  root.querySelector('.conn-confirm-yes').addEventListener('click', () => resolveConnectorConfirm(true));
+  root.querySelector('.conn-confirm-no').addEventListener('click', () => resolveConnectorConfirm(false));
+  /** Shows the banner and resolves true/false on the user's single tap. */
+  function confirmConnectorAction({ description, appName }) {
+    resolveConnectorConfirm(false); // never stack two confirmations
+    connConfirmText.textContent = `أبو علي يريد إجراءً خارجياً عبر ${appName}: ${description}`;
+    connConfirmBar.hidden = false;
+    scrollBottom(true);
+    return new Promise((resolve) => { pendingConfirm = resolve; });
+  }
+
   const modelPill = root.querySelector('.model-pill');
   const modelText = root.querySelector('.model-pill-text');
   const errorBar = root.querySelector('.chat-error');
@@ -545,12 +599,24 @@ export function renderChatPanel(root, opts = {}) {
         if (isAuto) {
           toolResult = await prepareTools({
             request: text, mode, route, projectId, project, attachment,
+            conversationId: conv.id, confirmAction: confirmConnectorAction,
             signal: controller.signal, onStatus: (s, tag) => setAgentStatus(s, tag),
           });
           system += toolResult.systemSuffix || '';
         }
 
-        if (toolResult?.githubResult?.ok && toolResult.githubResult.action === 'push') {
+        const cr = toolResult?.connectorResult;
+        if (cr?.cancelled) {
+          // User declined (or aborted) the external action — finish safely.
+          acc = `أنا أبو علي — ${cr.message}`;
+          patchRow('messages', assistant.id, { content: acc });
+          emitBuildStatus('stopped');
+        } else if (cr?.ok && cr.write) {
+          // External write/deploy executed after one-tap confirmation.
+          acc = `أنا أبو علي — نفذت الإجراء عبر ${cr.name} ✓\n\n${cr.summary}`;
+          patchRow('messages', assistant.id, { content: acc });
+          emitBuildStatus('complete');
+        } else if (toolResult?.githubResult?.ok && toolResult.githubResult.action === 'push') {
           // GitHub push handled directly by the tool — confirm and finish.
           const g = toolResult.githubResult;
           acc = `أنا أبو علي — دفعت المشروع إلى GitHub ✓\n\n[${g.repo}](${g.url})`;
@@ -620,6 +686,9 @@ export function renderChatPanel(root, opts = {}) {
         if (toolResult?.githubResult && !toolResult.githubResult.ok && toolResult.githubResult.message) {
           toast(toolResult.githubResult.message, 'warn', 4000);
         }
+        if (cr && !cr.ok && !cr.cancelled && cr.message) {
+          toast(cr.message, 'warn', 5000);
+        }
       }
     } catch (err) {
       if (err.name === 'AbortError') {
@@ -650,6 +719,7 @@ export function renderChatPanel(root, opts = {}) {
         }
       }
     } finally {
+      resolveConnectorConfirm(false); // unblock any pending external-action confirmation
       setAgentStatus(null);
       setStreamingUI(false);
       controller = null;
@@ -721,6 +791,7 @@ export function renderChatPanel(root, opts = {}) {
   return {
     cleanup() {
       destroyed = true;
+      resolveConnectorConfirm(false);
       controller?.abort();
       offs.forEach((off) => off());
     },

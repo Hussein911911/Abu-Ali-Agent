@@ -210,7 +210,7 @@ export function renderBuilderView(root) {
             </div>
             <div class="stage-preview">
               <div class="device-frame" style="width:${VIEWPORTS[state.ui.viewport].w}">
-                <iframe class="preview-iframe" title="Live preview" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock"></iframe>
+                <iframe class="preview-iframe" title="Live preview" sandbox="allow-scripts"></iframe>
               </div>
             </div>
             <div class="stage-code">
