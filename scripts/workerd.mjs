@@ -1,0 +1,55 @@
+/** Real Workers runtime regression: no Node fetch replacement can detect this. */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { Miniflare } from 'miniflare';
+const gateway = fs.readFileSync('functions/api/[[path]].js', 'utf8');
+const bindings = {
+  SUPABASE_URL: 'https://auth.test', SUPABASE_ANON_KEY: 'sb_publishable_runtime-test',
+  GROQ_API_KEY: 'test-runtime-server-secret', GEMINI_API_KEY: 'test-gemini-secret', OPENROUTER_API_KEY: 'test-router-secret',
+  ALLOW_MISSING_API_RATE_LIMITER: 'true',
+};
+let mode = 'ok', calls = [], checks = 0;
+const check = (name, value) => { assert.ok(value, name); checks++; console.log(`  ✓ ${name}`); };
+const mf = new Miniflare({
+  // npm's workerd currently supports dates through 2026-08-06. Keep the
+  // redirect-error opt-in absent, as in the production wrangler.toml.
+  modules: true, compatibilityDate: '2026-08-06',
+  script: `${gateway}\nexport default { fetch(request, env) { return onRequest({request, env}); } };`,
+  bindings,
+  outboundService: async request => {
+    calls.push({url: request.url, apikey: request.headers.get('apikey'), auth: request.headers.get('Authorization')});
+    if (mode === 'redirect') return new Response(null, {status:302,headers:{Location:'https://must-not-follow.test/stolen'}});
+    if (request.url.endsWith('/auth/v1/health')) return Response.json({ok:true});
+    if (request.url.endsWith('/auth/v1/user')) return mode === 'expired' ? Response.json({error:'expired'}, {status:401}) : Response.json({id:'runtime-owner'});
+    if (mode === 'provider-redirect') return new Response(null, {status:307,headers:{Location:'https://must-not-follow.test/stolen'}});
+    return new Response('data: {"choices":[{"delta":{"content":"Runtime works"}}]}\n\ndata: [DONE]\n\n', {headers:{'Content-Type':'text/event-stream'}});
+  },
+});
+const request = (path, options = {}) => mf.dispatchFetch(`https://studio.test/api/${path}`, options);
+const auth = {Authorization:'Bearer runtime-user-jwt'};
+try {
+  const health = await (await request('health')).json();
+  check('actual workerd health reaches Supabase without redirect-error opt-in',health.supabaseReachable===true && health.supabaseStatus===200);
+  check('health sends only configured apikey, not a user/provider token',calls[0].apikey===bindings.SUPABASE_ANON_KEY && calls[0].auth===null);
+  check('actual workerd verifies session and discovers server keys',(await request('providers/status',{headers:auth})).status===200);
+  check('verification uses exact user bearer and project apikey',calls.at(-1).auth===auth.Authorization && calls.at(-1).apikey===bindings.SUPABASE_ANON_KEY);
+  for (const [provider,route] of [['groq','chat/completions'],['gemini','models/test:streamGenerateContent'],['openrouter','chat/completions']]) {
+    const response=await request(`ai/${provider}/${route}`,{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({model:'test',messages:[{role:'user',content:'hello'}],contents:[{role:'user',parts:[{text:'hello'}]}]})});
+    const text=await response.text();
+    check(`${provider} authenticated inference works in workerd without local key`,response.status===200 && text.includes('Runtime works') && !text.includes(bindings.GROQ_API_KEY));
+  }
+  mode='redirect';calls=[];
+  const redirectedHealth=await (await request('health')).json();
+  check('health rejects redirects without following destination',redirectedHealth.supabaseReachable===false && calls.length===1 && !calls.some(c=>c.url.includes('must-not-follow')));
+  calls=[];
+  const redirect=await request('providers/status',{headers:auth});
+  check('auth redirects fail closed and never forward credentials',redirect.status===502 && (await redirect.json()).error==='AUTH_REDIRECT_DENIED' && calls.length===1);
+  mode='provider-redirect';calls=[];
+  const providerRedirect=await request('ai/groq/models',{headers:auth});
+  check('provider redirects fail closed without leaking key to another host',providerRedirect.status===502 && (await providerRedirect.json()).error==='PROVIDER_REDIRECT_DENIED' && calls.length===2);
+  mode='expired';
+  const expired=await request('providers/status',{headers:auth});
+  check('expired session still returns 401 in actual workerd',expired.status===401 && (await expired.json()).error==='SESSION_EXPIRED');
+  check('anonymous inference still requires authentication',(await request('ai/groq/models')).status===401);
+  console.log(`WORKERD PASSED: ${checks} checks`);
+} finally { await mf.dispose(); }

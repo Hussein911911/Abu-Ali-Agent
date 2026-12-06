@@ -34,8 +34,17 @@ class GatewayError extends Error {
   constructor(code, status = 503) { super(code); this.code = code; this.status = status; }
 }
 async function upstream(url, options = {}, ms = 30000, scope = 'UPSTREAM') {
-  try { return await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(ms) }); }
+  let response;
+  // Workers rejects redirect:'error' unless fetch_redirect_error is enabled.
+  // Use universally supported manual mode, then reject redirects explicitly:
+  // neither Supabase bearer tokens nor provider keys may follow Location.
+  try { response = await fetch(url, { ...options, redirect: 'manual', signal: AbortSignal.timeout(ms) }); }
   catch (error) { throw new GatewayError(`${scope}_${['AbortError', 'TimeoutError'].includes(error?.name) ? 'TIMEOUT' : 'UNAVAILABLE'}`, 503); }
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel();
+    throw new GatewayError(`${scope}_REDIRECT_DENIED`, 502);
+  }
+  return response;
 }
 // Shared by identity and diagnostics; never derive an auth destination from
 // client headers, request payloads, or unverified JWT claims.
