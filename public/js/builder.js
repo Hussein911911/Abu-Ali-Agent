@@ -1,3 +1,4 @@
+import { safeError } from './store.js';
 /**
  * Website Builder: prompt chat + live preview (desktop/tablet/mobile) + code
  * editor, with automatic GitHub push and one-click GitHub Pages publishing.
@@ -255,7 +256,7 @@ export function renderBuilderView(root) {
 
     function showRepairBanner(err) {
       lastPreviewError = err;
-      repairText.textContent = `خطأ في المعاينة: ${err.message}`.slice(0, 160);
+      repairText.textContent = `خطأ في المعاينة: ${safeError(err)}`.slice(0, 160);
       repairBar.hidden = false;
       repairBar.classList.remove('fixing');
       repairFixBtn.disabled = false;
@@ -304,7 +305,7 @@ export function renderBuilderView(root) {
       if (destroyed || e.source !== iframe.contentWindow) return;
       const d = e.data;
       if (!d || typeof d !== 'object' || !d.__abuAliPreview) return;
-      const err = normalizePreviewError({ message: d.message, stack: d.stack, source: d.source, lineno: d.lineno, colno: d.colno });
+      const err = normalizePreviewError({ message: safeError(d.message), stack: safeError(d.stack), source: safeError(d.source), lineno: d.lineno, colno: d.colno });
       showRepairBanner(err);
       if (state.settings.agent?.autoFixPreview && !fixedSignatures.has(err.signature)) {
         fixedSignatures.add(err.signature);
@@ -443,7 +444,7 @@ export function renderBuilderView(root) {
             // CodeMirror failed to initialize or size itself (can happen on
             // mobile / hidden containers) — fall back to the plain editor so
             // the Code tab is NEVER an empty box.
-            console.error('[builder] CodeMirror init failed — using plain editor', e);
+            console.error('[builder] CodeMirror init failed — using plain editor', '[details suppressed]');
             try { codeWrap.querySelector('.CodeMirror')?.remove(); } catch { /* noop */ }
             cm = null;
           }

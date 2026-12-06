@@ -1114,5 +1114,40 @@ store.removeRow('images', 'img-test-1', { silent: true });
 store.deleteProject(project.id);
 store.deleteProject(connProj.id);
 
+const strippedRelease = stripSecrets(store.state.settings);
+check('key-free sync strips private webhook capability URLs', !JSON.stringify(strippedRelease).includes(n8nProf.config.webhookUrl) && !JSON.stringify(strippedRelease).includes(cfProf.config.deployHookUrl));
+store.setSettings({ keys: { groq: 'test-saved-key-1234' } });
+const { renderSettingsView } = await import('../public/js/settings.js');
+const settingsSecurityRoot = doc.createElement('div');
+const settingsSecurityCleanup = renderSettingsView(settingsSecurityRoot);
+check('saved provider key absent from settings DOM', !settingsSecurityRoot.innerHTML.includes('test-saved-key-1234'));
+const securedProvider = settingsSecurityRoot.querySelector('[data-provider="groq"]');
+securedProvider.querySelector('.key-eye').click();
+check('eye button only displays last four characters', securedProvider.querySelector('.provider-key').value === '••••1234');
+settingsSecurityCleanup?.();
+
+// Switching accounts must never adopt another user's local rows, memory or bindings.
+store.setSettings({ supabase: { url: '', anonKey: '' } });
+const sessionA = { user: { id: 'isolation-user-a' }, access_token: 'a-test-session', expires_at: Date.now() + 3600000 };
+const sessionB = { user: { id: 'isolation-user-b' }, access_token: 'b-test-session', expires_at: Date.now() + 3600000 };
+store.setSession(sessionA);
+check('sign-in does not adopt guest projects', store.state.projects.length === 0);
+const privateA = store.createProject('Private account A', '<h1>A</h1>');
+store.setSettings({ memories: [{ text: 'Private memory A' }], handoffs: { a: { summary: 'Private handoff A' } } });
+const accountAProfile = conn.saveProfile({ type: 'rest', name: 'Private API A', config: { baseUrl: 'https://private-a.test', method: 'GET' }, secrets: { token: 'private-account-a-key' } }).profile;
+const accountAChat = store.createConversation({ title: 'A only' });
+conn.setBinding(accountAChat.id, accountAProfile.id, true);
+store.setSession(sessionB);
+check('account B cannot see A projects or messages', !store.getRow('projects', privateA.id) && store.state.conversations.length === 0);
+check('account B cannot see A connectors, memory or handoffs', conn.getProfiles().length === 0 && store.state.settings.memories.length === 0 && !store.state.settings.handoffs?.a);
+check('account B has no A dirty uploads or delete queue', Object.keys(store.meta.dirty.projects).length === 0 && store.meta.deleted.length === 0);
+store.createProject('Private account B');
+store.setSession(sessionA);
+check('returning account restores only its own data', !!store.getRow('projects', privateA.id) && !store.state.projects.some(p => p.name === 'Private account B'));
+check('own connector bindings survive account switch', conn.activeProfiles(accountAChat.id).length === 1);
+store.setSession(null);
+check('logout clears sensitive visible state', store.state.projects.length === 0 && conn.getProfiles().length === 0 && store.state.settings.memories.length === 0);
+check('key sync defaults to off', store.defaultSettings().sync.syncKeys === false);
+
 console.log(failures ? `\nSMOKE FAILED (${failures} failures)` : '\nSMOKE PASSED ✅');
 process.exit(failures ? 1 : 0);

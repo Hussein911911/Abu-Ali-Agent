@@ -1,3 +1,4 @@
+import { safeError } from './store.js';
 /**
  * Image Studio: text → image via Pollinations, instant gallery, download,
  * insert into any project, automatic Supabase Storage backup.
@@ -150,7 +151,7 @@ export function renderImagesView(root) {
     } catch (err) {
       if (destroyed || err.name === 'AbortError') return;
       if (err.code === 'RATE_LIMIT') {
-        patchRow('images', record.id, { status: 'rate', error: err.message });
+        patchRow('images', record.id, { status: 'rate', error: safeError(err) });
         const secs = err.retryAfter || 45;
         toast(`Rate limited — auto-retrying in ${secs}s`, 'warn', 5000);
         retryTimers.set(record.id, setTimeout(() => {
@@ -158,7 +159,7 @@ export function renderImagesView(root) {
           if (r && !destroyed) runGeneration(r);
         }, secs * 1000));
       } else {
-        patchRow('images', record.id, { status: 'error', error: err.message });
+        patchRow('images', record.id, { status: 'error', error: safeError(err) });
       }
     }
   }
@@ -171,7 +172,7 @@ export function renderImagesView(root) {
       await uploadImage(path, blob);
       patchRow('images', id, { storage_path: path });
     } catch (e) {
-      console.warn('[images] cloud backup failed', e);
+      console.warn('[images] cloud backup failed', '[details suppressed]');
     }
   }
 

@@ -1,0 +1,172 @@
+import bootstrap from '../../public/config.json' with { type: 'json' };
+// Pages Functions: fixed upstreams, verified Supabase identity, no shared-secret anonymous access.
+const BASES = { groq: 'https://api.groq.com/openai/v1', openrouter: 'https://openrouter.ai/api/v1', gemini: 'https://generativelanguage.googleapis.com/v1beta' };
+const KEYS = { groq: 'GROQ_API_KEY', openrouter: 'OPENROUTER_API_KEY', gemini: 'GEMINI_API_KEY' };
+const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
+export const json = (value, status = 200, extra = {}) => new Response(JSON.stringify(value), { status, headers: { ...headers, 'Content-Type': 'application/json', ...extra } });
+const failure = (status, code) => json({ error: code }, status);
+async function digest(value) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map(b => b.toString(16).padStart(2, '0')).join(''); }
+async function limited(env, key) {
+  // A distributed Cloudflare Rate Limiting binding is mandatory; isolate-local maps are NOT a public abuse boundary.
+  const binding = env.API_RATE_LIMITER;
+  const hashed = await digest(key);
+  if (binding?.limit) return (await binding.limit({ key: hashed })).success;
+  if (binding?.fetch) {
+    const res = await binding.fetch('https://limiter.internal/', { method: 'POST', body: hashed, signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error('LIMITER_UNAVAILABLE');
+    return (await res.json()).success === true;
+  }
+  throw new Error('RATE_LIMITER_REQUIRED');
+}
+async function upstream(url, options = {}, ms = 30000) {
+  return fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(ms) });
+}
+async function identity(request, env) {
+  const authURL = env.SUPABASE_URL || bootstrap.supabaseUrl;
+  const anonKey = env.SUPABASE_ANON_KEY || bootstrap.supabaseKey;
+  if (!authURL || !anonKey) return null;
+  const authorization = request.headers.get('Authorization');
+  if (!/^Bearer [A-Za-z0-9._-]+$/.test(authorization || '')) return null;
+  const res = await upstream(`${authURL.replace(/\/$/, '')}/auth/v1/user`, { headers: { apikey: anonKey, Authorization: authorization } }, 8000);
+  if (!res.ok) return null;
+  const user = await res.json();
+  return typeof user.id === 'string' ? user.id : null;
+}
+async function bodyJSON(request) {
+  if (!request.headers.get('Content-Type')?.startsWith('application/json')) throw new Error('BAD_BODY');
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error('BAD_BODY');
+  let size = 0; const chunks = [];
+  const deadline = setTimeout(() => reader.cancel(), 10000);
+  try {
+    while (true) {
+      const { done, value } = await reader.read(); if (done) break;
+      size += value.byteLength;
+      if (size > 512000) { await reader.cancel(); throw new Error('TOO_LARGE'); }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size); let at = 0;
+    for (const c of chunks) { bytes.set(c, at); at += c.length; }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } finally { clearTimeout(deadline); }
+}
+const cookie = (request, name) => (request.headers.get('Cookie') || '').split('; ').find(s => s.startsWith(name + '='))?.slice(name.length + 1);
+async function seal(env, value, decrypt = false) {
+  if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) throw new Error('SESSION_SECRET_REQUIRED');
+  const key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode(env.SESSION_SECRET)), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  if (decrypt) {
+    const bytes = Uint8Array.from(atob(value), c => c.charCodeAt(0));
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, key, bytes.slice(12));
+    const data = JSON.parse(new TextDecoder().decode(plain));
+    if (data.exp < Date.now()) throw new Error('EXPIRED');
+    return data;
+  }
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const enc = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(value))));
+  return btoa(String.fromCharCode(...iv, ...enc));
+}
+const setCookie = (name, value, age) => `${name}=${value}; HttpOnly; Secure; SameSite=Lax; Path=/api; Max-Age=${age}`;
+// Scrub before bytes leave the gateway, including error events inside HTTP-200 SSE.
+function cleanPayload(value, secret) {
+  if (typeof value === 'string') return value.split(secret).join('[REDACTED]');
+  if (Array.isArray(value)) return value.map(v => cleanPayload(v, secret));
+  if (value && typeof value === 'object') {
+    if (value.error) return { error: { message: 'Provider request failed' } };
+    return Object.fromEntries(Object.entries(value).map(([k,v]) => [k, cleanPayload(v, secret)]));
+  }
+  return value;
+}
+async function safeProviderResponse(res, key) {
+  if (!res.headers.get('Content-Type')?.includes('event-stream')) return json(cleanPayload(await res.json(), key));
+  const reader = res.body.getReader(); const decoder = new TextDecoder(); const encoder = new TextEncoder();
+  let pending = '';
+  return new Response(new ReadableStream({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        pending += decoder.decode(value, { stream: !done });
+        if (pending.length > 1000000) throw new Error('STREAM_LIMIT');
+        const lines = pending.split('\n'); pending = done ? '' : lines.pop();
+        for (const line of lines) {
+          if (line.startsWith('data:') && line.slice(5).trim() !== '[DONE]') {
+            try { controller.enqueue(encoder.encode('data: ' + JSON.stringify(cleanPayload(JSON.parse(line.slice(5)), key)) + '\n')); } catch { /* discard malformed events */ }
+          } else if (!line || line.startsWith('data: [DONE]')) controller.enqueue(encoder.encode(line + '\n'));
+        }
+        if (done) controller.close();
+      } catch { await reader.cancel().catch(() => {}); controller.error(new Error('Provider stream ended')); }
+    }, cancel() { return reader.cancel(); },
+  }), { headers: { ...headers, 'Content-Type': 'text/event-stream' } });
+}
+function publicKey(key = '') {
+  if (key.startsWith('sb_publishable_')) return key;
+  try { return JSON.parse(atob(key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role === 'anon' ? key : ''; } catch { return ''; }
+}
+export async function onRequest({ request, env }) {
+  try {
+    const url = new URL(request.url); const path = url.pathname;
+    if (request.method === 'GET' && path === '/api/health') return json({ ok: true });
+    if (request.method === 'GET' && path === '/api/config') return json({
+      publicMode: true, supabaseUrl: env.SUPABASE_URL || bootstrap.supabaseUrl, supabaseKey: publicKey(env.SUPABASE_ANON_KEY || bootstrap.supabaseKey),
+      serverProviders: Object.keys(KEYS).filter(p => !!env[KEYS[p]]), githubOAuth: !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.SESSION_SECRET),
+    });
+    if (Number(request.headers.get('Content-Length')) > 512000) return failure(413, 'REQUEST_TOO_LARGE');
+    if (request.method !== 'GET' && request.method !== 'POST') return failure(405, 'METHOD_NOT_ALLOWED');
+    if (request.headers.get('Origin') && request.headers.get('Origin') !== url.origin) return failure(403, 'ORIGIN_DENIED');
+    if (!await limited(env, `ip:${request.headers.get('CF-Connecting-IP') || 'unknown'}`)) return json({ error: 'RATE_LIMITED' }, 429, { 'Retry-After': '60' });
+    // Callback is protected by expiring encrypted state cookie, not a browser-visible access token.
+    if (path === '/api/github/callback' && request.method === 'GET') {
+      const state = await seal(env, cookie(request, 'studio_oauth'), true);
+      if (!state.nonce || url.searchParams.get('state') !== state.nonce || !url.searchParams.get('code')) return failure(403, 'INVALID_OAUTH_STATE');
+      const res = await upstream('https://github.com/login/oauth/access_token', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code: url.searchParams.get('code'), redirect_uri: `${url.origin}/api/github/callback` }) });
+      const token = await res.json();
+      if (!res.ok || !token.access_token) return failure(502, 'OAUTH_FAILED');
+      const value = await seal(env, { uid: state.uid, token: token.access_token, exp: Date.now() + 3600000 });
+      const h = new Headers({ ...headers, Location: '/?github=connected' });
+      h.append('Set-Cookie', setCookie('studio_github', value, 3600)); h.append('Set-Cookie', setCookie('studio_oauth', '', 0));
+      return new Response(null, { status: 303, headers: h });
+    }
+    const uid = await identity(request, env);
+    if (!uid) return failure(401, 'SIGN_IN_REQUIRED');
+    if (!await limited(env, `user:${uid}`)) return json({ error: 'RATE_LIMITED' }, 429, { 'Retry-After': '60' });
+    if (path === '/api/github/start' && request.method === 'POST') {
+      if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return failure(503, 'OAUTH_NOT_CONFIGURED');
+      const nonce = crypto.randomUUID();
+      const value = await seal(env, { uid, nonce, exp: Date.now() + 600000 });
+      const target = new URL('https://github.com/login/oauth/authorize');
+      target.search = new URLSearchParams({ client_id: env.GITHUB_CLIENT_ID, state: nonce, redirect_uri: `${url.origin}/api/github/callback`, scope: 'repo' });
+      return json({ url: target.href }, 200, { 'Set-Cookie': setCookie('studio_oauth', value, 600) });
+    }
+    if (path === '/api/github/request' && request.method === 'POST') {
+      const session = await seal(env, cookie(request, 'studio_github'), true);
+      if (session.uid !== uid) return failure(403, 'ACCOUNT_MISMATCH');
+      const b = await bodyJSON(request);
+      const ghURL = new URL(b.path, 'https://api.github.com');
+      if ([...ghURL.searchParams.keys()].some(k => !['ref', 'recursive'].includes(k))) return failure(400, 'INVALID_GITHUB_REQUEST');
+      const cleanPath = ghURL.pathname;
+      if (!['GET', 'POST', 'PUT'].includes(b.method) || !/^\/(?:user(?:\/repos)?|repos\/[\w.-]+\/[\w.-]+(?:\/(?:contents(?:\/[\w./-]+)?|git\/trees\/[\w.-]+|pages))?)$/.test(cleanPath) || !b.path.startsWith('/') || b.path.startsWith('//') || b.path.includes('..')) return failure(400, 'INVALID_GITHUB_REQUEST');
+      const res = await upstream(`https://api.github.com${b.path}`, { method: b.method, headers: { Authorization: `Bearer ${session.token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'Abu-Ali-Studio', 'Content-Type': 'application/json' }, body: b.method === 'GET' ? undefined : JSON.stringify(b.body) });
+      if (!res.ok) return failure(res.status === 404 ? 404 : 502, 'GITHUB_REQUEST_FAILED');
+      return new Response(res.body, { headers: { ...headers, 'Content-Type': 'application/json' } });
+    }
+    const match = path.match(/^\/api\/ai\/(groq|gemini|openrouter)\/(.+)$/);
+    if (!match) return failure(404, 'NOT_FOUND');
+    const [, provider, route] = match;
+    const allowed = provider === 'gemini' ? /^(?:models|models\/[\w.%-]+:(?:streamGenerateContent|generateContent))$/ : /^(?:models|chat\/completions|auth\/key)$/;
+    if (!allowed.test(route) || (request.method === 'GET') !== ['models', 'auth/key'].includes(route)) return failure(400, 'INVALID_AI_ROUTE');
+    const key = env[KEYS[provider]] || request.headers.get('X-Provider-Key');
+    if (!key) return failure(503, 'PROVIDER_NOT_CONFIGURED');
+    const b = request.method === 'POST' ? await bodyJSON(request) : null;
+    if (b) {
+      if (provider === 'gemini') { b.generationConfig = { ...b.generationConfig, maxOutputTokens: 4096, candidateCount: 1 }; }
+      else { b.max_tokens = 4096; b.n = 1; delete b.max_completion_tokens; }
+    }
+    const target = `${BASES[provider]}/${route}${provider === 'gemini' && route.includes('streamGenerateContent') ? '?alt=sse' : ''}`;
+    const res = await upstream(target, { method: request.method, headers: { 'Content-Type': 'application/json', ...(provider === 'gemini' ? { 'x-goog-api-key': key } : { Authorization: `Bearer ${key}` }) }, body: b ? JSON.stringify(b) : undefined }, 60000);
+    if (!res.ok) return failure(res.status === 429 ? 429 : 502, 'PROVIDER_REQUEST_FAILED');
+    // No upstream headers, token metadata or raw errors forwarded.
+    if (route === 'auth/key') { await res.body?.cancel(); return json({ ok: true }); }
+    return await safeProviderResponse(res, key);
+  } catch (e) {
+    return failure(e?.message === 'TOO_LARGE' ? 413 : e?.message === 'BAD_BODY' || e instanceof SyntaxError ? 400 : 503, 'REQUEST_REJECTED');
+  }
+}

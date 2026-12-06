@@ -1,3 +1,4 @@
+import { scrub, runtime } from './security.js';
 /**
  * Local-first state store.
  * Everything persists to localStorage instantly; the sync engine mirrors
@@ -5,7 +6,9 @@
  */
 import { uuid, nowISO, deepMerge, deepClone } from './util.js';
 
-const LS_KEY = 'abu-ali-studio:v1';
+let LS_KEY = 'abu-ali-studio:v1';
+const SESSION_KEY = 'abu-ali-studio:session';
+export let sessionEpoch = 0;
 
 export function defaultSettings() {
   return {
@@ -16,7 +19,7 @@ export function defaultSettings() {
     customModels: { gemini: [], groq: [], openrouter: [] },
     supabase: { url: '', anonKey: '', email: '' },
     github: { token: '', owner: '', autoPush: true, privateRepos: true },
-    sync: { enabled: true, syncKeys: true },
+    sync: { enabled: true, syncKeys: false },
     memories: [],                 // أبو علي persistent memory (synced via settings row)
     agent: { autoFixPreview: false },
     // External connectors: saved accounts/profiles + per-conversation bindings.
@@ -69,7 +72,7 @@ export function emit(event, data) {
   const set = listeners.get(event);
   if (!set) return;
   for (const fn of [...set]) {
-    try { fn(data); } catch (e) { console.error(`[store] listener error on "${event}"`, e); }
+    try { fn(data); } catch (e) { console.error(`[store] listener error on "${event}"`, '[details suppressed]'); }
   }
 }
 
@@ -106,7 +109,7 @@ function fullSnapshot() {
     messages: state.messages,
     projects: state.projects,
     images: state.images,
-    session: state.session,
+    session: null, // Auth pointer is separate from user data partitions.
     ui: state.ui,
     meta,
   };
@@ -162,7 +165,7 @@ function slimSnapshot(level) {
 }
 
 function enterMemoryMode(e) {
-  console.warn('[store] localStorage unavailable — continuing in memory; cloud sync still active', e?.name || e);
+  console.warn('[store] localStorage unavailable — continuing in memory; cloud sync still active', '[details suppressed]');
   memoryRetryAt = Date.now() + 30_000;
   setStorageMode('memory');
 }
@@ -196,6 +199,8 @@ export function flushSave(force = false) {
 
 export function load() {
   try {
+    const active = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    if (active?.user?.id) { state.session = active; LS_KEY = `abu-ali-studio:v1:user:${active.user.id}`; }
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return;
     const data = JSON.parse(raw);
@@ -211,7 +216,7 @@ export function load() {
       for (const c of state.conversations) { c.provider = 'auto'; c.model = 'auto'; }
     }
     state.settings.agentV2 = true;
-    if (data.session) state.session = data.session;
+    // Legacy sessions require fresh sign-in; their local data stays guest-only.
     if (data.ui) Object.assign(state.ui, data.ui);
     if (data.meta) {
       deepMerge(meta, data.meta);
@@ -224,7 +229,7 @@ export function load() {
       if (p._pruned) delete meta.dirty.projects[p.id];
     }
   } catch (e) {
-    console.error('[store] failed to load persisted state', e);
+    console.error('[store] failed to load persisted state', '[details suppressed]');
   }
 }
 
@@ -278,10 +283,30 @@ export function setSettings(patch) {
   emit('mutated', { table: 'settings' });
 }
 
-export function setSession(session) {
+export function setSession(session, force = false) {
+  if (force || (state.session?.user?.id || null) !== (session?.user?.id || null)) {
+    sessionEpoch++;
+    clearTimeout(saveTimer);
+    // Save outgoing partition without its auth session; never upload guest data as a new user.
+    flushSave();
+    const supabase = { ...state.settings.supabase, email: '' };
+    state.settings = defaultSettings(); state.settings.supabase = supabase;
+    for (const table of ['projects', 'conversations', 'messages', 'images']) state[table] = [];
+    Object.assign(meta, { dirty: { projects: {}, conversations: {}, messages: {}, images: {} }, deleted: [], settingsDirty: false, settingsAt: null, lastSyncAt: null });
+    Object.assign(state.ui, { conversationId: null, projectId: null, tab: 'settings' });
+    state.session = session;
+    LS_KEY = session?.user?.id ? `abu-ali-studio:v1:user:${session.user.id}` : runtime.publicMode ? 'abu-ali-studio:v1:public-guest' : 'abu-ali-studio:v1';
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      // Restore only the requested user's partition; guests stay empty on logout.
+      if (session) load();
+    } catch { /* in-memory isolation still applies */ }
+  }
   state.session = session;
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* no persistence */ }
   save();
   emit('session', session);
+  emit('settings', state.settings);
 }
 
 export function setUI(patch) {
@@ -388,4 +413,22 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushSave();
   });
+}
+
+export function safeError(value) {
+  const secrets = [...Object.values(state.settings.keys || {}), state.settings.github?.token, state.settings.image?.key,
+    state.session?.access_token, state.session?.refresh_token,
+    ...(state.settings.connectors?.profiles || []).flatMap(p => [...Object.values(p.secrets || {}), ...Object.entries(p.config || {}).filter(([k]) => /hook|token|secret|key|password/i.test(k)).map(([,v]) => v)])];
+  return scrub(value, secrets);
+}
+
+/** Clear only the current account; never touch another user's cache. */
+export function clearLocalAccount() {
+  clearTimeout(saveTimer); sessionEpoch++;
+  state.session = null;
+  state.settings = defaultSettings();
+  for (const k of ['projects', 'conversations', 'messages', 'images']) state[k] = [];
+  Object.assign(meta, { dirty: { projects: {}, conversations: {}, messages: {}, images: {} }, deleted: [], settingsDirty: false, settingsAt: null, lastSyncAt: null });
+  Object.assign(state.ui, { conversationId: null, projectId: null, tab: 'settings' });
+  try { localStorage.removeItem(LS_KEY); localStorage.removeItem(SESSION_KEY); } catch { /* memory cleared */ }
 }

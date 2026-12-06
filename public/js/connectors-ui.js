@@ -99,13 +99,14 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
     return `
       <div class="conn-form-title">${profile ? 'تعديل الحساب' : `حساب ${esc(cat.name)} جديد`} <small>— ينربط تلقائياً بهذه المحادثة</small></div>
       ${cat.fields.map((f) => {
-        const val = f.key === 'name' ? (profile?.name || '') : f.secret ? '' : (profile?.config?.[f.key] ?? f.default ?? '');
-        const ph = f.secret && profile?.secrets?.[f.key] ? 'محفوظ •••• — اتركه فارغ للإبقاء عليه' : (f.placeholder || '');
+        const val = f.key === 'name' ? (profile?.name || '') : (f.secret || f.sensitive) ? '' : (profile?.config?.[f.key] ?? f.default ?? '');
+        const saved = f.secret ? profile?.secrets?.[f.key] : f.sensitive ? profile?.config?.[f.key] : null;
+        const ph = saved ? `محفوظ ${maskSecret(saved)} — اتركه فارغ للإبقاء عليه` : (f.placeholder || '');
         return `
           <label class="field conn-field">
             <span class="field-label">${esc(f.label)}${f.required ? ' *' : ''}</span>
-            <input class="inp conn-input ${f.secret ? 'conn-secret' : ''}" data-key="${f.key}" data-secret="${f.secret ? 1 : 0}"
-              type="${f.secret ? 'password' : 'text'}" value="${esc(val)}" placeholder="${esc(ph)}"
+            <input class="inp conn-input ${f.secret ? 'conn-secret' : ''}" data-key="${f.key}" data-sensitive="${f.sensitive ? 1 : 0}" data-secret="${f.secret ? 1 : 0}"
+              type="${f.secret || f.sensitive ? 'password' : 'text'}" value="${esc(val)}" placeholder="${esc(ph)}"
               autocomplete="off" spellcheck="false" dir="${f.secret || /url|token|id|repo|method|header/i.test(f.key) ? 'ltr' : 'auto'}">
           </label>`;
       }).join('')}
@@ -129,7 +130,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
       for (const i of inputs) {
         if (i.dataset.key === 'name') continue;
         if (i.dataset.secret === '1') { if (i.value.trim()) secrets[i.dataset.key] = i.value.trim(); }
-        else config[i.dataset.key] = i.value.trim();
+        else if (i.dataset.sensitive !== '1' || i.value.trim()) config[i.dataset.key] = i.value.trim();
       }
       const res = saveProfile({ id: profile?.id, type, name, config, secrets, bindTo: conversationId });
       const errEl = form.querySelector('.conn-form-err');

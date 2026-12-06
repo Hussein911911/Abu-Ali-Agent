@@ -1,14 +1,16 @@
+import { runtime, maskKey } from './security.js';
+import { safeError } from './store.js';
 /**
  * Settings: AI provider keys, Supabase cloud sync (sign in / create account),
  * GitHub token, image defaults, backup export/import.
  */
-import { state, meta, on, setSettings, defaultSettings, replaceAll } from './store.js';
+import { state, meta, on, setSettings, defaultSettings, replaceAll, clearLocalAccount } from './store.js';
 import { esc, timeAgo, downloadText, deepClone } from './util.js';
 import { icon } from './icons.js';
 import { toast, confirmModal } from './ui.js';
 import { PROVIDERS, modelsFor, testProvider } from './ai.js';
 import * as sb from './supabase.js';
-import { syncNow } from './sync.js';
+import { syncNow, stripSecrets } from './sync.js';
 import { testGitHub } from './github.js';
 import { imageModels } from './pollinations.js';
 
@@ -25,7 +27,7 @@ function keyCard(id) {
         <a class="mini-link" href="${p.keyUrl}" target="_blank" rel="noopener">Get free key ↗</a>
       </div>
       <div class="key-row">
-        <input class="inp provider-key" type="password" placeholder="${p.label} API key" value="${esc(val)}" autocomplete="off" spellcheck="false">
+        <input class="inp provider-key" type="password" placeholder="${p.label} API key" value="${esc(maskKey(val))}" autocomplete="off" spellcheck="false">
         <button class="icon-btn key-eye" title="Show / hide">${icon('eye')}</button>
         <button class="btn btn-blue btn-sm key-test">Test</button>
       </div>
@@ -75,7 +77,7 @@ export function renderSettingsView(root) {
           <label class="field"><span class="field-label">Project URL</span>
             <input class="inp sb-url" value="${esc(s.supabase.url)}" placeholder="https://xxxx.supabase.co" spellcheck="false"></label>
           <label class="field"><span class="field-label">Publishable / anon key</span>
-            <input class="inp sb-key" value="${esc(s.supabase.anonKey)}" placeholder="sb_publishable_… or eyJ…" spellcheck="false"></label>
+            <input class="inp sb-key" value="${esc(maskKey(s.supabase.anonKey))}" placeholder="sb_publishable_… or eyJ…" spellcheck="false"></label>
           <label class="field"><span class="field-label">Email</span>
             <input class="inp sb-email" type="email" value="${esc(s.supabase.email)}" placeholder="you@example.com" autocomplete="username"></label>
           <label class="field"><span class="field-label">Password</span>
@@ -100,7 +102,7 @@ export function renderSettingsView(root) {
         <p class="card-sub">Push generated sites to repos automatically. Create a token at <a class="mini-link" href="https://github.com/settings/tokens" target="_blank" rel="noopener">github.com/settings/tokens ↗</a> — classic token with <code>repo</code> scope (add <code>workflow</code>/<code>pages</code> if you like), or a fine-grained token with Contents + Pages + Administration read/write.</p>
         <div class="settings-grid-2">
           <label class="field"><span class="field-label">Personal access token</span>
-            <input class="inp gh-token" type="password" value="${esc(s.github.token)}" placeholder="github_pat_… or ghp_…" autocomplete="off" spellcheck="false"></label>
+            <input class="inp gh-token" type="password" value="${esc(maskKey(s.github.token))}" placeholder="github_pat_… or ghp_…" autocomplete="off" spellcheck="false"></label>
           <label class="field"><span class="field-label">Owner (optional — auto-detected)</span>
             <input class="inp gh-owner" value="${esc(s.github.owner)}" placeholder="your-username" spellcheck="false"></label>
         </div>
@@ -124,7 +126,7 @@ export function renderSettingsView(root) {
               <option value="classic" ${s.image.endpoint === 'classic' ? 'selected' : ''}>Classic · image.pollinations.ai (simple free)</option>
             </select></label>
           <label class="field"><span class="field-label">Pollinations key (optional)</span>
-            <input class="inp img-key" type="password" value="${esc(s.image.key)}" placeholder="pk_… / sk_…" autocomplete="off" spellcheck="false"></label>
+            <input class="inp img-key" type="password" value="${esc(maskKey(s.image.key))}" placeholder="pk_… / sk_…" autocomplete="off" spellcheck="false"></label>
           <label class="field"><span class="field-label">Default model</span>
             <select class="inp img-default-model">${imageModels().map((m) => `<option value="${esc(m.id)}" ${m.id === s.image.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></label>
           <label class="field"><span class="field-label">Default size</span>
@@ -151,7 +153,7 @@ export function renderSettingsView(root) {
       <section class="card settings-card about-card">
         <h2>${icon('spark')} About</h2>
         <p class="card-sub"><b>أبو علي — Abu Ali Studio</b> v1.0 — وكيلك الذكي الموحّد. Groq هو المحرك الأساسي الذي يخطط ويوزّع المهام تلقائياً: Gemini / OpenRouter للمواقع والأكواد المعقدة، ومولّد الصور للصور. استوديو خاص لمستخدم واحد: محادثة، بناء مواقع بمعاينة حية، وتوليد صور. Dark mode, gold &amp; neon-blue. Built to run anywhere: <code>npm start</code> and open the page.</p>
-        <p class="card-note">Privacy: AI keys go only to their providers; your data goes only to your own Supabase project and GitHub account. No analytics, no third-party servers.</p>
+        <p class="card-note">Public mode: AI calls use the authenticated server proxy. Server keys never enter this browser. Personal keys are local by default; enable key sync only if you understand the risks.</p>
       </section>
     </div>`;
 
@@ -161,21 +163,24 @@ export function renderSettingsView(root) {
     const input = card.querySelector('.provider-key');
     const status = card.querySelector('.provider-status');
     input.addEventListener('change', () => {
+      if (input.value.startsWith('••••')) return;
       setSettings({ keys: { [id]: input.value.trim() } });
+      input.value = maskKey(state.settings.keys[id]);
       status.innerHTML = input.value.trim() ? '<span class="ok-dot"></span> Key saved' : '<span class="muted-dot"></span> No key yet';
     });
     card.querySelector('.key-eye').addEventListener('click', () => {
-      input.type = input.type === 'password' ? 'text' : 'password';
+      input.value = maskKey(state.settings.keys[id]);
+      input.type = 'text'; // Never reveal the saved key.
     });
     card.querySelector('.key-test').addEventListener('click', async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
       status.innerHTML = '<span class="spinner"></span> Testing…';
       try {
-        const msg = await testProvider(id, input.value.trim());
+        const msg = await testProvider(id, state.settings.keys[id]);
         status.innerHTML = `<span class="ok-dot"></span> ${esc(msg)}`;
       } catch (err) {
-        status.innerHTML = `<span class="err-dot"></span> ${esc(err.message)}`;
+        status.innerHTML = `<span class="err-dot"></span> ${esc(safeError(err))}`;
       } finally { btn.disabled = false; }
     });
   });
@@ -218,6 +223,7 @@ export function renderSettingsView(root) {
   const sbUrl = root.querySelector('.sb-url');
   const sbKey = root.querySelector('.sb-key');
   const sbEmail = root.querySelector('.sb-email');
+  if (runtime.publicMode) { sbUrl.readOnly = true; sbKey.readOnly = true; }
   const sbPass = root.querySelector('.sb-pass');
   const sbStatus = root.querySelector('.sb-status');
   const signoutBtn = root.querySelector('.sb-signout');
@@ -241,7 +247,7 @@ export function renderSettingsView(root) {
   offs.push(on('session', () => renderSbStatus()));
 
   function persistSbFields() {
-    setSettings({ supabase: { url: sbUrl.value.trim(), anonKey: sbKey.value.trim(), email: sbEmail.value.trim() } });
+    setSettings({ supabase: { url: sbUrl.value.trim(), anonKey: sbKey.value.startsWith('••••') ? state.settings.supabase.anonKey : sbKey.value.trim(), email: sbEmail.value.trim() } });
   }
   [sbUrl, sbKey, sbEmail].forEach((el) => el.addEventListener('change', persistSbFields));
 
@@ -281,22 +287,36 @@ export function renderSettingsView(root) {
   root.querySelector('.tg-keys').addEventListener('change', (e) => setSettings({ sync: { syncKeys: e.target.checked } }));
 
   /* ---------- github ---------- */
+  if (runtime.githubOAuth) {
+    const button = document.createElement('button');
+    button.className = 'btn btn-blue'; button.textContent = 'Connect GitHub securely (OAuth)';
+    root.querySelector('.gh-token').parentElement.appendChild(button);
+    button.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/github/start', { method: 'POST', headers: { Authorization: `Bearer ${state.session?.access_token || ''}` } });
+        if (!res.ok) throw new Error('Sign in or check secure OAuth configuration.');
+        const data = await res.json();
+        if (new URL(data.url).origin === 'https://github.com') location.assign(data.url);
+      } catch (e) { toast(safeError(e), 'error'); }
+    });
+  }
+
   const ghToken = root.querySelector('.gh-token');
   const ghOwner = root.querySelector('.gh-owner');
   const ghStatus = root.querySelector('.gh-status');
-  ghToken.addEventListener('change', () => setSettings({ github: { token: ghToken.value.trim() } }));
+  ghToken.addEventListener('change', () => { if (!ghToken.value.startsWith('••••')) setSettings({ github: { token: ghToken.value.trim() } }); });
   ghOwner.addEventListener('change', () => setSettings({ github: { owner: ghOwner.value.trim() } }));
   root.querySelector('.gh-test').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
     ghStatus.innerHTML = '<span class="spinner"></span> Checking…';
     try {
-      setSettings({ github: { token: ghToken.value.trim(), owner: ghOwner.value.trim() } });
+      setSettings({ github: { token: state.settings.github.token, owner: ghOwner.value.trim() } });
       const u = await testGitHub();
       ghStatus.innerHTML = `<span class="ok-dot"></span> Connected as <b>@${esc(u.login)}</b>${u.name ? ` (${esc(u.name)})` : ''}`;
       if (!ghOwner.value.trim()) { ghOwner.value = u.login; setSettings({ github: { owner: u.login } }); }
     } catch (err) {
-      ghStatus.innerHTML = `<span class="err-dot"></span> ${esc(err.message)}`;
+      ghStatus.innerHTML = `<span class="err-dot"></span> ${esc(safeError(err))}`;
     } finally { btn.disabled = false; }
   });
   root.querySelector('.tg-autopush').addEventListener('change', (e) => setSettings({ github: { autoPush: e.target.checked } }));
@@ -304,7 +324,7 @@ export function renderSettingsView(root) {
 
   /* ---------- image settings ---------- */
   root.querySelector('.img-endpoint').addEventListener('change', (e) => setSettings({ image: { endpoint: e.target.value } }));
-  root.querySelector('.img-key').addEventListener('change', (e) => setSettings({ image: { key: e.target.value.trim() } }));
+  root.querySelector('.img-key').addEventListener('change', (e) => !e.target.value.startsWith('••••') && setSettings({ image: { key: e.target.value.trim() } }));
   root.querySelector('.img-default-model').addEventListener('change', (e) => setSettings({ image: { model: e.target.value } }));
   root.querySelector('.img-default-size').addEventListener('change', (e) => {
     const [w, h] = e.target.value.split('x').map(Number);
@@ -316,7 +336,7 @@ export function renderSettingsView(root) {
   root.querySelector('.data-export').addEventListener('click', () => {
     const backup = {
       app: 'abu-ali-studio', version: 1, exported_at: new Date().toISOString(),
-      settings: deepClone(state.settings),
+      settings: stripSecrets(state.settings),
       conversations: state.conversations, messages: state.messages,
       projects: state.projects, images: state.images,
     };
@@ -340,8 +360,8 @@ export function renderSettingsView(root) {
     } catch (err) { toast(err.message, 'error', 6000); }
   });
   root.querySelector('.data-clear').addEventListener('click', async () => {
-    if (await confirmModal('Erase ALL local data (chats, projects, images, settings, session)? Cloud data in Supabase is NOT deleted. This cannot be undone.', { confirmLabel: 'Erase everything' })) {
-      localStorage.removeItem('abu-ali-studio:v1');
+    if (await confirmModal('Erase this account’s local data (chats, projects, images, settings, session)? Cloud data in Supabase is NOT deleted. This cannot be undone.', { confirmLabel: 'Erase everything' })) {
+      clearLocalAccount();
       localStorage.removeItem('abu-ali-studio:models');
       location.reload();
     }

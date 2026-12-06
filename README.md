@@ -153,3 +153,17 @@ external actions still require an explicitly bound connector and write gate.
 
 Live handoff/inspection/edit statuses: «أبو علي يقرأ سياق المشروع…»،
 «أبو علي يفحص…»، «أبو علي يعدّل…».
+
+## Public-release backend hardening
+
+Production uses authenticated Cloudflare Pages Functions for AI requests and
+GitHub OAuth, with fixed upstream routes, body/token/time limits, a mandatory
+IP/user rate limiter, safe errors and no server keys in browser config. Local
+user data is partitioned by account, and restrictive Supabase RLS policies enforce
+ownership plus related-row boundaries. Key sync is off by default.
+
+**Before opening access, follow [SECURITY.md](SECURITY.md)** to provision encrypted
+server secrets, the private limiter Worker/service binding and OAuth callback.
+Unconfigured API environments fail closed (503), not anonymously open. Git merges
+alone do not provision these Cloudflare settings. Run `npm run test:security` in
+addition to `npm run smoke`.
