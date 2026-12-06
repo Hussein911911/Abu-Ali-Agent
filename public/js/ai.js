@@ -1,5 +1,5 @@
 import { providerAvailable, ensureProviderAccess, providerAccessError } from './provider-access.js';
-import { ensureFreshToken } from './supabase.js';
+import { ensureFreshToken, refreshSession } from './supabase.js';
 import { runtime, scrub } from './security.js';
 // Public deployments always use the same-origin authenticated gateway, including BYOK.
 async function fetch(url, options = {}) {
@@ -15,7 +15,23 @@ async function fetch(url, options = {}) {
   const own = supplied && supplied !== 'server-managed' ? supplied : state.settings.keys[provider]?.trim();
   if (own) h.set('X-Provider-Key', own);
   const path = url.slice(PROVIDERS[provider].base.length);
-  return globalThis.fetch(`/api/ai/${provider}${path}`, { ...options, headers: h });
+  const epoch = sessionEpoch;
+  let res = await globalThis.fetch(`/api/ai/${provider}${path}`, { ...options, headers: h });
+  // A valid-looking local expiry can still hide a revoked/expired access token.
+  // Retry once only after the gateway rejects authentication, before inference.
+  if (res.status === 401 && state.session?.refresh_token) {
+    const error = await res.clone().json().catch(() => ({}));
+    if (['AUTH_REQUIRED', 'SESSION_EXPIRED', 'SIGN_IN_REQUIRED'].includes(error.error)) {
+      await res.body?.cancel();
+      if (epoch !== sessionEpoch) throw new Error('Session changed');
+      let fresh = state.session;
+      if (fresh.access_token === session.access_token) fresh = await refreshSession();
+      if (epoch !== sessionEpoch || options.signal?.aborted) throw new Error('Session changed or request cancelled');
+      h.set('Authorization', `Bearer ${fresh.access_token}`);
+      res = await globalThis.fetch(`/api/ai/${provider}${path}`, { ...options, headers: h });
+    }
+  }
+  return res;
 }
 const providerKey = p => state.settings.keys[p]?.trim() || (runtime.publicMode && providerAvailable(p) ? 'server-managed' : '');
 /**
@@ -26,7 +42,7 @@ const providerKey = p => state.settings.keys[p]?.trim() || (runtime.publicMode &
  * Model lists are curated for Dec 2026 and can be refreshed live from each
  * provider's /models endpoint, or extended with custom model IDs.
  */
-import { state } from './store.js';
+import { state, sessionEpoch } from './store.js';
 
 export const PROVIDERS = {
   groq: {
@@ -125,6 +141,10 @@ async function apiError(res) {
     AUTH_NOT_CONFIGURED: 'Server Supabase configuration is invalid.',
     AUTH_INVALID_RESPONSE: 'Authentication service returned an invalid response.',
     SIGN_IN_REQUIRED: 'Session expired or invalid. Sign in again.',
+    AUTH_REQUIRED: 'Sign in to use AI.',
+    SESSION_EXPIRED: 'Session expired or invalid. Sign in again.',
+    AUTH_ENDPOINT_NOT_FOUND: 'Server Supabase auth endpoint was not found. Check SUPABASE_URL.',
+    AUTH_REQUEST_INVALID: 'Supabase rejected the authentication request. Check the session and server configuration.',
     PROVIDER_UNAVAILABLE: 'Provider connection failed. Retry or use another model.',
     PROVIDER_TIMEOUT: 'Provider request timed out.',
     PROVIDER_INVALID_RESPONSE: 'Provider returned an invalid response.',

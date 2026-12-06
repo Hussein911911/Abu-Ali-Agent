@@ -214,3 +214,13 @@ cleanup if desired; the helper does not perform it.
 redeploying.** Expiry also disables access automatically. Remove the temporary
 helper code after migration if no longer needed. Tests: `npm run test:migration`
 plus the existing smoke/security suites.
+
+## Auth health diagnostics
+
+`GET /api/health` now probes the configured Supabase `/auth/v1/health` with a
+3-second timeout. It returns only safe configuration flags, upstream HTTP status,
+and limiter mode/readiness. Provider presence flags on this public diagnostic
+route are intentional; keys, auth URLs, response bodies and tokens are never
+returned. A healthy check does not authenticate a user or verify provider quota.
+See [AUTH_HEALTH_DIAGNOSTICS.md](docs/AUTH_HEALTH_DIAGNOSTICS.md) for the contract
+and the bounded one-time frontend refresh behavior on session rejection.

@@ -25,6 +25,33 @@ globalThis.fetch = async (url, options) => {
 const req = (path, options = {}, settings = env) => onRequest({ request: new Request('https://studio.test/api/' + path, options), env: settings });
 const post = body => ({ method: 'POST', headers: { Authorization: 'Bearer test-jwt', 'Content-Type': 'application/json', Origin: 'https://studio.test' }, body: JSON.stringify(body) });
 try {
+  for (const apikey of ['sb_publishable_test-public-key', `eyJhbGciOiJIUzI1NiJ9.${btoa(JSON.stringify({role:'anon'}))}.test-signature`]) {
+    const authEnv={...env,SUPABASE_URL:'  https://auth.test///  ',SUPABASE_ANON_KEY:`  ${apikey}  `};
+    const verified=await req('providers/status',{headers:{Authorization:'Bearer user-access-jwt'}},authEnv);
+    check('publishable/legacy anon apikey accepted with trimmed URL',verified.status===200 && seenURL==='https://auth.test/auth/v1/user' && seenOptions.headers.apikey===apikey && seenOptions.headers.Authorization==='Bearer user-access-jwt');
+  }
+  const missingAuth=await req('providers/status');
+  check('missing token is AUTH_REQUIRED, not outage',missingAuth.status===401 && (await missingAuth.json()).error==='AUTH_REQUIRED');
+  const healthy=await req('health');
+  const diagnostic=await healthy.json();
+  check('health makes real fixed auth health request',seenURL==='https://auth.test/auth/v1/health' && seenOptions.headers.apikey===env.SUPABASE_ANON_KEY && !seenOptions.headers.Authorization);
+  check('health reports safe env flags and upstream HTTP status',diagnostic.supabaseConfigured===true && diagnostic.supabaseReachable===true && diagnostic.supabaseStatus===200 && diagnostic.providers.groq===true && diagnostic.providers.gemini===false && diagnostic.githubOAuthConfigured===true && diagnostic.rateLimiterMode==='binding');
+  check('health response does not leak any secrets or URLs',![env.SUPABASE_ANON_KEY,env.GROQ_API_KEY,env.GITHUB_CLIENT_SECRET,env.SUPABASE_URL].some(value=>JSON.stringify(diagnostic).includes(value)));
+  check('health is not cached',healthy.headers.get('Cache-Control')==='no-store');
+  const bypassHealth=await (await req('health',{}, {...env,API_RATE_LIMITER:undefined,ALLOW_MISSING_API_RATE_LIMITER:'true'})).json();
+  check('health detects explicit missing-binding bypass',bypassHealth.rateLimiterMode==='bypass' && bypassHealth.rateLimiterReady===true);
+  const unreadyHealth=await (await req('health',{}, {...env,API_RATE_LIMITER:undefined})).json();
+  check('health does not falsely report unconfigured limiter as ready',unreadyHealth.rateLimiterMode==='binding' && unreadyHealth.rateLimiterReady===false && unreadyHealth.ok===false);
+  const invalidHealth=await (await req('health',{}, {...env,SUPABASE_URL:'bad-url'})).json();
+  check('health safely diagnoses malformed auth URL',invalidHealth.supabaseReachable===false && invalidHealth.supabaseStatus===null && invalidHealth.supabaseCheck==='AUTH_NOT_CONFIGURED');
+  const fetchForHealth=globalThis.fetch;
+  globalThis.fetch=async()=>{throw new TypeError('private network details');};
+  const offlineHealth=await (await req('health')).json();
+  check('health safely diagnoses network outage',offlineHealth.supabaseReachable===false && offlineHealth.supabaseStatus===null && offlineHealth.supabaseCheck==='AUTH_UNAVAILABLE');
+  globalThis.fetch=async()=>new Response('private upstream content',{status:503});
+  const unhealthy=await (await req('health')).json();
+  check('health preserves non-2xx status without body',unhealthy.supabaseStatus===503 && unhealthy.supabaseReachable===false && !JSON.stringify(unhealthy).includes('private'));
+  globalThis.fetch=fetchForHealth;
   const bootstrap = (await import('../lib/bootstrap.js')).default;
   const publicConfig = JSON.parse(fs.readFileSync('public/config.json', 'utf8'));
   check('plain JS bootstrap matches public config and contains only public fields',
@@ -109,7 +136,7 @@ try {
   validBearer.headers.Authorization = 'bearer   signed-token'; validBearer.headers['Content-Type']='Application/JSON; charset=utf-8';
   check('valid case-insensitive Bearer and JSON media type accepted', (await req('ai/groq/chat/completions',validBearer)).status===200);
   check('auth cookie alone cannot authorize AI', (await req('ai/groq/models',{headers:{Cookie:'access_token=fake'}})).status===401);
-  for (const [mode, code, status] of [['auth-network','AUTH_UNAVAILABLE',503],['auth-invalid-json','AUTH_INVALID_RESPONSE',502],['auth-expired','SIGN_IN_REQUIRED',401],['provider-network','PROVIDER_UNAVAILABLE',503],['provider-invalid-json','PROVIDER_INVALID_RESPONSE',502]]) {
+  for (const [mode, code, status] of [['auth-network','AUTH_UNAVAILABLE',503],['auth-invalid-json','AUTH_INVALID_RESPONSE',502],['auth-expired','SESSION_EXPIRED',401],['provider-network','PROVIDER_UNAVAILABLE',503],['provider-invalid-json','PROVIDER_INVALID_RESPONSE',502]]) {
     upstreamMode=mode;
     const rejected=await req('ai/groq/chat/completions',post({model:'test-model'}));
     const detail=await rejected.json();
