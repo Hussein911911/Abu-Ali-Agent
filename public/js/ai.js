@@ -1,4 +1,4 @@
-import { serverProviderAvailable, ensureProviderAccess, providerAccessError } from './provider-access.js';
+import { providerAvailable, ensureProviderAccess, providerAccessError } from './provider-access.js';
 import { ensureFreshToken } from './supabase.js';
 import { runtime, scrub } from './security.js';
 // Public deployments always use the same-origin authenticated gateway, including BYOK.
@@ -12,12 +12,12 @@ async function fetch(url, options = {}) {
   const supplied = h.get('x-goog-api-key') || h.get('Authorization')?.replace(/^Bearer\s+/i, '');
   h.delete('Authorization'); h.delete('x-goog-api-key'); h.delete('HTTP-Referer');
   h.set('Authorization', `Bearer ${session.access_token}`);
-  const own = supplied && supplied !== 'server-managed' ? supplied : state.settings.keys[provider];
+  const own = supplied && supplied !== 'server-managed' ? supplied : state.settings.keys[provider]?.trim();
   if (own) h.set('X-Provider-Key', own);
   const path = url.slice(PROVIDERS[provider].base.length);
   return globalThis.fetch(`/api/ai/${provider}${path}`, { ...options, headers: h });
 }
-const providerKey = p => state.settings.keys[p]?.trim() || (serverProviderAvailable(p) ? 'server-managed' : '');
+const providerKey = p => state.settings.keys[p]?.trim() || (runtime.publicMode && providerAvailable(p) ? 'server-managed' : '');
 /**
  * Multi-provider AI chat with SSE streaming.
  * Public mode uses the same-origin authenticated Pages gateway. Local personal
@@ -121,7 +121,8 @@ async function apiError(res) {
   let msg = '';
   try {
     const j = await res.json();
-    msg = j.error?.message || j.error?.metadata?.raw || j.message || j.error_description || JSON.stringify(j);
+    msg = (typeof j.error === 'string' ? j.error : j.error?.message) || j.error?.metadata?.raw || j.message || j.error_description || JSON.stringify(j);
+    if (runtime.publicMode && j.error === 'PROVIDER_REQUEST_FAILED') msg = `${j.provider}: upstream returned HTTP ${j.upstreamStatus}.`;
   } catch { msg = await res.text().catch(() => ''); }
   if (res.status === 401 || res.status === 403) msg = runtime.publicMode ? `Session or provider authorization failed. ${msg}` : `Invalid or unauthorized API key. ${msg}`;
   if (res.status === 429) msg = `Rate limit reached — wait a moment and retry. ${msg}`;

@@ -45,6 +45,12 @@ try {
   const providerFlags = await availability.json();
   check('provider status returns exactly three boolean flags', JSON.stringify(providerFlags) === JSON.stringify({ groq: true, openrouter: false, gemini: false }) || (Object.keys(providerFlags).sort().join(',') === 'gemini,groq,openrouter' && providerFlags.groq === true && providerFlags.gemini === false && providerFlags.openrouter === false));
   check('authenticated provider status uses no-store', availability.headers.get('Cache-Control') === 'no-store');
+  const whitespaceEnv = { ...env, GROQ_API_KEY: '   ' };
+  const blankStatus = await req('providers/status', {headers:{Authorization:'Bearer test-jwt'}}, whitespaceEnv);
+  check('status resolver treats whitespace env key as unconfigured', (await blankStatus.json()).groq === false);
+  check('inference uses same blank-key resolution as status', (await req('ai/groq/models', {headers:{Authorization:'Bearer test-jwt'}}, whitespaceEnv)).status === 503);
+  const onlyClientStatus = await req('providers/status', {headers:{Authorization:'Bearer test-jwt','X-Provider-Key':'test-personal'}}, whitespaceEnv);
+  check('status describes env only, not personal override header', (await onlyClientStatus.json()).groq === false);
   const overrideRequest = post({ model: 'test-model' }); overrideRequest.headers['X-Provider-Key'] = 'personal-override-test-secret';
   const overrideResult = await req('ai/groq/chat/completions', overrideRequest);
   check('personal override wins over configured server default', seenOptions.headers.Authorization === 'Bearer personal-override-test-secret');
@@ -54,6 +60,11 @@ try {
     const r = await req(`ai/${provider}/${route}`, post({ model: 'test-model', contents: [] }), { ...env, [name]: 'test-provider-env-key' });
     check(`${provider} inference accepts server key without a personal key`, r.status === 200 && (seenOptions.headers['x-goog-api-key'] || seenOptions.headers.Authorization) === (provider === 'gemini' ? 'test-provider-env-key' : 'Bearer test-provider-env-key'));
   }
+  upstreamMode = 'error';
+  const safeFailure = await req('ai/groq/chat/completions', post({model:'test-model'}));
+  const safeDetails = await safeFailure.json();
+  check('provider errors include real upstream HTTP status without raw body', safeFailure.status===502 && safeDetails.provider==='groq' && safeDetails.upstreamStatus===500 && !JSON.stringify(safeDetails).includes(env.GROQ_API_KEY));
+  upstreamMode = 'ok';
   check('API uses no-store', cfg.headers.get('Cache-Control') === 'no-store');
   check('unauthenticated shared key access denied', (await req('ai/groq/models')).status === 401);
   const temporaryEnv = { ...env, API_RATE_LIMITER: undefined, ALLOW_MISSING_API_RATE_LIMITER: 'true' };

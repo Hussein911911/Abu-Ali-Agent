@@ -13,12 +13,15 @@ const ai = await import('../public/js/ai.js');
 const agent = await import('../public/js/agent.js');
 const { renderSettingsView } = await import('../public/js/settings.js');
 const { renderChatPanel } = await import('../public/js/chat.js');
+const tools = await import('../public/js/tools.js');
 const { buildImageUrl } = await import('../public/js/pollinations.js');
 let count=0;
 const check=(label,value)=>{assert.ok(value,label);count++;console.log('  ✓',label);};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let flags={groq:true,gemini:true,openrouter:true}, mode='ok', seenURL, seenOptions;
 let resolveStatus;
+let unavailableProvider = '';
+let inferenceRequests = 0;
 globalThis.fetch=async (url,options={})=>{
   seenURL=String(url);seenOptions=options;
   if(url==='/api/providers/status') {
@@ -29,9 +32,12 @@ globalThis.fetch=async (url,options={})=>{
   }
   if(String(url).includes('/api/migration/authorize')) return Response.json({error:'disabled'},{status:403});
   if(String(url).includes('/api/ai/')) {
+    inferenceRequests++;
+    if(unavailableProvider && String(url).includes(`/api/ai/${unavailableProvider}/`)) return Response.json({error:'PROVIDER_NOT_CONFIGURED'},{status:503});
     if(String(url).includes(':streamGenerateContent')) return new Response('data: {"candidates":[{"content":{"parts":[{"text":"Server response"}]},"finishReason":"STOP"}]}\n\n',{headers:{'Content-Type':'text/event-stream'}});
     if(options.body && JSON.parse(options.body).stream) return new Response('data: {"choices":[{"delta":{"content":"Server response"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
     if(String(url).includes(':generateContent')) return Response.json({candidates:[{content:{parts:[{text:'Vision works'}]}}]});
+    if(options.body && JSON.parse(options.body).messages?.some(m=>Array.isArray(m.content))) return Response.json({choices:[{message:{content:'Vision fallback works'}}]});
     return Response.json({data:[{id:'test-model'}]});
   }
   throw new Error('Unexpected route');
@@ -66,7 +72,7 @@ disposeSettings();root.replaceChildren();
 const panel=renderChatPanel(root,{mode:'chat'});
 check('server-only chat does not prompt for local setup',!root.querySelector('.setup-keys-btn'));
 access.resetProviderStatus();
-check('chat reflects capability loss live',!!root.querySelector('.setup-keys-btn'));
+check('status reset never locks authenticated chat',!root.querySelector('.setup-keys-btn'));
 await access.refreshProviderStatus();
 check('chat unlocks live after capabilities arrive',!root.querySelector('.setup-keys-btn'));
 panel.cleanup();root.replaceChildren();
@@ -89,18 +95,32 @@ access.resetProviderStatus();mode='defer';
 const discovering=access.refreshProviderStatus();await wait(10);
 let completed=false;
 const sending=agent.agentStream({kind:'chat',system:'test',messages:[{role:'user',content:'hello'}],onToken(){}}).then(r=>{completed=true;return r;});
-await wait(10);check('send waits for in-flight startup discovery',!completed);
+await wait(10);check('send completes without waiting for in-flight discovery',completed);
 resolveStatus(Response.json({groq:true,gemini:false,openrouter:false}));await discovering;
 check('send continues after authenticated discovery without local key',(await sending).text==='Server response');
+unavailableProvider='groq';access.resetProviderStatus();
+const fallback=await agent.agentStream({kind:'chat',system:'test',messages:[],onToken(){}});
+check('gateway missing-key error falls through to next server engine',fallback.engine.provider==='openrouter');
+unavailableProvider='gemini';
+const visionFallback=await tools.visionToUiTool({imageDataUrl:'data:image/png;base64,AAAA',request:'inspect'});
+check('vision tool retries next server provider with no discovery',visionFallback.ok && visionFallback.engine.provider==='groq');
+unavailableProvider='';
 mode='limiter';access.resetProviderStatus();
-let blocked;
-try { await agent.agentStream({kind:'chat',system:'test',messages:[],onToken(){}}); } catch(e) {blocked=e;}
-check('limiter failure remains blocked with accurate error, not local key prompt',blocked?.code==='PROVIDER_UNAVAILABLE' && blocked.message.includes('API_RATE_LIMITER') && !blocked.message.includes('أضف مفتاح Groq'));
+const withoutStatus = await agent.agentStream({kind:'chat',system:'test',messages:[{role:'user',content:'hello'}],onToken(){}});
+check('dispatcher sends even when status endpoint would fail',withoutStatus.text==='Server response');
 
 mode='limiter';await access.refreshProviderStatus();
 check('missing Cloudflare binding is explained without asking for a personal key', access.providerStatusLabel('groq').includes('API_RATE_LIMITER') && access.providerSetupLabel().includes('API_RATE_LIMITER'));
 mode='fail';await access.refreshProviderStatus();
 check('failed status clears stale flags and reports backend issue',runtime.serverProviders.length===0 && access.providerStatusLabel('groq').includes('انتظر دقيقة'));
+for (const provider of ['groq','gemini','openrouter']) {
+  await ai.testProvider(provider);
+  check(`${provider} test reaches gateway despite failed status`,seenURL.startsWith(`/api/ai/${provider}/`) && !seenOptions.headers.has('X-Provider-Key'));
+  await ai.fetchModels(provider);
+  check(`${provider} models reach gateway without local key/status`,seenURL.startsWith(`/api/ai/${provider}/`));
+}
+flags={groq:false,gemini:false,openrouter:false};mode='ok';await access.refreshProviderStatus();
+check('stale all-false flags do not block server inference',(await agent.agentStream({kind:'code',system:'test',messages:[],onToken(){}})).text==='Server response');
 store.setSettings({keys:{groq:'fallback-personal'}});
 check('status failure preserves usable personal override',access.providerAvailable('groq'));
 store.setSettings({keys:{groq:''}});
@@ -113,5 +133,11 @@ check('late status cannot reactivate a signed-out session',runtime.serverProvide
 check('signed-out UI asks for auth rather than mandatory personal key',access.providerStatusLabel('groq').includes('Sign in'));
 await access.refreshProviderStatus();
 check('signed-out discovery performs no authenticated request',runtime.providersStatus==='idle');
+const requestCount = inferenceRequests;
+await assert.rejects(ai.streamChat({provider:'groq',model:'test',messages:[]}),e=>e.code==='SIGN_IN_REQUIRED');
+check('signed-out send is rejected before inference',inferenceRequests===requestCount);
+runtime.publicMode=false;
+await assert.rejects(ai.streamChat({provider:'groq',model:'test',messages:[]}),e=>e.code==='NO_KEY');
+check('local development still requires BYOK',!access.providerAvailable('groq'));
 console.log(`PROVIDERS PASSED: ${count} checks`);
 dom.window.close();process.exit(0);

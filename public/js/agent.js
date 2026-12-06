@@ -1,4 +1,4 @@
-import { providerAvailable, ensureProviderAccess, providerAccessError } from './provider-access.js';
+import { providerAvailable, providerOrder, ensureProviderAccess, providerAccessError } from './provider-access.js';
 import { runtime } from './security.js';
 /**
  * أبو علي (Abu Ali) — the unified agent.
@@ -58,7 +58,7 @@ function pickModel(provider, kind) {
  */
 export function engineChain(kind = 'chat') {
   const pref = kind === 'code' ? ['gemini', 'openrouter', 'groq'] : ['groq', 'openrouter', 'gemini'];
-  return pref.filter(hasKey).map((p) => ({ provider: p, model: pickModel(p, kind) })).filter((e) => e.model);
+  return providerOrder(pref).map((p) => ({ provider: p, model: pickModel(p, kind) })).filter((e) => e.model);
 }
 
 /* ---------------- routing ---------------- */

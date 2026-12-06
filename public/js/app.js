@@ -102,7 +102,7 @@ async function boot() {
   load();
   await applyServerConfig();
   if (runtime.publicMode && !state.session) setSession(null, true);
-  await refreshProviderStatus();
+  void refreshProviderStatus();
   window.addEventListener('storage', e => { if (e.key === 'abu-ali-studio:session') location.reload(); });
 
   document.getElementById('brand-mark').innerHTML = LOGO_SVG;
