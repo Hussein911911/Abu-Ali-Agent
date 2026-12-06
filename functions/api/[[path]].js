@@ -1,4 +1,4 @@
-import bootstrap from '../../public/config.json' with { type: 'json' };
+import bootstrap from '../../lib/bootstrap.js';
 // Pages Functions: fixed upstreams, verified Supabase identity, no shared-secret anonymous access.
 const BASES = { groq: 'https://api.groq.com/openai/v1', openrouter: 'https://openrouter.ai/api/v1', gemini: 'https://generativelanguage.googleapis.com/v1beta' };
 const KEYS = { groq: 'GROQ_API_KEY', openrouter: 'OPENROUTER_API_KEY', gemini: 'GEMINI_API_KEY' };

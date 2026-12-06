@@ -18,6 +18,16 @@ globalThis.fetch = async (url, options) => {
 const req = (path, options = {}, settings = env) => onRequest({ request: new Request('https://studio.test/api/' + path, options), env: settings });
 const post = body => ({ method: 'POST', headers: { Authorization: 'Bearer test-jwt', 'Content-Type': 'application/json', Origin: 'https://studio.test' }, body: JSON.stringify(body) });
 try {
+  const bootstrap = (await import('../lib/bootstrap.js')).default;
+  const publicConfig = JSON.parse(fs.readFileSync('public/config.json', 'utf8'));
+  check('plain JS bootstrap matches public config and contains only public fields',
+    Object.keys(bootstrap).length === 2 && bootstrap.supabaseUrl === publicConfig.supabaseUrl && bootstrap.supabaseKey === publicConfig.supabaseKey);
+  const functionFiles = fs.readdirSync('functions', { recursive: true }).filter(p => /\.[cm]?js$/.test(p));
+  check('all Functions files avoid JSON import attributes and assertions', functionFiles.every(p =>
+    !/\b(?:with|assert)\s*\{\s*type\s*:/.test(fs.readFileSync(`functions/${p}`, 'utf8'))));
+  const defaultConfig = await (await req('config', {}, {})).json();
+  check('API config retains public bootstrap fallback without environment overrides',
+    defaultConfig.supabaseUrl === bootstrap.supabaseUrl && defaultConfig.supabaseKey === bootstrap.supabaseKey);
   const cfg = await req('config'); const text = await cfg.text();
   check('bootstrap only advertises server capability, never keys or OAuth secret', text.includes('groq') && !text.includes(env.GROQ_API_KEY) && !text.includes(env.GITHUB_CLIENT_SECRET));
   check('API uses no-store', cfg.headers.get('Cache-Control') === 'no-store');
