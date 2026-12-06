@@ -56,6 +56,10 @@ try {
   }
   check('API uses no-store', cfg.headers.get('Cache-Control') === 'no-store');
   check('unauthenticated shared key access denied', (await req('ai/groq/models')).status === 401);
+  const limiterFailure = await req('providers/status', { headers: { Authorization: 'Bearer test-jwt' } }, { ...env, API_RATE_LIMITER: undefined });
+  check('missing limiter returns actionable safe error without bypass', limiterFailure.status === 503 && (await limiterFailure.json()).error === 'RATE_LIMITER_REQUIRED');
+  await req('providers/status', { headers: { Authorization: 'Bearer test-jwt' } }, { ...env, SUPABASE_URL: 'https://auth.test/rest/v1/' });
+  check('gateway normalizes pasted REST endpoint before verifying session', seenURL === 'https://auth.test/auth/v1/user');
   check('missing distributed limiter fails closed', (await req('ai/groq/models', {}, { ...env, API_RATE_LIMITER: undefined })).status === 503);
   const blocked = await req('ai/groq/models', {}, { ...env, API_RATE_LIMITER: { limit: async () => ({ success: false }) } });
   check('IP limit returns 429 and retry-after', blocked.status === 429 && blocked.headers.get('Retry-After') === '60');

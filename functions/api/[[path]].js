@@ -27,7 +27,7 @@ async function identity(request, env) {
   if (!authURL || !anonKey) return null;
   const authorization = request.headers.get('Authorization');
   if (!/^Bearer [A-Za-z0-9._-]+$/.test(authorization || '')) return null;
-  const res = await upstream(`${authURL.replace(/\/$/, '')}/auth/v1/user`, { headers: { apikey: anonKey, Authorization: authorization } }, 8000);
+  const res = await upstream(`${authURL.trim().replace(/\/+$/, '').replace(/\/(?:rest|auth|storage)\/v1$/, '')}/auth/v1/user`, { headers: { apikey: anonKey, Authorization: authorization } }, 8000);
   if (!res.ok) return null;
   const user = await res.json();
   return typeof user.id === 'string' ? user.id : null;
@@ -182,6 +182,7 @@ export async function onRequest({ request, env }) {
     if (route === 'auth/key') { await res.body?.cancel(); return json({ ok: true }); }
     return await safeProviderResponse(res, [key, ...Object.values(KEYS).map(name => env[name]).filter(Boolean)]);
   } catch (e) {
+    if (e?.message === 'RATE_LIMITER_REQUIRED' || e?.message === 'LIMITER_UNAVAILABLE') return failure(503, e.message);
     return failure(e?.message === 'TOO_LARGE' ? 413 : e?.message === 'BAD_BODY' || e instanceof SyntaxError ? 400 : 503, 'REQUEST_REJECTED');
   }
 }
