@@ -139,5 +139,24 @@ check('signed-out send is rejected before inference',inferenceRequests===request
 runtime.publicMode=false;
 await assert.rejects(ai.streamChat({provider:'groq',model:'test',messages:[]}),e=>e.code==='NO_KEY');
 check('local development still requires BYOK',!access.providerAvailable('groq'));
+// Concurrent status/agent requests must not rotate the same refresh token twice.
+const sb = await import('../public/js/supabase.js');
+const savedFetch = globalThis.fetch;
+let refreshCalls=0, releaseRefresh;
+store.setSession({user:{id:'refresh-owner'},access_token:'old-jwt',refresh_token:'test-refresh-token',expires_at:Date.now()-1000});
+globalThis.fetch=async () => { refreshCalls++; return new Promise(resolve=>{releaseRefresh=resolve;}); };
+const firstRefresh=sb.ensureFreshToken(), secondRefresh=sb.ensureFreshToken();
+await wait(5);
+check('concurrent token consumers share one refresh request',refreshCalls===1);
+releaseRefresh(Response.json({access_token:'new-jwt',refresh_token:'rotated-refresh-token',expires_in:3600,user:{id:'refresh-owner'}}));
+check('all token consumers receive the same fresh session',(await firstRefresh).access_token==='new-jwt' && (await secondRefresh).access_token==='new-jwt');
+store.state.session.expires_at=Date.now()-1000;
+globalThis.fetch=async()=>Response.json({error:'temporarily unavailable'},{status:503});
+await assert.rejects(sb.ensureFreshToken(),/temporarily unavailable/);
+check('transient auth failure does not erase a signed-in session',store.state.session?.access_token==='new-jwt');
+store.state.session.expires_at=Math.floor(Date.now()/1000)+3600;
+globalThis.fetch=async()=>{throw new Error('unnecessary refresh');};
+check('seconds-based expiry is recognized as unexpired',(await sb.ensureFreshToken()).access_token==='new-jwt');
+globalThis.fetch=savedFetch;
 console.log(`PROVIDERS PASSED: ${count} checks`);
 dom.window.close();process.exit(0);

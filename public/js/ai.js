@@ -118,10 +118,26 @@ export async function fetchModels(provider) {
 }
 
 async function apiError(res) {
-  let msg = '';
+  let msg = '', code = '';
+  const explanations = {
+    AUTH_UNAVAILABLE: 'Authentication service is temporarily unreachable. Retry shortly.',
+    AUTH_TIMEOUT: 'Authentication verification timed out. Retry shortly.',
+    AUTH_NOT_CONFIGURED: 'Server Supabase configuration is invalid.',
+    AUTH_INVALID_RESPONSE: 'Authentication service returned an invalid response.',
+    SIGN_IN_REQUIRED: 'Session expired or invalid. Sign in again.',
+    PROVIDER_UNAVAILABLE: 'Provider connection failed. Retry or use another model.',
+    PROVIDER_TIMEOUT: 'Provider request timed out.',
+    PROVIDER_INVALID_RESPONSE: 'Provider returned an invalid response.',
+    INVALID_CONTENT_TYPE: 'The API requires an application/json request.',
+    INVALID_JSON: 'The API received malformed JSON.',
+    INVALID_PAYLOAD: 'The API requires a JSON object payload.',
+    REQUEST_TOO_LARGE: 'Request exceeds the 512 KB limit. Shorten context or resize the image.',
+    REQUEST_BODY_TIMEOUT: 'Uploading the request took too long. Retry.',
+  };
   try {
     const j = await res.json();
-    msg = (typeof j.error === 'string' ? j.error : j.error?.message) || j.error?.metadata?.raw || j.message || j.error_description || JSON.stringify(j);
+    code = typeof j.error === 'string' ? j.error : '';
+    msg = (runtime.publicMode && Object.hasOwn(explanations, code) ? `${code}: ${explanations[code]}` : '') || (typeof j.error === 'string' ? j.error : j.error?.message) || j.error?.metadata?.raw || j.message || j.error_description || JSON.stringify(j);
     if (runtime.publicMode && j.error === 'PROVIDER_REQUEST_FAILED') msg = `${j.provider}: upstream returned HTTP ${j.upstreamStatus}.`;
   } catch { msg = await res.text().catch(() => ''); }
   if (res.status === 401 || res.status === 403) msg = runtime.publicMode ? `Session or provider authorization failed. ${msg}` : `Invalid or unauthorized API key. ${msg}`;
@@ -129,6 +145,7 @@ async function apiError(res) {
   if (res.status === 404) msg = `Model not found — pick another model or refresh the model list. ${msg}`;
   const err = new Error(scrub(msg || `Request failed (${res.status})`, Object.values(state.settings.keys)));
   err.status = res.status;
+  err.code = code;
   return err;
 }
 

@@ -9,7 +9,14 @@ let upstreamMode = 'ok'; let currentIdentity = 'user-a'; let seenURL, seenOption
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
   seenURL = String(url); seenOptions = options;
-  if (String(url).endsWith('/auth/v1/user')) return Response.json({ id: currentIdentity });
+  if (String(url).endsWith('/auth/v1/user')) {
+    if (upstreamMode === 'auth-network') throw new TypeError('secret network diagnostic');
+    if (upstreamMode === 'auth-invalid-json') return new Response('not-json');
+    if (upstreamMode === 'auth-expired') return Response.json({message:'expired'}, {status:401});
+    return Response.json({ id: currentIdentity });
+  }
+  if (upstreamMode === 'provider-network') throw new TypeError('secret upstream diagnostic');
+  if (upstreamMode === 'provider-invalid-json') return new Response('<html>upstream error</html>');
   if (upstreamMode === 'error') return Response.json({ error: `Bearer ${env.GROQ_API_KEY}` }, { status: 500 });
   if (upstreamMode === 'sse') return new Response(`data: {"error":{"message":"${env.GROQ_API_KEY}"}}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
   if (upstreamMode === 'oauth') return Response.json({ access_token: 'gho_test_secret_not_for_browser' });
@@ -92,6 +99,23 @@ try {
   check('cross-origin requests denied', (await req('ai/groq/chat/completions', crossOrigin)).status === 403);
   check('unknown upstream path denied', (await req('ai/groq/https://evil.test', post({}))).status === 400);
   check('oversized actual body denied', (await req('ai/groq/chat/completions', post({ messages: ['x'.repeat(512001)] }))).status === 413);
+  const malformed = post({}); malformed.body = '{bad json';
+  check('malformed JSON has specific 400 code', (await (await req('ai/groq/chat/completions', malformed)).json()).error === 'INVALID_JSON');
+  for (const payload of [null, [], 'text', 123]) {
+    const invalid = await req('ai/groq/chat/completions', post(payload));
+    check(`non-object payload ${JSON.stringify(payload)} rejected explicitly`,invalid.status===400 && (await invalid.json()).error==='INVALID_PAYLOAD');
+  }
+  const validBearer = post({model:'test-model', messages:[{role:'user',content:'hello'}]});
+  validBearer.headers.Authorization = 'bearer   signed-token'; validBearer.headers['Content-Type']='Application/JSON; charset=utf-8';
+  check('valid case-insensitive Bearer and JSON media type accepted', (await req('ai/groq/chat/completions',validBearer)).status===200);
+  check('auth cookie alone cannot authorize AI', (await req('ai/groq/models',{headers:{Cookie:'access_token=fake'}})).status===401);
+  for (const [mode, code, status] of [['auth-network','AUTH_UNAVAILABLE',503],['auth-invalid-json','AUTH_INVALID_RESPONSE',502],['auth-expired','SIGN_IN_REQUIRED',401],['provider-network','PROVIDER_UNAVAILABLE',503],['provider-invalid-json','PROVIDER_INVALID_RESPONSE',502]]) {
+    upstreamMode=mode;
+    const rejected=await req('ai/groq/chat/completions',post({model:'test-model'}));
+    const detail=await rejected.json();
+    check(`${mode} produces accurate secret-free error`,rejected.status===status && detail.error===code && !JSON.stringify(detail).includes('secret'));
+  }
+  upstreamMode='ok';
   check('wrong content type denied', (await req('ai/groq/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer jwt' }, body: '{}' })).status === 400);
   const res = await req('ai/groq/chat/completions', post({ model: 'test-model', max_tokens: 999999, n: 999 }));
   check('fixed upstream and server-side auth only', seenURL === 'https://api.groq.com/openai/v1/chat/completions' && seenOptions.headers.Authorization === `Bearer ${env.GROQ_API_KEY}`);
