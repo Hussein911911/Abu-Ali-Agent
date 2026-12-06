@@ -20,6 +20,7 @@ const mf = new Miniflare({
     calls.push({url: request.url, apikey: request.headers.get('apikey'), auth: request.headers.get('Authorization')});
     if (mode === 'redirect') return new Response(null, {status:302,headers:{Location:'https://must-not-follow.test/stolen'}});
     if (request.url.endsWith('/auth/v1/health')) return Response.json({ok:true});
+    if (request.url.endsWith('/auth/v1/user') && ['auth500','auth429'].includes(mode)) return Response.json({message:'private secret diagnostic'}, {status:mode==='auth500'?500:429});
     if (request.url.endsWith('/auth/v1/user')) return mode === 'expired' ? Response.json({error:'expired'}, {status:401}) : Response.json({id:'runtime-owner'});
     if (mode === 'provider-redirect') return new Response(null, {status:307,headers:{Location:'https://must-not-follow.test/stolen'}});
     return new Response('data: {"choices":[{"delta":{"content":"Runtime works"}}]}\n\ndata: [DONE]\n\n', {headers:{'Content-Type':'text/event-stream'}});
@@ -47,6 +48,15 @@ try {
   mode='provider-redirect';calls=[];
   const providerRedirect=await request('ai/groq/models',{headers:auth});
   check('provider redirects fail closed without leaking key to another host',providerRedirect.status===502 && (await providerRedirect.json()).error==='PROVIDER_REDIRECT_DENIED' && calls.length===2);
+  for (const [testMode,upstreamStatus,code,status] of [['auth500',500,'AUTH_UNAVAILABLE',503],['auth429',429,'AUTH_RATE_LIMITED',429]]) {
+    mode=testMode;
+    const healthWhileUserFails=await (await request('health')).json();
+    check(`${testMode}: health can succeed while user verification fails`,healthWhileUserFails.supabaseReachable===true);
+    const rejected=await request('providers/status',{headers:auth});
+    const detail=await rejected.json();
+    check(`${testMode}: safe diagnostic preserves real verification status`,rejected.status===status && detail.error===code && detail.upstreamStatus===upstreamStatus && detail.service==='supabase' && !JSON.stringify(detail).includes('private'));
+    if (status===429) check('auth throttling supplies retry-after',rejected.headers.get('Retry-After')==='60');
+  }
   mode='expired';
   const expired=await request('providers/status',{headers:auth});
   check('expired session still returns 401 in actual workerd',expired.status===401 && (await expired.json()).error==='SESSION_EXPIRED');

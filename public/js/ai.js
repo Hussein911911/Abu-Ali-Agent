@@ -133,10 +133,15 @@ export async function fetchModels(provider) {
   return ids;
 }
 
+// Switching AI providers cannot repair the shared auth/configuration gate.
+export function isGatewayAccessError(error) {
+  return /^(?:AUTH_|SESSION_EXPIRED$|SIGN_IN_REQUIRED$|RATE_LIMITER_|LIMITER_)/.test(error?.code || '') || error?.code === 'RATE_LIMITED';
+}
 async function apiError(res) {
   let msg = '', code = '';
   const explanations = {
-    AUTH_UNAVAILABLE: 'Authentication service is temporarily unreachable. Retry shortly.',
+    AUTH_UNAVAILABLE: 'تعذّر التحقق من الجلسة لدى Supabase؛ راجع حالة طلب التحقق أدناه.',
+    AUTH_RATE_LIMITED: 'Supabase حدّد طلبات التحقق؛ انتظر دقيقة ثم جرّب مجدداً.',
     AUTH_TIMEOUT: 'Authentication verification timed out. Retry shortly.',
     AUTH_NOT_CONFIGURED: 'Server Supabase configuration is invalid.',
     AUTH_INVALID_RESPONSE: 'Authentication service returned an invalid response.',
@@ -158,6 +163,7 @@ async function apiError(res) {
     const j = await res.json();
     code = typeof j.error === 'string' ? j.error : '';
     msg = (runtime.publicMode && Object.hasOwn(explanations, code) ? `${code}: ${explanations[code]}` : '') || (typeof j.error === 'string' ? j.error : j.error?.message) || j.error?.metadata?.raw || j.message || j.error_description || JSON.stringify(j);
+    if (runtime.publicMode && j.service === 'supabase') msg += Number.isInteger(j.upstreamStatus) ? ` Supabase /auth/v1/user: HTTP ${j.upstreamStatus}.` : ' Supabase /auth/v1/user: no HTTP response.';
     if (runtime.publicMode && j.error === 'PROVIDER_REQUEST_FAILED') msg = `${j.provider}: upstream returned HTTP ${j.upstreamStatus}.`;
   } catch { msg = await res.text().catch(() => ''); }
   if (res.status === 401 || res.status === 403) msg = runtime.publicMode ? `Session or provider authorization failed. ${msg}` : `Invalid or unauthorized API key. ${msg}`;

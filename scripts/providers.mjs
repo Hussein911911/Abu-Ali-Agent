@@ -204,5 +204,15 @@ globalThis.fetch=async()=>Response.json({publicMode:true,supabaseUrl:'https://ne
 await loadServerConfig();
 check('runtime refresh loads server config independently of account settings',sbConfig().key==='sb_publishable_new');
 globalThis.fetch=savedFetch;
+store.setSession({user:{id:'diagnostic-owner'},access_token:'diagnostic-jwt',expires_at:Date.now()+3600000});
+let rejectedRequests=0;
+globalThis.fetch=async()=>{rejectedRequests++;return Response.json({error:'AUTH_UNAVAILABLE',service:'supabase',upstreamStatus:500},{status:503});};
+await assert.rejects(agent.agentStream({kind:'chat',system:'test',messages:[],onToken(){}}),e=>e.code==='AUTH_UNAVAILABLE' && e.message.includes('HTTP 500'));
+check('shared auth failure stops AI engine fallback instead of multiplying auth requests',rejectedRequests===1);
+rejectedRequests=0;
+globalThis.fetch=async()=>{rejectedRequests++;return Response.json({error:'AUTH_RATE_LIMITED',service:'supabase',upstreamStatus:429},{status:429});};
+await assert.rejects(agent.agentStream({kind:'chat',system:'test',messages:[],onToken(){}}),e=>e.code==='AUTH_RATE_LIMITED' && e.message.includes('HTTP 429'));
+check('auth throttling is not retried across all providers',rejectedRequests===1);
+globalThis.fetch=savedFetch;
 console.log(`PROVIDERS PASSED: ${count} checks`);
 dom.window.close();process.exit(0);

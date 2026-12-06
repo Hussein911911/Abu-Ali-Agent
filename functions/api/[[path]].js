@@ -31,7 +31,7 @@ async function limited(env, key) {
   throw new Error('RATE_LIMITER_REQUIRED');
 }
 class GatewayError extends Error {
-  constructor(code, status = 503) { super(code); this.code = code; this.status = status; }
+  constructor(code, status = 503, upstreamStatus = null) { super(code); this.code = code; this.status = status; this.upstreamStatus = upstreamStatus; }
 }
 async function upstream(url, options = {}, ms = 30000, scope = 'UPSTREAM') {
   let response;
@@ -92,10 +92,11 @@ async function identity(request, env) {
   const res = await upstream(`${config.origin}/auth/v1/user`, { headers: { apikey: config.apikey, Authorization: `Bearer ${bearer[1]}` } }, 8000, 'AUTH');
   if (!res.ok) {
     await res.body?.cancel();
+    if (res.status === 429) throw new GatewayError('AUTH_RATE_LIMITED', 429, res.status);
     if ([401, 403].includes(res.status)) throw new GatewayError('SESSION_EXPIRED', 401);
     if (res.status === 400) throw new GatewayError('AUTH_REQUEST_INVALID', 401);
     if (res.status === 404) throw new GatewayError('AUTH_ENDPOINT_NOT_FOUND', 503);
-    throw new GatewayError('AUTH_UNAVAILABLE');
+    throw new GatewayError('AUTH_UNAVAILABLE', 503, res.status);
   }
   let user;
   try { user = await res.json(); } catch { throw new GatewayError('AUTH_INVALID_RESPONSE', 502); }
@@ -265,7 +266,9 @@ export async function onRequest({ request, env }) {
     return await safeProviderResponse(res, [key, ...Object.values(KEYS).map(name => env[name]).filter(Boolean)]);
   } catch (e) {
     if (e?.message === 'RATE_LIMITER_REQUIRED' || e?.message === 'LIMITER_UNAVAILABLE') return failure(503, e.message);
-    if (e instanceof GatewayError) return failure(e.status, e.code);
+    if (e instanceof GatewayError) return json({ error: e.code,
+      ...(e.code.startsWith('AUTH_') ? { service: 'supabase', upstreamStatus: e.upstreamStatus } : {}),
+    }, e.status, e.code === 'AUTH_RATE_LIMITED' ? { 'Retry-After': '60' } : {});
     if (e?.message === 'TOO_LARGE') return failure(413, 'REQUEST_TOO_LARGE');
     if (e?.message === 'BAD_BODY') return failure(400, 'INVALID_CONTENT_TYPE');
     // Last-resort sanitized error: no raw exception messages or credentials.
