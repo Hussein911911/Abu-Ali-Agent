@@ -28,6 +28,16 @@ try {
   const defaultConfig = await (await req('config', {}, {})).json();
   check('API config retains public bootstrap fallback without environment overrides',
     defaultConfig.supabaseUrl === bootstrap.supabaseUrl && defaultConfig.supabaseKey === bootstrap.supabaseKey);
+  const migrationEnabled = { ...env, OWNER_USER_ID: 'user-a', MIGRATION_EXPORT_ENABLED: 'true', MIGRATION_EXPORT_UNTIL: new Date(Date.now() + 600000).toISOString() };
+  check('migration owner gate rejects anonymous requests', (await req('migration/authorize', { method: 'POST' }, migrationEnabled)).status === 401);
+  check('migration disabled by default', (await req('migration/authorize', post({}))).status === 403);
+  check('migration gate requires explicit owner ID', (await req('migration/authorize', post({}), { ...migrationEnabled, OWNER_USER_ID: '' })).status === 403);
+  check('migration gate rejects non-owner verified account', (await req('migration/authorize', post({}), { ...migrationEnabled, OWNER_USER_ID: 'someone-else' })).status === 403);
+  check('migration gate expires automatically', (await req('migration/authorize', post({}), { ...migrationEnabled, MIGRATION_EXPORT_UNTIL: '2000-01-01T00:00:00Z' })).status === 403);
+  check('migration gate requires valid expiry', (await req('migration/authorize', post({}), { ...migrationEnabled, MIGRATION_EXPORT_UNTIL: 'invalid' })).status === 403);
+  const migrationGrant = await (await req('migration/authorize', post({}), migrationEnabled)).json();
+  check('migration gate returns permission only, never server secrets', migrationGrant.authorized && migrationGrant.userId === 'user-a' && Object.keys(migrationGrant).sort().join(',') === 'authorized,expiresAt,userId');
+  check('migration gate retains mandatory limiter', (await req('migration/authorize', post({}), { ...migrationEnabled, API_RATE_LIMITER: undefined })).status === 503);
   const cfg = await req('config'); const text = await cfg.text();
   check('bootstrap only advertises server capability, never keys or OAuth secret', text.includes('groq') && !text.includes(env.GROQ_API_KEY) && !text.includes(env.GITHUB_CLIENT_SECRET));
   check('API uses no-store', cfg.headers.get('Cache-Control') === 'no-store');
