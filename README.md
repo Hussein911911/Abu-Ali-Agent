@@ -121,3 +121,35 @@ The repo is Cloudflare-ready (`wrangler.toml` sets `pages_build_output_dir = "pu
 ## 🌐 Deploying anywhere else
 
 The studio is fully static apart from the optional `/api/config` bootstrap — host `public/` on GitHub Pages / Netlify / any static host (it falls back to `public/config.json`). Or run `node server.js` on any box (set `PORT` as needed).
+
+## Linked chats & project handoff
+
+Use **ربط السياق** in a Chat or Builder header, choose a project or previous
+conversation, then **بدء محادثة مرتبطة**. The new chat has **no inherited connector
+bindings** and no writable parent `project_id`. Configure its own connectors with
+🔌. Parent references (`parentProjectId`, `linkedChatId`) and compact summaries
+are stored in `settings.handoffs[conversationId]`, synced through the existing
+settings JSON row; no database migration is needed.
+
+The credential-redacted handoff records architecture hints, file names, endpoint
+origins, recent work/constraints and descriptive parent connector names (never
+credentials or capabilities). Summary budget: 4,800 characters; live static code
+inspection: 10,000 characters, capped per file. This is a deterministic technical
+extract, not an additional slow model call. Groq's planner receives the compact
+summary, and response engines receive the summary plus bounded current parent
+code as explicitly untrusted reference data. Refresh the saved snapshot with
+**تحديث السياق / Sync Summary** when the parent changes.
+
+**فحص السياق والكود** inspects source; **فتح المشروع والمعاينة** opens the actual
+Builder preview (we never claim static inspection executed a preview). To patch
+the original, choose **تعديل المشروع المرتبط** and complete the prefilled request
+`أصلح المشروع المرتبط: ...` (or `fix linked project: ...`). A surgical patch is
+prepared, then the standard confirmation banner must be accepted before saving.
+Cancellation, missing confirmation, abort, deleted parent or concurrent code
+changes leave the parent untouched. Failed patches do not fall back to replacing
+the parent with generated code. Other code generation belongs to the child's own
+project. Linked chats cannot use the legacy global GitHub credential fallback;
+external actions still require an explicitly bound connector and write gate.
+
+Live handoff/inspection/edit statuses: «أبو علي يقرأ سياق المشروع…»،
+«أبو علي يفحص…»، «أبو علي يعدّل…».

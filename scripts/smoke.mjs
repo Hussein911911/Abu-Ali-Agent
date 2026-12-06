@@ -1052,6 +1052,63 @@ check('chat reports safe cancellation', store.state.messages.some((m) => m.conve
 check('no raw connector token ever reached messages', store.state.messages.every((m) => !(m.content || '').includes('AAHsecretsecret') && !(m.content || '').includes('ghp_profile_token')));
 fetchHandler = null;
 
+// Linked handoff: independent authorization, compact context, guarded writes.
+const handoff = await import('../public/js/handoff.js');
+const hp = store.createProject('Linked parent', '<h1>Parent v1</h1><script>fetch("https://api.example.test/items?token=private")</script>');
+const hc = store.createConversation({ title: 'Parent decisions', projectId: hp.id });
+store.addMessage(hc.id, 'user', 'Preserve Arabic RTL and existing data.');
+conn.setBinding(hc.id, sb1.id, true);
+const child = handoff.createLinkedChat({ linkedChatId: hc.id });
+check('linked chat starts without a writable project', !child.project_id);
+check('linked chat stores parent reference', handoff.getHandoff(child.id).parentProjectId === hp.id);
+check('linked chat stores prior chat reference', handoff.getHandoff(child.id).linkedChatId === hc.id);
+check('linked chat starts with fresh connectors', conn.activeProfiles(child.id).length === 0);
+conn.setBinding(child.id, sb2.id, true);
+check('child connector independent of parent', conn.activeProfiles(child.id)[0].id === sb2.id && conn.activeProfiles(hc.id)[0].id === sb1.id);
+check('handoff includes prior decisions', handoff.getHandoff(child.id).summary.includes('Preserve Arabic RTL'));
+check('handoff structured and compact', handoff.getHandoff(child.id).summary.includes('ARCHITECTURE:') && handoff.getHandoff(child.id).summary.length <= 4800);
+check('handoff strips endpoint query credentials', !handoff.handoffContext(child.id).includes('token=private'));
+check('handoff does not expose saved secrets', !handoff.handoffContext(child.id).includes(sb1.secrets.anonKey));
+store.patchRow('projects', hp.id, { name: 'Parent updated' });
+check('summary remains snapshot until refresh', !handoff.getHandoff(child.id).summary.includes('Parent updated'));
+handoff.refreshHandoff(child.id);
+check('refresh gets latest parent', handoff.getHandoff(child.id).summary.includes('Parent updated'));
+check('inspection reads current code', handoff.handoffContext(child.id).includes('<h1>Parent v1</h1>'));
+const patchParent = async ({ files }) => ({ ok: true, files: { ...files, 'index.html': '<h1>Fixed parent</h1>' }, applied: [{}] });
+const deniedParent = await handoff.fixLinkedProject({ conversationId: child.id, request: 'fix', patcher: patchParent });
+check('parent patch denied without confirmation handler', deniedParent.cancelled && hp.html.includes('Parent v1'));
+const cancelledParent = await handoff.fixLinkedProject({ conversationId: child.id, request: 'fix', patcher: patchParent, confirm: async () => false });
+check('parent patch cancellation preserves code', cancelledParent.cancelled && hp.html.includes('Parent v1'));
+const staleParent = await handoff.fixLinkedProject({ conversationId: child.id, request: 'fix', patcher: patchParent, confirm: async () => { store.patchRow('projects', hp.id, { html: '<h1>Concurrent change</h1>' }); return true; } });
+check('concurrent parent edits cannot be overwritten', !staleParent.ok && hp.html.includes('Concurrent change'));
+const handoffStatuses = [];
+const fixedParent = await handoff.fixLinkedProject({ conversationId: child.id, request: 'fix', patcher: patchParent, confirm: async () => true, onStatus: s => handoffStatuses.push(s) });
+check('confirmed parent patch persists', fixedParent.ok && hp.html.includes('Fixed parent'));
+check('parent fix emits Arabic status', handoffStatuses.includes('أبو علي يعدّل…'));
+check('patch never changes child connector authorization', conn.activeProfiles(child.id)[0].id === sb2.id);
+const linkedSelection = await agent.selectTools({ request: 'push to github', mode: 'chat', conversationId: child.id });
+check('linked routing cannot use global github fallback', !linkedSelection.tools.includes('github_tool'));
+check('link UI available in chat header', !!doc.querySelector('.handoff-btn'));
+let badLinkRejected = false;
+try { handoff.createLinkedChat({ parentProjectId: 'missing-parent' }); } catch { badLinkRejected = true; }
+check('invalid parent rejected', badLinkRejected);
+const handoffUI = await import('../public/js/handoff-ui.js');
+handoffUI.openHandoff({ conversationId: child.id });
+const hModal = [...doc.querySelectorAll('.modal')].at(-1);
+check('linked drawer offers summary refresh', hModal.textContent.includes('Sync Summary'));
+check('linked drawer offers inspect and parent preview', hModal.textContent.includes('فحص السياق والكود') && hModal.textContent.includes('فتح المشروع والمعاينة'));
+check('source picker contains projects and chats', hModal.querySelectorAll('optgroup').length === 2);
+hModal.querySelector('.modal-close').click();
+store.flushSave();
+check('handoff references persist in local storage', realLS.getItem('abu-ali-studio:v1').includes('parentProjectId'));
+const freshChild = handoff.createLinkedChat({ parentProjectId: hp.id });
+check('direct project handoff works without prior chat', !handoff.getHandoff(freshChild.id).linkedChatId && handoff.getHandoff(freshChild.id).summary.includes('Parent updated'));
+const stopped = new AbortController(); stopped.abort();
+const abortedParent = await handoff.fixLinkedProject({ conversationId: child.id, request: 'fix', patcher: patchParent, signal: stopped.signal, confirm: async () => true });
+check('aborted parent writes are cancelled', abortedParent.cancelled);
+store.deleteProject(hp.id);
+check('deleted parent inspected safely', !handoff.linkedProject(child.id) && typeof handoff.handoffContext(child.id) === 'string');
+
 // Cleanup test rows.
 store.removeRow('images', 'img-test-1', { silent: true });
 store.deleteProject(project.id);
