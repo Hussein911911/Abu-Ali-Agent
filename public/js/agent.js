@@ -13,7 +13,7 @@ import { runtime } from './security.js';
  */
 import { getHandoff } from './handoff.js';
 import { state, sessionEpoch } from './store.js';
-import { PROVIDERS, modelsFor, streamChat } from './ai.js';
+import { PROVIDERS, modelsFor, streamChat, isGatewayAccessError } from './ai.js';
 import {
   TOOLS, extractUrls, detectGithubAction, memoryTool, readUrlTool,
   visionToUiTool, githubTool, patchCodeTool,
@@ -154,7 +154,7 @@ export async function agentStream({ kind = 'chat', system, messages, signal, onS
     } catch (err) {
       lastErr = err;
       // User abort, or text already streamed → do not retry (would duplicate).
-      if (signal?.aborted || err?.name === 'AbortError' || gotTokens) throw err;
+      if (signal?.aborted || err?.name === 'AbortError' || gotTokens || isGatewayAccessError(err)) throw err;
       if (i < chain.length - 1) {
         onStatus?.('planning', 'Fallback');
         continue;

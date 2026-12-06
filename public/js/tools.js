@@ -13,7 +13,7 @@ import { runtime } from './security.js';
  * exported separately so they can be unit-tested without network access.
  */
 import { state, setSettings } from './store.js';
-import { streamChat, visionAnalyze, modelsFor, PROVIDERS } from './ai.js';
+import { streamChat, visionAnalyze, modelsFor, PROVIDERS, isGatewayAccessError } from './ai.js';
 import { pushProject, readRepoFile, listRepoTree } from './github.js';
 import { uuid, nowISO } from './util.js';
 
@@ -68,7 +68,7 @@ async function streamToolCode(options, preferred) {
       Object.assign(preferred, engine);
       return result;
     } catch (error) {
-      if (options.signal?.aborted || error?.name === 'AbortError' || started) throw error;
+      if (options.signal?.aborted || error?.name === 'AbortError' || started || isGatewayAccessError(error)) throw error;
       lastError = error;
     }
   }
@@ -388,7 +388,7 @@ export async function visionToUiTool({ imageDataUrl, request, signal, onStatus }
         lastError = null;
         break;
       } catch (error) {
-        if (t.signal.aborted || error?.name === 'AbortError') throw error;
+        if (t.signal.aborted || error?.name === 'AbortError' || isGatewayAccessError(error)) throw error;
         lastError = error;
       }
     }
