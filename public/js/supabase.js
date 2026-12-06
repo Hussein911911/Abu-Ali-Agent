@@ -9,7 +9,7 @@ import { state, setSession, sessionEpoch } from './store.js';
 export function sbConfig() {
   const s = state.settings.supabase || {};
   return {
-    url: String(s.url || '').trim().replace(/\/+$/, ''),
+    url: String(s.url || '').trim().replace(/\/+$/, '').replace(/\/(?:rest|auth|storage)\/v1$/, ''),
     key: String(s.anonKey || '').trim(),
   };
 }

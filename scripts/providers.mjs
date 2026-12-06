@@ -6,6 +6,9 @@ globalThis.matchMedia = window.matchMedia = () => ({ matches:false,addEventListe
 const store = await import('../public/js/store.js');
 const { runtime } = await import('../public/js/security.js');
 const access = await import('../public/js/provider-access.js');
+const { sbConfig } = await import('../public/js/supabase.js');
+store.setSettings({supabase:{url:'https://example.supabase.co/rest/v1/'}});
+assert.equal(sbConfig().url,'https://example.supabase.co');
 const ai = await import('../public/js/ai.js');
 const agent = await import('../public/js/agent.js');
 const { renderSettingsView } = await import('../public/js/settings.js');
@@ -20,6 +23,7 @@ globalThis.fetch=async (url,options={})=>{
   seenURL=String(url);seenOptions=options;
   if(url==='/api/providers/status') {
     if(mode==='defer') return new Promise(r=>{resolveStatus=r;});
+    if(mode==='limiter') return Response.json({error:'RATE_LIMITER_REQUIRED'},{status:503});
     if(mode==='fail') return Response.json({error:'RATE_LIMITED'},{status:429});
     return Response.json(flags);
   }
@@ -68,8 +72,10 @@ panel.cleanup();root.replaceChildren();
 const build=renderChatPanel(root,{mode:'build',projectId:store.createProject('Server build').id});
 check('server-only Builder has no local-key setup gate',!root.querySelector('.setup-keys-btn'));
 build.cleanup();root.replaceChildren();
+mode='limiter';await access.refreshProviderStatus();
+check('missing Cloudflare binding is explained without asking for a personal key', access.providerStatusLabel('groq').includes('API_RATE_LIMITER') && access.providerSetupLabel().includes('API_RATE_LIMITER'));
 mode='fail';await access.refreshProviderStatus();
-check('failed status clears stale flags and reports backend issue',runtime.serverProviders.length===0 && access.providerStatusLabel('groq').includes('Server status unavailable'));
+check('failed status clears stale flags and reports backend issue',runtime.serverProviders.length===0 && access.providerStatusLabel('groq').includes('انتظر دقيقة'));
 store.setSettings({keys:{groq:'fallback-personal'}});
 check('status failure preserves usable personal override',access.providerAvailable('groq'));
 store.setSettings({keys:{groq:''}});

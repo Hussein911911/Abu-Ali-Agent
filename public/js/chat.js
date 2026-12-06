@@ -1,4 +1,4 @@
-import { AI_PROVIDERS, providerAvailable } from './provider-access.js';
+import { AI_PROVIDERS, providerAvailable, providerSetupLabel } from './provider-access.js';
 import { safeError } from './store.js';
 /**
  * Chat view + reusable chat panel engine.
@@ -374,7 +374,7 @@ export function renderChatPanel(root, opts = {}) {
           <div class="chat-empty-icon">${icon('wand')}</div>
           <h3>وصف الموقع… وأبو علي يبنيه.</h3>
           <p>صفحة هبوط، معرض أعمال، لوحة تحكم، لعبة — صف فكرتك وشاهد المعاينة الحية تنبض. ثم عدّل: «كبّر الواجهة»، «أضف نموذج تواصل»…</p>
-          ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} أضف مفتاح Groq مجاني للبدء</button>`}
+          ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} ${esc(providerSetupLabel())}</button>`}
         </div>`;
     } else {
       messagesEl.innerHTML = `
@@ -382,7 +382,7 @@ export function renderChatPanel(root, opts = {}) {
           <div class="chat-empty-logo">${LOGO_SVG}</div>
           <h3>أهلاً! أنا أبو علي.</h3>
           <p>وكيلك الذكي الشخصي — اسألني بالعربي أو الإنجليزي. Groq محركي الأساسي، وأوزّع الشغل على الأدوات تلقائياً: مواقع، أكواد، وصور.</p>
-          ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} أضف مفتاح Groq مجاني للبدء</button>`}
+          ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} ${esc(providerSetupLabel())}</button>`}
           <div class="suggestions">
             ${SUGGESTIONS.map((s) => `<button class="suggestion" dir="auto">${esc(s)}</button>`).join('')}
           </div>
