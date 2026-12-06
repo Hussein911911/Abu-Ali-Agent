@@ -26,6 +26,8 @@ export function providerOrder(preference = AI_PROVIDERS) {
 const STATUS_ERRORS = {
   RATE_LIMITER_REQUIRED: 'Cloudflare: اربط API_RATE_LIMITER بخدمة abu-ali-api-limiter ثم أعد النشر. إضافة مفاتيح AI وحدها لا تكفي.',
   LIMITER_UNAVAILABLE: 'خدمة حماية الطلبات في Cloudflare لا تستجيب. راجع ربط API_RATE_LIMITER.',
+  AUTH_REQUIRED: 'سجّل دخولك لاستخدام مزوّدي السيرفر.',
+  SESSION_EXPIRED: 'انتهت جلسة الدخول؛ سجّل دخولك من جديد.',
   SIGN_IN_REQUIRED: 'جلسة الدخول غير مقبولة عند السيرفر. تأكد أن SUPABASE_URL هو رابط المشروع فقط، ثم أعد تسجيل الدخول.',
   RATE_LIMITED: 'طلبات كثيرة؛ انتظر دقيقة ثم حدّث حالة السيرفر.',
 };

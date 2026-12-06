@@ -157,6 +157,32 @@ check('transient auth failure does not erase a signed-in session',store.state.se
 store.state.session.expires_at=Math.floor(Date.now()/1000)+3600;
 globalThis.fetch=async()=>{throw new Error('unnecessary refresh');};
 check('seconds-based expiry is recognized as unexpired',(await sb.ensureFreshToken()).access_token==='new-jwt');
+runtime.publicMode=true;
+let aiAttempts=0, tokenRefreshes=0;
+const requests=[];
+globalThis.fetch=async(url,options)=>{
+  if(String(url).includes('/auth/v1/token')) {
+    tokenRefreshes++;
+    return Response.json({access_token:'refreshed-on-401',refresh_token:'rotated-refresh-token',expires_in:3600,user:{id:'refresh-owner'}});
+  }
+  aiAttempts++; requests.push({headers:new Headers(options.headers),body:options.body});
+  if(aiAttempts===1) return Response.json({error:'SESSION_EXPIRED'},{status:401});
+  return Response.json({data:[{id:'model-after-refresh'}]});
+};
+await ai.fetchModels('groq');
+check('gateway 401 triggers one refresh and one retry',aiAttempts===2 && tokenRefreshes===1);
+check('retry sends fresh user bearer, never provider secret',requests[1].headers.get('Authorization')==='Bearer refreshed-on-401' && !requests[1].headers.has('X-Provider-Key'));
+aiAttempts=0;tokenRefreshes=0;
+globalThis.fetch=async()=>{aiAttempts++;return Response.json({error:'AUTH_UNAVAILABLE'},{status:503});};
+await assert.rejects(ai.fetchModels('groq'),e=>e.code==='AUTH_UNAVAILABLE');
+check('auth outage is not retried as an expired session',aiAttempts===1 && tokenRefreshes===0);
+aiAttempts=0;tokenRefreshes=0;
+globalThis.fetch=async(url)=>{
+  if(String(url).includes('/auth/v1/token')) {tokenRefreshes++;return Response.json({access_token:'still-rejected',refresh_token:'rotated-refresh-token',expires_in:3600,user:{id:'refresh-owner'}});}
+  aiAttempts++;return Response.json({error:'SESSION_EXPIRED'},{status:401});
+};
+await assert.rejects(ai.fetchModels('groq'),e=>e.code==='SESSION_EXPIRED');
+check('repeated gateway auth rejection cannot loop',aiAttempts===2 && tokenRefreshes===1);
 globalThis.fetch=savedFetch;
 console.log(`PROVIDERS PASSED: ${count} checks`);
 dom.window.close();process.exit(0);

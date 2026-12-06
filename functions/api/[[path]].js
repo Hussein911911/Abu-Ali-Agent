@@ -38,20 +38,55 @@ async function upstream(url, options = {}, ms = 30000, scope = 'UPSTREAM') {
   try { return await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(ms) }); }
   catch (error) { throw new GatewayError(`${scope}_${['AbortError', 'TimeoutError'].includes(error?.name) ? 'TIMEOUT' : 'UNAVAILABLE'}`, 503); }
 }
-async function identity(request, env) {
+// Shared by identity and diagnostics; never derive an auth destination from
+// client headers, request payloads, or unverified JWT claims.
+function authConfig(env) {
   const authURL = String(env.SUPABASE_URL || bootstrap.supabaseUrl).trim().replace(/\/+$/, '').replace(/\/(?:rest|auth|storage)\/v1$/, '');
-  const anonKey = String(env.SUPABASE_ANON_KEY || bootstrap.supabaseKey).trim();
+  const apikey = String(env.SUPABASE_ANON_KEY || bootstrap.supabaseKey).trim();
+  let parsed;
+  try { parsed = new URL(authURL); } catch { throw new GatewayError('AUTH_NOT_CONFIGURED'); }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/' || !apikey) throw new GatewayError('AUTH_NOT_CONFIGURED');
+  // Both sb_publishable_* and legacy JWT anon keys are opaque apikey values.
+  // Neither belongs in Authorization: that header contains the user's JWT.
+  return { origin: parsed.origin, apikey };
+}
+async function health(env) {
+  let supabaseReachable = false, supabaseStatus = null;
+  let supabaseCheck = 'AUTH_NOT_CONFIGURED';
+  try {
+    const config = authConfig(env);
+    const res = await upstream(`${config.origin}/auth/v1/health`, { headers: { apikey: config.apikey } }, 3000, 'AUTH');
+    supabaseStatus = res.status;
+    supabaseReachable = res.ok;
+    supabaseCheck = res.ok ? 'OK' : 'AUTH_HEALTH_FAILED';
+    await res.body?.cancel();
+  } catch (error) {
+    supabaseCheck = error instanceof GatewayError ? error.code : 'AUTH_UNAVAILABLE';
+  }
+  const binding = !!(env.API_RATE_LIMITER?.limit || env.API_RATE_LIMITER?.fetch);
+  const bypass = !env.API_RATE_LIMITER && env.ALLOW_MISSING_API_RATE_LIMITER === 'true';
+  return json({
+    ok: supabaseReachable && (binding || bypass),
+    supabaseConfigured: Boolean(env.SUPABASE_URL && env.SUPABASE_ANON_KEY),
+    supabaseReachable, supabaseStatus, supabaseCheck,
+    providers: { groq: Boolean(env.GROQ_API_KEY), gemini: Boolean(env.GEMINI_API_KEY), openrouter: Boolean(env.OPENROUTER_API_KEY) },
+    githubOAuthConfigured: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
+    rateLimiterMode: bypass ? 'bypass' : 'binding',
+    rateLimiterReady: binding || bypass,
+  });
+}
+async function identity(request, env) {
   const authorization = request.headers.get('Authorization')?.trim();
   // Bearer scheme is case-insensitive. Validate remotely, never trust JWT claims.
   const bearer = /^Bearer\s+([A-Za-z0-9._~-]+={0,2})$/i.exec(authorization || '');
-  if (!bearer) return null;
-  let parsed;
-  try { parsed = new URL(authURL); } catch { throw new GatewayError('AUTH_NOT_CONFIGURED'); }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/' || !anonKey) throw new GatewayError('AUTH_NOT_CONFIGURED');
-  const res = await upstream(`${parsed.origin}/auth/v1/user`, { headers: { apikey: anonKey, Authorization: `Bearer ${bearer[1]}` } }, 8000, 'AUTH');
+  if (!bearer) throw new GatewayError('AUTH_REQUIRED', 401);
+  const config = authConfig(env);
+  const res = await upstream(`${config.origin}/auth/v1/user`, { headers: { apikey: config.apikey, Authorization: `Bearer ${bearer[1]}` } }, 8000, 'AUTH');
   if (!res.ok) {
     await res.body?.cancel();
-    if ([401, 403].includes(res.status)) return null;
+    if ([401, 403].includes(res.status)) throw new GatewayError('SESSION_EXPIRED', 401);
+    if (res.status === 400) throw new GatewayError('AUTH_REQUEST_INVALID', 401);
+    if (res.status === 404) throw new GatewayError('AUTH_ENDPOINT_NOT_FOUND', 503);
     throw new GatewayError('AUTH_UNAVAILABLE');
   }
   let user;
@@ -142,9 +177,9 @@ function publicKey(key = '') {
 export async function onRequest({ request, env }) {
   try {
     const url = new URL(request.url); const path = url.pathname;
-    if (request.method === 'GET' && path === '/api/health') return json({ ok: true });
+    if (request.method === 'GET' && path === '/api/health') return await health(env);
     if (request.method === 'GET' && path === '/api/config') return json({
-      publicMode: true, supabaseUrl: env.SUPABASE_URL || bootstrap.supabaseUrl, supabaseKey: publicKey(env.SUPABASE_ANON_KEY || bootstrap.supabaseKey),
+      publicMode: true, supabaseUrl: env.SUPABASE_URL || bootstrap.supabaseUrl, supabaseKey: publicKey(String(env.SUPABASE_ANON_KEY || bootstrap.supabaseKey).trim()),
       githubOAuth: !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.SESSION_SECRET),
     });
     if (Number(request.headers.get('Content-Length')) > 512000) return failure(413, 'REQUEST_TOO_LARGE');
