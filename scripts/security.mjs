@@ -60,8 +60,8 @@ try {
   check('all Functions files avoid JSON import attributes and assertions', functionFiles.every(p =>
     !/\b(?:with|assert)\s*\{\s*type\s*:/.test(fs.readFileSync(`functions/${p}`, 'utf8'))));
   const defaultConfig = await (await req('config', {}, {})).json();
-  check('API config retains public bootstrap fallback without environment overrides',
-    defaultConfig.supabaseUrl === bootstrap.supabaseUrl && defaultConfig.supabaseKey === bootstrap.supabaseKey);
+  check('Pages config never falls back to bundled Supabase credentials',
+    defaultConfig.supabaseUrl === '' && defaultConfig.supabaseKey === '');
   const migrationEnabled = { ...env, OWNER_USER_ID: 'user-a', MIGRATION_EXPORT_ENABLED: 'true', MIGRATION_EXPORT_UNTIL: new Date(Date.now() + 600000).toISOString() };
   check('migration owner gate rejects anonymous requests', (await req('migration/authorize', { method: 'POST' }, migrationEnabled)).status === 401);
   check('migration disabled by default', (await req('migration/authorize', post({}))).status === 403);
