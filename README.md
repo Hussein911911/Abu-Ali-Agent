@@ -167,3 +167,13 @@ server secrets, the private limiter Worker/service binding and OAuth callback.
 Unconfigured API environments fail closed (503), not anonymously open. Git merges
 alone do not provision these Cloudflare settings. Run `npm run test:security` in
 addition to `npm run smoke`.
+
+### Temporary owner migration export
+
+Settings includes an opt-in, expiring **Export Existing Keys (.env) for
+Cloudflare** panel. It requires a server-verified owner UUID and explicit reveal
+confirmation, reads only that user's cloud row and known local/legacy snapshots,
+and offers copy plus a local-only credential purge. It never exports server
+secrets or auth sessions. See the temporary migration section in
+[SECURITY.md](SECURITY.md) for the three enablement variables, prerequisites,
+source precedence and post-migration disable/purge steps.

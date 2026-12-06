@@ -127,3 +127,64 @@ account isolation and the exact preview sandbox. Real provider quotas, OAuth app
 registration, production limiter service provisioning and WAF rules must be
 verified separately after configuring Cloudflare. This repository session has no
 Cloudflare deployment credentials, so it cannot provision those secrets/bindings.
+
+## Temporary owner-only legacy-key migration helper
+
+The Settings migration panel is **disabled and hidden by default**. To enable it
+briefly, configure these **non-secret** Pages environment variables and redeploy:
+
+- `OWNER_USER_ID`: the exact Supabase Auth UUID of the studio owner (find it under
+  Supabase Authentication → Users). An email address or client-side setting is not
+  accepted. There is no first-user/admin-by-default behavior.
+- `MIGRATION_EXPORT_ENABLED=true`
+- `MIGRATION_EXPORT_UNTIL`: a short-lived ISO-8601 UTC expiry you choose, e.g. a few
+  hours after enabling. A missing, invalid or expired timestamp denies access.
+
+The existing `API_RATE_LIMITER` must be configured. The migration authorization
+endpoint retains the same origin checks, verified Supabase Auth and IP/user
+limits as the other API routes; **no auth/rate-limit bypass was added**. A missing
+limiter keeps the panel unavailable. This helper cannot bootstrap the limiter
+itself. It never reads or returns server environment secrets.
+
+Sign in as that owner on the **original trusted browser profile**, open Settings,
+and choose **Reveal & Copy .env for Cloudflare Migration**. Confirm the disclosure,
+then use **Copy .env**. Values are placed in a readonly textarea, not HTML markup,
+chat, project context, logs, or a saved export file. They clear after two minutes,
+on hide/background, account changes or leaving Settings. Clear the clipboard
+manually after pasting. Do not source/eval the output as a shell script.
+
+Sources: the active account's in-memory settings, its RLS-protected Supabase
+`settings` row (`key=app`, filtered to its verified user ID), its exact local
+partition, and the known `abu-ali-studio:v1` / `:public-guest` snapshots. Other
+user-ID partitions are never enumerated. A legacy snapshot explicitly attributed
+to another user is skipped. Truly unowned pre-authentication browser snapshots
+cannot be cryptographically attributed to a user: only proceed on your own
+trusted browser, as the confirmation warns. No account-wide administrative
+Supabase credential or service-role access is used. If the cloud settings fetch
+fails after owner authorization, the panel clearly labels a local-only export.
+
+Current nonempty settings take precedence, then cloud settings, then local
+snapshots. Distinct conflicts are retained under `ALTERNATIVE_*` names for manual
+review; do not blindly import them as active configuration. Profiles get indexed
+`CONNECTOR_<TYPE>_<INDEX>_*` names. Only the server's existing provider keys and
+Supabase auth configuration are consumed directly by the current backend; GitHub
+PATs/repos, Telegram, webhook and other connector values are migration reference,
+not automatically connected server integrations. OAuth client secrets and
+`SESSION_SECRET` cannot be derived from a saved GitHub PAT and are not exported.
+Neither active Auth access/refresh tokens nor OAuth cookies are included.
+
+After verifying Cloudflare configuration, **Purge Local Legacy Keys After
+Migration** asks for confirmation and removes local provider/PAT/image/connector
+secrets and private capability URLs. It preserves chats, projects, notes,
+bindings, public Supabase URL/anon config and the active login. It leaves other
+users' partitions and cloud settings untouched, disables local key sync, and
+does not initiate a cloud-settings upsert. Subsequent ordinary settings changes
+can still sync stripped settings according to normal sync behavior. Reload
+Settings after purging. The purge cannot wipe an existing clipboard or another
+browser/backup. Previously stored cloud keys require a separate deliberate cloud
+cleanup if desired; the helper does not perform it.
+
+**Finish by setting `MIGRATION_EXPORT_ENABLED=false` (or removing it) and
+redeploying.** Expiry also disables access automatically. Remove the temporary
+helper code after migration if no longer needed. Tests: `npm run test:migration`
+plus the existing smoke/security suites.

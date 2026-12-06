@@ -1,3 +1,4 @@
+import { mountMigrationPanel } from './migration-export.js';
 import { runtime, maskKey } from './security.js';
 import { safeError } from './store.js';
 /**
@@ -156,6 +157,8 @@ export function renderSettingsView(root) {
         <p class="card-note">Public mode: AI calls use the authenticated server proxy. Server keys never enter this browser. Personal keys are local by default; enable key sync only if you understand the risks.</p>
       </section>
     </div>`;
+
+  offs.push(mountMigrationPanel(root.querySelector('.settings-view')));
 
   /* ---------- provider keys ---------- */
   root.querySelectorAll('.provider-card').forEach((card) => {

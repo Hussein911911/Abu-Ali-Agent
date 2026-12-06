@@ -128,6 +128,15 @@ export async function onRequest({ request, env }) {
     const uid = await identity(request, env);
     if (!uid) return failure(401, 'SIGN_IN_REQUIRED');
     if (!await limited(env, `user:${uid}`)) return json({ error: 'RATE_LIMITED' }, 429, { 'Retry-After': '60' });
+    // Temporary opt-in owner gate. Never returns server environment secrets.
+    if (path === '/api/migration/authorize' && request.method === 'POST') {
+      const expires = Date.parse(env.MIGRATION_EXPORT_UNTIL || '');
+      if (env.MIGRATION_EXPORT_ENABLED !== 'true' || !env.OWNER_USER_ID ||
+          uid !== env.OWNER_USER_ID || !Number.isFinite(expires) || expires <= Date.now()) {
+        return failure(403, 'MIGRATION_EXPORT_DISABLED');
+      }
+      return json({ authorized: true, userId: uid, expiresAt: new Date(expires).toISOString() });
+    }
     if (path === '/api/github/start' && request.method === 'POST') {
       if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return failure(503, 'OAUTH_NOT_CONFIGURED');
       const nonce = crypto.randomUUID();

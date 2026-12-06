@@ -10,7 +10,8 @@
     "build": "node scripts/build.mjs",
     "smoke": "node scripts/smoke.mjs",
     "vendor": "node scripts/vendor-codemirror.mjs",
-    "test:security": "node scripts/security.mjs"
+    "test:security": "node scripts/security.mjs",
+    "test:migration": "node scripts/migration.mjs"
   },
   "engines": {
     "node": ">=18"
