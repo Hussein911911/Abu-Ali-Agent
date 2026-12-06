@@ -1,4 +1,4 @@
-import { providerAvailable } from './provider-access.js';
+import { providerAvailable, ensureProviderAccess } from './provider-access.js';
 import { runtime } from './security.js';
 /**
  * أبو علي — modular toolset.
@@ -118,6 +118,7 @@ export function applyPatches(files, patches) {
 
 /** Generate + apply surgical patches. Falls back (ok:false) when nothing matches. */
 export async function patchCodeTool({ request, files, engine, signal, onStatus }) {
+  await ensureProviderAccess();
   const eng = engine || codeEngine();
   if (!eng) return { ok: false, fallback: true, reason: 'NO_ENGINE', files };
   onStatus?.('editing', 'Patch');
@@ -161,6 +162,7 @@ export function normalizePreviewError(raw) {
 
 /** Inspect a preview error and patch the files to fix it. */
 export async function fixPreviewErrorTool({ error, files, engine, signal, onStatus }) {
+  await ensureProviderAccess();
   const eng = engine || codeEngine();
   const err = normalizePreviewError(error);
   if (!eng) return { ok: false, fallback: true, reason: 'NO_ENGINE', files, error: err };
@@ -348,6 +350,7 @@ export function visionEngine() {
 }
 
 export async function visionToUiTool({ imageDataUrl, request, signal, onStatus }) {
+  await ensureProviderAccess();
   const eng = visionEngine();
   if (!eng) return { ok: false, error: 'NO_VISION', message: 'ماكو موديل رؤية متاح — أضف مفتاح Gemini أو Groq.' };
   if (!imageDataUrl) return { ok: false, error: 'NO_IMAGE' };

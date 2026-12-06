@@ -29,6 +29,7 @@ globalThis.fetch=async (url,options={})=>{
   }
   if(String(url).includes('/api/migration/authorize')) return Response.json({error:'disabled'},{status:403});
   if(String(url).includes('/api/ai/')) {
+    if(String(url).includes(':streamGenerateContent')) return new Response('data: {"candidates":[{"content":{"parts":[{"text":"Server response"}]},"finishReason":"STOP"}]}\n\n',{headers:{'Content-Type':'text/event-stream'}});
     if(options.body && JSON.parse(options.body).stream) return new Response('data: {"choices":[{"delta":{"content":"Server response"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
     if(String(url).includes(':generateContent')) return Response.json({candidates:[{content:{parts:[{text:'Vision works'}]}}]});
     return Response.json({data:[{id:'test-model'}]});
@@ -72,6 +73,30 @@ panel.cleanup();root.replaceChildren();
 const build=renderChatPanel(root,{mode:'build',projectId:store.createProject('Server build').id});
 check('server-only Builder has no local-key setup gate',!root.querySelector('.setup-keys-btn'));
 build.cleanup();root.replaceChildren();
+// Exercise the real dispatcher, not just the badges/chain helper.
+for (const provider of ['groq', 'gemini', 'openrouter']) {
+  flags = { groq: false, gemini: false, openrouter: false, [provider]: true };
+  await access.refreshProviderStatus();
+  for (const kind of ['chat', 'code']) {
+    const result = await agent.agentStream({kind,system:'test',messages:[{role:'user',content:'hello'}],onToken(){}});
+    check(`${kind} dispatcher sends with only ${provider} server key`,result.engine.provider===provider && result.text==='Server response' && !seenOptions.headers.has('X-Provider-Key'));
+  }
+}
+flags={groq:false,gemini:true,openrouter:false};await access.refreshProviderStatus();
+const geminiVision = await ai.visionAnalyze({provider:'gemini',model:'test-model',system:'test',prompt:'inspect',imageDataUrl:'data:image/png;base64,AAAA'});
+check('Gemini alone enables image analysis without local keys',geminiVision==='Vision works');
+access.resetProviderStatus();mode='defer';
+const discovering=access.refreshProviderStatus();await wait(10);
+let completed=false;
+const sending=agent.agentStream({kind:'chat',system:'test',messages:[{role:'user',content:'hello'}],onToken(){}}).then(r=>{completed=true;return r;});
+await wait(10);check('send waits for in-flight startup discovery',!completed);
+resolveStatus(Response.json({groq:true,gemini:false,openrouter:false}));await discovering;
+check('send continues after authenticated discovery without local key',(await sending).text==='Server response');
+mode='limiter';access.resetProviderStatus();
+let blocked;
+try { await agent.agentStream({kind:'chat',system:'test',messages:[],onToken(){}}); } catch(e) {blocked=e;}
+check('limiter failure remains blocked with accurate error, not local key prompt',blocked?.code==='PROVIDER_UNAVAILABLE' && blocked.message.includes('API_RATE_LIMITER') && !blocked.message.includes('أضف مفتاح Groq'));
+
 mode='limiter';await access.refreshProviderStatus();
 check('missing Cloudflare binding is explained without asking for a personal key', access.providerStatusLabel('groq').includes('API_RATE_LIMITER') && access.providerSetupLabel().includes('API_RATE_LIMITER'));
 mode='fail';await access.refreshProviderStatus();

@@ -7,8 +7,10 @@ export const json = (value, status = 200, extra = {}) => new Response(JSON.strin
 const failure = (status, code) => json({ error: code }, status);
 async function digest(value) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map(b => b.toString(16).padStart(2, '0')).join(''); }
 async function limited(env, key) {
-  // A distributed Cloudflare Rate Limiting binding is mandatory; isolate-local maps are NOT a public abuse boundary.
+  // Temporary opt-in only for an absent binding. Existing bindings still enforce quotas
+  // and failures stay closed. Never replace this with an isolate-local counter.
   const binding = env.API_RATE_LIMITER;
+  if (!binding && env.ALLOW_MISSING_API_RATE_LIMITER === 'true') return true;
   const hashed = await digest(key);
   if (binding?.limit) return (await binding.limit({ key: hashed })).success;
   if (binding?.fetch) {
