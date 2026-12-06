@@ -11,12 +11,15 @@
     "smoke": "node scripts/smoke.mjs",
     "vendor": "node scripts/vendor-codemirror.mjs",
     "test:security": "node scripts/security.mjs",
-    "test:migration": "node scripts/migration.mjs"
+    "test:migration": "node scripts/migration.mjs",
+    "test:schema": "node scripts/schema-audit.mjs",
+    "test:providers": "node scripts/providers.mjs"
   },
   "engines": {
     "node": ">=18"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "codemirror": "5.65.20",
     "jsdom": "^26.1.0"
   }

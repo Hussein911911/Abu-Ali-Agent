@@ -39,7 +39,21 @@ try {
   check('migration gate returns permission only, never server secrets', migrationGrant.authorized && migrationGrant.userId === 'user-a' && Object.keys(migrationGrant).sort().join(',') === 'authorized,expiresAt,userId');
   check('migration gate retains mandatory limiter', (await req('migration/authorize', post({}), { ...migrationEnabled, API_RATE_LIMITER: undefined })).status === 503);
   const cfg = await req('config'); const text = await cfg.text();
-  check('bootstrap only advertises server capability, never keys or OAuth secret', text.includes('groq') && !text.includes(env.GROQ_API_KEY) && !text.includes(env.GITHUB_CLIENT_SECRET));
+  check('public bootstrap never exposes server provider flags or secrets', !text.includes('serverProviders') && !text.includes(env.GROQ_API_KEY) && !text.includes(env.GITHUB_CLIENT_SECRET));
+  check('provider status requires authenticated session', (await req('providers/status')).status === 401);
+  const availability = await req('providers/status', { headers: { Authorization: 'Bearer test-jwt' } });
+  const providerFlags = await availability.json();
+  check('provider status returns exactly three boolean flags', JSON.stringify(providerFlags) === JSON.stringify({ groq: true, openrouter: false, gemini: false }) || (Object.keys(providerFlags).sort().join(',') === 'gemini,groq,openrouter' && providerFlags.groq === true && providerFlags.gemini === false && providerFlags.openrouter === false));
+  check('authenticated provider status uses no-store', availability.headers.get('Cache-Control') === 'no-store');
+  const overrideRequest = post({ model: 'test-model' }); overrideRequest.headers['X-Provider-Key'] = 'personal-override-test-secret';
+  const overrideResult = await req('ai/groq/chat/completions', overrideRequest);
+  check('personal override wins over configured server default', seenOptions.headers.Authorization === 'Bearer personal-override-test-secret');
+  check('override responses expose neither selected nor server key', !(await overrideResult.text()).includes(env.GROQ_API_KEY));
+  check('missing both keys fails safely', (await req('ai/groq/chat/completions', post({}), { ...env, GROQ_API_KEY: '' })).status === 503);
+  for (const [provider, name, route] of [['gemini','GEMINI_API_KEY','models/test:generateContent'], ['openrouter','OPENROUTER_API_KEY','chat/completions']]) {
+    const r = await req(`ai/${provider}/${route}`, post({ model: 'test-model', contents: [] }), { ...env, [name]: 'test-provider-env-key' });
+    check(`${provider} inference accepts server key without a personal key`, r.status === 200 && (seenOptions.headers['x-goog-api-key'] || seenOptions.headers.Authorization) === (provider === 'gemini' ? 'test-provider-env-key' : 'Bearer test-provider-env-key'));
+  }
   check('API uses no-store', cfg.headers.get('Cache-Control') === 'no-store');
   check('unauthenticated shared key access denied', (await req('ai/groq/models')).status === 401);
   check('missing distributed limiter fails closed', (await req('ai/groq/models', {}, { ...env, API_RATE_LIMITER: undefined })).status === 503);

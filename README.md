@@ -177,3 +177,13 @@ and offers copy plus a local-only credential purge. It never exports server
 secrets or auth sessions. See the temporary migration section in
 [SECURITY.md](SECURITY.md) for the three enablement variables, prerequisites,
 source precedence and post-migration disable/purge steps.
+
+### Database schema / RLS audit and standalone reconciliation
+
+See [the audit report](docs/SUPABASE_AUDIT.md) and the single paste-ready
+[reconciliation SQL](supabase/migrations/20261204_schema_rls_reconciliation.sql).
+It preserves the existing JSON-backed connectors, handoffs and memories, repairs
+table grants/RLS, and adds optional profiles, metadata-only auditing and version
+support. Read the report before running it; production was audited read-only,
+not modified by this task. `npm run test:schema` tests the whole script on isolated
+PostgreSQL, including repeat execution and two-user security boundaries.

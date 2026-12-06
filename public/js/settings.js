@@ -1,3 +1,4 @@
+import { providerAvailable, providerStatusLabel, refreshProviderStatus } from './provider-access.js';
 import { mountMigrationPanel } from './migration-export.js';
 import { runtime, maskKey } from './security.js';
 import { safeError } from './store.js';
@@ -32,7 +33,7 @@ function keyCard(id) {
         <button class="icon-btn key-eye" title="Show / hide">${icon('eye')}</button>
         <button class="btn btn-blue btn-sm key-test">Test</button>
       </div>
-      <div class="provider-status">${val ? '<span class="ok-dot"></span> Key saved' : '<span class="muted-dot"></span> No key yet'}</div>
+      <div class="provider-status"><span class="${providerAvailable(id) ? 'ok-dot' : 'muted-dot'}"></span> ${esc(providerStatusLabel(id))}</div>
     </div>`;
 }
 
@@ -46,7 +47,8 @@ export function renderSettingsView(root) {
 
       <section class="card settings-card">
         <h2>${icon('bolt')} AI Providers</h2>
-        <p class="card-sub">Keys are stored on this device${s.sync.syncKeys ? ' and synced to your private Supabase row' : ''}. Chat works with any one of them — switch models instantly from the chat header.</p>
+        <button class="btn btn-ghost btn-sm refresh-providers">Refresh Server Status</button>
+        <p class="card-sub">Use Cloudflare server providers without entering a browser key. A personal key is optional and overrides the server default for your requests. Personal keys are stored on this device${s.sync.syncKeys ? ' and synced to your private Supabase row' : ''}.</p>
         <div class="providers-grid">${Object.keys(PROVIDERS).map(keyCard).join('')}</div>
         <div class="settings-row">
           <label class="field-label">Default provider &amp; model</label>
@@ -160,6 +162,13 @@ export function renderSettingsView(root) {
 
   offs.push(mountMigrationPanel(root.querySelector('.settings-view')));
 
+  const updateProviderBadges = () => root.querySelectorAll('.provider-card').forEach(card => {
+    const id = card.dataset.provider;
+    card.querySelector('.provider-status').innerHTML = `<span class="${providerAvailable(id) ? 'ok-dot' : 'muted-dot'}"></span> ${esc(providerStatusLabel(id))}`;
+  });
+  offs.push(on('providers', updateProviderBadges));
+  root.querySelector('.refresh-providers').addEventListener('click', () => refreshProviderStatus());
+
   /* ---------- provider keys ---------- */
   root.querySelectorAll('.provider-card').forEach((card) => {
     const id = card.dataset.provider;
@@ -169,7 +178,7 @@ export function renderSettingsView(root) {
       if (input.value.startsWith('••••')) return;
       setSettings({ keys: { [id]: input.value.trim() } });
       input.value = maskKey(state.settings.keys[id]);
-      status.innerHTML = input.value.trim() ? '<span class="ok-dot"></span> Key saved' : '<span class="muted-dot"></span> No key yet';
+      updateProviderBadges();
     });
     card.querySelector('.key-eye').addEventListener('click', () => {
       input.value = maskKey(state.settings.keys[id]);

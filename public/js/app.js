@@ -1,3 +1,4 @@
+import { refreshProviderStatus, resetProviderStatus } from './provider-access.js';
 import { runtime } from './security.js';
 /**
  * Abu Ali Studio — app shell & bootstrap.
@@ -87,7 +88,7 @@ async function applyServerConfig() {
       const ct = res.headers.get('Content-Type') || '';
       if (!/json/i.test(ct)) continue; // SPA fallback HTML → not a config
       const cfg = await res.json();
-      Object.assign(runtime, { publicMode: !!cfg.publicMode, serverProviders: cfg.serverProviders || [], githubOAuth: !!cfg.githubOAuth });
+      Object.assign(runtime, { publicMode: !!cfg.publicMode, githubOAuth: !!cfg.githubOAuth });
       const patch = {};
       if (cfg.supabaseUrl && (cfg.publicMode || !state.settings.supabase.url)) patch.url = cfg.supabaseUrl;
       if (cfg.supabaseKey && (cfg.publicMode || !state.settings.supabase.anonKey)) patch.anonKey = cfg.supabaseKey;
@@ -101,6 +102,7 @@ async function boot() {
   load();
   await applyServerConfig();
   if (runtime.publicMode && !state.session) setSession(null, true);
+  await refreshProviderStatus();
   window.addEventListener('storage', e => { if (e.key === 'abu-ali-studio:session') location.reload(); });
 
   document.getElementById('brand-mark').innerHTML = LOGO_SVG;
@@ -112,7 +114,7 @@ async function boot() {
   });
 
   on('sync', (s) => { lastSyncState = s; renderSyncPill(); });
-  on('session', () => { renderSyncPill(); switchTab('settings'); });
+  on('session', () => { resetProviderStatus(); renderSyncPill(); switchTab('settings'); void refreshProviderStatus(); });
   setInterval(renderSyncPill, 30_000);
 
   window.addEventListener('studio:navigate', (e) => switchTab(e.detail));
