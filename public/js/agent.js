@@ -1,3 +1,4 @@
+import { providerAvailable } from './provider-access.js';
 import { runtime } from './security.js';
 /**
  * أبو علي (Abu Ali) — the unified agent.
@@ -40,7 +41,7 @@ export const AGENT_STAGES = {
   running: 'أبو علي يشغّل الأداة…',
 };
 
-export const hasKey = (p) => (runtime.serverProviders.includes(p) || !!(state.settings.keys || {})[p]);
+export const hasKey = (p) => providerAvailable(p);
 export const configuredProviders = () => ['groq', 'gemini', 'openrouter'].filter(hasKey);
 
 function pickModel(provider, kind) {

@@ -1,3 +1,5 @@
+import { serverProviderAvailable } from './provider-access.js';
+import { ensureFreshToken } from './supabase.js';
 import { runtime, scrub } from './security.js';
 // Public deployments always use the same-origin authenticated gateway, including BYOK.
 async function fetch(url, options = {}) {
@@ -5,15 +7,17 @@ async function fetch(url, options = {}) {
   const provider = Object.keys(PROVIDERS).find(p => url.startsWith(PROVIDERS[p].base + '/'));
   if (!provider) throw new Error('Provider route denied');
   if (!state.session?.access_token) throw new Error('Sign in before using AI.');
+  const session = await ensureFreshToken();
   const h = new Headers(options.headers || {});
+  const supplied = h.get('x-goog-api-key') || h.get('Authorization')?.replace(/^Bearer\s+/i, '');
   h.delete('Authorization'); h.delete('x-goog-api-key'); h.delete('HTTP-Referer');
-  h.set('Authorization', `Bearer ${state.session.access_token}`);
-  const own = state.settings.keys[provider];
+  h.set('Authorization', `Bearer ${session.access_token}`);
+  const own = supplied && supplied !== 'server-managed' ? supplied : state.settings.keys[provider];
   if (own) h.set('X-Provider-Key', own);
   const path = url.slice(PROVIDERS[provider].base.length);
   return globalThis.fetch(`/api/ai/${provider}${path}`, { ...options, headers: h });
 }
-const providerKey = p => runtime.serverProviders.includes(p) ? 'server-managed' : state.settings.keys[p];
+const providerKey = p => state.settings.keys[p]?.trim() || (serverProviderAvailable(p) ? 'server-managed' : '');
 /**
  * Multi-provider AI chat with SSE streaming.
  * Public mode uses the same-origin authenticated Pages gateway. Local personal
@@ -303,7 +307,7 @@ async function streamGemini({ key, model, system, messages, signal, onToken }) {
 /** Cheap key validation via the provider's models endpoint. */
 export async function testProvider(provider, key) {
   const p = PROVIDERS[provider];
-  key = providerKey(provider) || key;
+  key = key || providerKey(provider);
   if (!key) throw new Error('Enter a key first.');
   if (provider === 'gemini') {
     const res = await fetch(`${p.base}/models?pageSize=1`, { headers: { 'x-goog-api-key': key }, signal: timeoutSignal(REQUEST_TIMEOUT) });

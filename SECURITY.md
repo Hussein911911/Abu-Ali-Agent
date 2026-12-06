@@ -18,9 +18,16 @@ In **Cloudflare Pages → Settings → Variables and Secrets**, set:
   The server verifies every protected request at that project's `/auth/v1/user`;
   it never trusts a client-supplied user ID, decoded-but-unverified JWT, or auth URL.
 - Optional `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`: encrypted server
-  secrets. `/api/config` advertises only provider names, never their values. If no
-  server key is set, an authenticated user's own key can be supplied via the
-  proxy's `X-Provider-Key` header. Shared server keys take precedence.
+  secrets. Authenticated `/api/providers/status` returns only three availability
+  booleans (no secrets); public `/api/config` does not advertise provider availability.
+  A signed-in user's optional personal `X-Provider-Key` takes precedence; otherwise
+  inference falls back to the encrypted server key. Status and inference both
+  require verified Supabase identity and the configured rate limiter. Availability
+  means a key is configured, not that upstream quota/model access is guaranteed.
+  The frontend refreshes capabilities on boot and session changes, clears them
+  on logout, and offers a manual retry in Settings. Flags are never synced as keys.
+  Chat, Builder, and vision share this access check. Standalone Images continues
+  to use Pollinations and its separate optional credentials unchanged.
 - For GitHub OAuth: `GITHUB_CLIENT_ID`, encrypted `GITHUB_CLIENT_SECRET`, encrypted
   `SESSION_SECRET` (at least 32 high-entropy characters generated outside chat).
   Register the exact callback URL:

@@ -68,7 +68,10 @@ async function seal(env, value, decrypt = false) {
 const setCookie = (name, value, age) => `${name}=${value}; HttpOnly; Secure; SameSite=Lax; Path=/api; Max-Age=${age}`;
 // Scrub before bytes leave the gateway, including error events inside HTTP-200 SSE.
 function cleanPayload(value, secret) {
-  if (typeof value === 'string') return value.split(secret).join('[REDACTED]');
+  if (typeof value === 'string') {
+    for (const key of (Array.isArray(secret) ? secret : [secret])) if (key) value = value.split(key).join('[REDACTED]');
+    return value;
+  }
   if (Array.isArray(value)) return value.map(v => cleanPayload(v, secret));
   if (value && typeof value === 'object') {
     if (value.error) return { error: { message: 'Provider request failed' } };
@@ -107,7 +110,7 @@ export async function onRequest({ request, env }) {
     if (request.method === 'GET' && path === '/api/health') return json({ ok: true });
     if (request.method === 'GET' && path === '/api/config') return json({
       publicMode: true, supabaseUrl: env.SUPABASE_URL || bootstrap.supabaseUrl, supabaseKey: publicKey(env.SUPABASE_ANON_KEY || bootstrap.supabaseKey),
-      serverProviders: Object.keys(KEYS).filter(p => !!env[KEYS[p]]), githubOAuth: !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.SESSION_SECRET),
+      githubOAuth: !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.SESSION_SECRET),
     });
     if (Number(request.headers.get('Content-Length')) > 512000) return failure(413, 'REQUEST_TOO_LARGE');
     if (request.method !== 'GET' && request.method !== 'POST') return failure(405, 'METHOD_NOT_ALLOWED');
@@ -128,6 +131,9 @@ export async function onRequest({ request, env }) {
     const uid = await identity(request, env);
     if (!uid) return failure(401, 'SIGN_IN_REQUIRED');
     if (!await limited(env, `user:${uid}`)) return json({ error: 'RATE_LIMITED' }, 429, { 'Retry-After': '60' });
+    if (path === '/api/providers/status' && request.method === 'GET') {
+      return json(Object.fromEntries(Object.entries(KEYS).map(([provider, key]) => [provider, !!env[key]?.trim()])));
+    }
     // Temporary opt-in owner gate. Never returns server environment secrets.
     if (path === '/api/migration/authorize' && request.method === 'POST') {
       const expires = Date.parse(env.MIGRATION_EXPORT_UNTIL || '');
@@ -162,7 +168,7 @@ export async function onRequest({ request, env }) {
     const [, provider, route] = match;
     const allowed = provider === 'gemini' ? /^(?:models|models\/[\w.%-]+:(?:streamGenerateContent|generateContent))$/ : /^(?:models|chat\/completions|auth\/key)$/;
     if (!allowed.test(route) || (request.method === 'GET') !== ['models', 'auth/key'].includes(route)) return failure(400, 'INVALID_AI_ROUTE');
-    const key = env[KEYS[provider]] || request.headers.get('X-Provider-Key');
+    const key = request.headers.get('X-Provider-Key')?.trim() || env[KEYS[provider]]?.trim();
     if (!key) return failure(503, 'PROVIDER_NOT_CONFIGURED');
     const b = request.method === 'POST' ? await bodyJSON(request) : null;
     if (b) {
@@ -174,7 +180,7 @@ export async function onRequest({ request, env }) {
     if (!res.ok) return failure(res.status === 429 ? 429 : 502, 'PROVIDER_REQUEST_FAILED');
     // No upstream headers, token metadata or raw errors forwarded.
     if (route === 'auth/key') { await res.body?.cancel(); return json({ ok: true }); }
-    return await safeProviderResponse(res, key);
+    return await safeProviderResponse(res, [key, ...Object.values(KEYS).map(name => env[name]).filter(Boolean)]);
   } catch (e) {
     return failure(e?.message === 'TOO_LARGE' ? 413 : e?.message === 'BAD_BODY' || e instanceof SyntaxError ? 400 : 503, 'REQUEST_REJECTED');
   }

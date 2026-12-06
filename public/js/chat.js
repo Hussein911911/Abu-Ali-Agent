@@ -1,3 +1,4 @@
+import { AI_PROVIDERS, providerAvailable } from './provider-access.js';
 import { safeError } from './store.js';
 /**
  * Chat view + reusable chat panel engine.
@@ -366,7 +367,7 @@ export function renderChatPanel(root, opts = {}) {
   }
 
   function renderEmpty() {
-    const hasKey = Object.values(state.settings.keys || {}).some(Boolean);
+    const hasKey = AI_PROVIDERS.some(providerAvailable);
     if (mode === 'build') {
       messagesEl.innerHTML = `
         <div class="chat-empty">
@@ -403,6 +404,8 @@ export function renderChatPanel(root, opts = {}) {
     scrollBottom(true);
   }
   renderMessages();
+  offs.push(on('providers', () => { if (!streaming && !destroyed && (!conv || !messagesFor(conv.id).length)) renderEmpty(); }));
+  offs.push(on('settings', () => { if (!streaming && !destroyed && (!conv || !messagesFor(conv.id).length)) renderEmpty(); }));
 
   // Re-render on external changes (sync pulls, other panels) — never mid-stream.
   offs.push(on('messages', () => { if (!streaming && !destroyed) { conv = resolveConversation() || conv; renderMessages(); } }));

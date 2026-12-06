@@ -1,3 +1,4 @@
+import { providerAvailable } from './provider-access.js';
 import { runtime } from './security.js';
 /**
  * أبو علي — modular toolset.
@@ -28,7 +29,7 @@ export const TOOL_IDS = Object.keys(TOOLS);
 
 /* ---------------- shared utilities ---------------- */
 
-const hasKey = (p) => (runtime.serverProviders.includes(p) || !!(state.settings.keys || {})[p]);
+const hasKey = (p) => providerAvailable(p);
 
 function combinedSignal(a, b) {
   if (!a) return b;
