@@ -14,7 +14,8 @@ development server; it is not a substitute for Pages Functions.
 In **Cloudflare Pages → Settings → Variables and Secrets**, set:
 
 - `SUPABASE_URL`, `SUPABASE_ANON_KEY`: the Auth project URL and **publishable/anon**
-  key, never service_role. Defaults are the existing public bootstrap config.
+  key, never service_role. Pages runtime requires these deployment env values;
+  bundled historical credentials are not a production fallback.
   The server verifies every protected request at that project's `/auth/v1/user`;
   it never trusts a client-supplied user ID, decoded-but-unverified JWT, or auth URL.
 - Optional `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`: encrypted server
@@ -224,3 +225,11 @@ route are intentional; keys, auth URLs, response bodies and tokens are never
 returned. A healthy check does not authenticate a user or verify provider quota.
 See [AUTH_HEALTH_DIAGNOSTICS.md](docs/AUTH_HEALTH_DIAGNOSTICS.md) for the contract
 and the bounded one-time frontend refresh behavior on session rejection.
+
+## Cloudflare-owned browser configuration
+
+Public deployments use ephemeral `/api/config` values for all Supabase login,
+refresh, sync and storage calls. Account/device settings cannot override them.
+Settings displays the effective values read-only; sign-in reloads server config.
+See [CLOUDFLARE_RUNTIME.md](docs/CLOUDFLARE_RUNTIME.md). Local development retains
+its existing settings-based configuration.

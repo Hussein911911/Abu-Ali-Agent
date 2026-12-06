@@ -40,6 +40,7 @@ function keyCard(id) {
 export function renderSettingsView(root) {
   const s = state.settings;
   const sess = state.session;
+  const deployedSupabase = sb.sbConfig();
   const offs = [];
 
   root.innerHTML = `
@@ -75,12 +76,12 @@ export function renderSettingsView(root) {
 
       <section class="card settings-card">
         <h2>${icon('cloud')} Supabase Cloud Sync</h2>
-        <p class="card-sub">Your projects, chats, images and settings sync automatically to your own Supabase project (<code>hqrprutdylqjjhceprxk</code>). Sign in once — everything else is automatic.</p>
+        <p class="card-sub">${runtime.publicMode ? 'Cloudflare manages the project URL and public key. Saved device/account settings cannot override them. ' : ''}Your projects, chats, images and settings sync automatically to your own Supabase project (<code>hqrprutdylqjjhceprxk</code>). Sign in once — everything else is automatic.</p>
         <div class="settings-grid-2">
           <label class="field"><span class="field-label">Project URL</span>
-            <input class="inp sb-url" value="${esc(s.supabase.url)}" placeholder="https://xxxx.supabase.co" spellcheck="false"></label>
+            <input class="inp sb-url" value="${esc(deployedSupabase.url)}" placeholder="https://xxxx.supabase.co" spellcheck="false"></label>
           <label class="field"><span class="field-label">Publishable / anon key</span>
-            <input class="inp sb-key" value="${esc(maskKey(s.supabase.anonKey))}" placeholder="sb_publishable_… or eyJ…" spellcheck="false"></label>
+            <input class="inp sb-key" value="${esc(maskKey(deployedSupabase.key))}" placeholder="sb_publishable_… or eyJ…" spellcheck="false"></label>
           <label class="field"><span class="field-label">Email</span>
             <input class="inp sb-email" type="email" value="${esc(s.supabase.email)}" placeholder="you@example.com" autocomplete="username"></label>
           <label class="field"><span class="field-label">Password</span>
@@ -259,13 +260,13 @@ export function renderSettingsView(root) {
   offs.push(on('session', () => renderSbStatus()));
 
   function persistSbFields() {
-    setSettings({ supabase: { url: sbUrl.value.trim(), anonKey: sbKey.value.startsWith('••••') ? state.settings.supabase.anonKey : sbKey.value.trim(), email: sbEmail.value.trim() } });
+    setSettings({ supabase: runtime.publicMode ? { email: sbEmail.value.trim() } : { url: sbUrl.value.trim(), anonKey: sbKey.value.startsWith('••••') ? state.settings.supabase.anonKey : sbKey.value.trim(), email: sbEmail.value.trim() } });
   }
   [sbUrl, sbKey, sbEmail].forEach((el) => el.addEventListener('change', persistSbFields));
 
   async function doAuth(kind) {
     persistSbFields();
-    if (!sb.sbReady()) { toast('Enter the project URL and key first', 'error'); return; }
+    if (!runtime.publicMode && !sb.sbReady()) { toast('Enter the project URL and key first', 'error'); return; }
     const email = sbEmail.value.trim();
     const pass = sbPass.value;
     if (!email || !pass) { toast('Enter email and password', 'error'); return; }

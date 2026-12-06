@@ -1,3 +1,4 @@
+import { loadServerConfig } from './runtime-config.js';
 import { refreshProviderStatus, resetProviderStatus } from './provider-access.js';
 import { runtime } from './security.js';
 /**
@@ -77,6 +78,12 @@ function renderSyncPill() {
 }
 
 async function applyServerConfig() {
+  if (runtime.publicMode) {
+    // Never silently replace deployment config with static/local/account values.
+    try { await loadServerConfig(); }
+    catch { runtime.serverSupabase = Object.freeze({ url: '', key: '' }); }
+    return;
+  }
   // Two bootstrap sources, tried in order:
   //  1. api/config  — the local Node server (reads git-ignored data/config.json)
   //  2. config.json — static file shipped with the app (Cloudflare Pages / any

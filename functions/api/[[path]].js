@@ -1,4 +1,3 @@
-import bootstrap from '../../lib/bootstrap.js';
 // Pages Functions: fixed upstreams, verified Supabase identity, no shared-secret anonymous access.
 const BASES = { groq: 'https://api.groq.com/openai/v1', openrouter: 'https://openrouter.ai/api/v1', gemini: 'https://generativelanguage.googleapis.com/v1beta' };
 const KEYS = { groq: 'GROQ_API_KEY', openrouter: 'OPENROUTER_API_KEY', gemini: 'GEMINI_API_KEY' };
@@ -41,8 +40,8 @@ async function upstream(url, options = {}, ms = 30000, scope = 'UPSTREAM') {
 // Shared by identity and diagnostics; never derive an auth destination from
 // client headers, request payloads, or unverified JWT claims.
 function authConfig(env) {
-  const authURL = String(env.SUPABASE_URL || bootstrap.supabaseUrl).trim().replace(/\/+$/, '').replace(/\/(?:rest|auth|storage)\/v1$/, '');
-  const apikey = String(env.SUPABASE_ANON_KEY || bootstrap.supabaseKey).trim();
+  const authURL = String(env.SUPABASE_URL || '').trim().replace(/\/+$/, '').replace(/\/(?:rest|auth|storage)\/v1$/, '');
+  const apikey = String(env.SUPABASE_ANON_KEY || '').trim();
   let parsed;
   try { parsed = new URL(authURL); } catch { throw new GatewayError('AUTH_NOT_CONFIGURED'); }
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/' || !apikey) throw new GatewayError('AUTH_NOT_CONFIGURED');
@@ -179,7 +178,7 @@ export async function onRequest({ request, env }) {
     const url = new URL(request.url); const path = url.pathname;
     if (request.method === 'GET' && path === '/api/health') return await health(env);
     if (request.method === 'GET' && path === '/api/config') return json({
-      publicMode: true, supabaseUrl: env.SUPABASE_URL || bootstrap.supabaseUrl, supabaseKey: publicKey(String(env.SUPABASE_ANON_KEY || bootstrap.supabaseKey).trim()),
+      publicMode: true, supabaseUrl: env.SUPABASE_URL || '', supabaseKey: publicKey(String(env.SUPABASE_ANON_KEY || '').trim()),
       githubOAuth: !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.SESSION_SECRET),
     });
     if (Number(request.headers.get('Content-Length')) > 512000) return failure(413, 'REQUEST_TOO_LARGE');

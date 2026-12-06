@@ -1,3 +1,5 @@
+import { runtime } from './security.js';
+import { loadServerConfig } from './runtime-config.js';
 import { safeError } from './store.js';
 /**
  * Minimal Supabase client built on fetch (no external SDK).
@@ -7,6 +9,7 @@ import { safeError } from './store.js';
 import { state, setSession, sessionEpoch } from './store.js';
 
 export function sbConfig() {
+  if (runtime.publicMode) return runtime.serverSupabase || { url: '', key: '' };
   const s = state.settings.supabase || {};
   return {
     url: String(s.url || '').trim().replace(/\/+$/, '').replace(/\/(?:rest|auth|storage)\/v1$/, ''),
@@ -48,6 +51,7 @@ function normalizeSession(j) {
 }
 
 export async function signIn(email, password) {
+  if (runtime.publicMode) await loadServerConfig();
   const { url } = sbConfig();
   const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
     method: 'POST', headers: authHeaders(), body: JSON.stringify({ email, password }),
@@ -59,6 +63,7 @@ export async function signIn(email, password) {
 }
 
 export async function signUp(email, password) {
+  if (runtime.publicMode) await loadServerConfig();
   const { url } = sbConfig();
   const res = await fetch(`${url}/auth/v1/signup`, {
     method: 'POST', headers: authHeaders(), body: JSON.stringify({ email, password }),
