@@ -1,3 +1,5 @@
+import { runtime } from './security.js';
+import { safeError } from './store.js';
 /**
  * GitHub persistence: auto-create repos and push project files via the
  * REST API (CORS-enabled). Uses a personal access token you store in
@@ -24,10 +26,11 @@ function ghHeaders() {
 }
 
 async function gh(path, { method = 'GET', body, signal } = {}) {
-  const res = await fetch(`${API}${path}`, {
-    method,
-    headers: { ...ghHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
+  const oauth = runtime.publicMode && runtime.githubOAuth && !state.settings.github.token;
+  const res = await fetch(oauth ? '/api/github/request' : `${API}${path}`, {
+    method: oauth ? 'POST' : method,
+    headers: { ...(oauth ? { Authorization: `Bearer ${state.session?.access_token || ''}`, 'Content-Type': 'application/json' } : ghHeaders()), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: oauth ? JSON.stringify({ path, method, body }) : body ? JSON.stringify(body) : undefined,
     signal,
   });
   if (res.status === 204) return null;
@@ -37,9 +40,9 @@ async function gh(path, { method = 'GET', body, signal } = {}) {
     let msg = j?.message || `GitHub request failed (${res.status})`;
     if (res.status === 401) msg = 'GitHub token is invalid or expired — update it in Settings.';
     if (res.status === 403 && /rate limit/i.test(msg)) msg = 'GitHub API rate limit reached — try again later.';
-    const err = new Error(msg);
+    const err = new Error(safeError(msg));
     err.status = res.status;
-    err.data = j;
+
     throw err;
   }
   return j;

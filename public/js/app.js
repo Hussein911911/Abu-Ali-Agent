@@ -1,7 +1,8 @@
+import { runtime } from './security.js';
 /**
  * Abu Ali Studio — app shell & bootstrap.
  */
-import { state, load, on, setUI, setSettings, flushSave } from './store.js';
+import { state, load, on, setUI, setSettings, setSession, flushSave } from './store.js';
 import { esc, timeAgo } from './util.js';
 import { icon, LOGO_SVG } from './icons.js';
 import { toast } from './ui.js';
@@ -52,7 +53,7 @@ export function switchTab(tab) {
   try {
     currentCleanup = VIEWS[tab](view) || null;
   } catch (e) {
-    console.error(`[app] failed to render ${tab}`, e);
+    console.error(`[app] failed to render ${tab}`, '[details suppressed]');
     view.innerHTML = `<div class="view-error">${icon('alert')}<p>Something went wrong rendering this view.</p><pre>${esc(e.message)}</pre></div>`;
   }
 }
@@ -86,11 +87,12 @@ async function applyServerConfig() {
       const ct = res.headers.get('Content-Type') || '';
       if (!/json/i.test(ct)) continue; // SPA fallback HTML → not a config
       const cfg = await res.json();
+      Object.assign(runtime, { publicMode: !!cfg.publicMode, serverProviders: cfg.serverProviders || [], githubOAuth: !!cfg.githubOAuth });
       const patch = {};
-      if (cfg.supabaseUrl && !state.settings.supabase.url) patch.url = cfg.supabaseUrl;
-      if (cfg.supabaseKey && !state.settings.supabase.anonKey) patch.anonKey = cfg.supabaseKey;
+      if (cfg.supabaseUrl && (cfg.publicMode || !state.settings.supabase.url)) patch.url = cfg.supabaseUrl;
+      if (cfg.supabaseKey && (cfg.publicMode || !state.settings.supabase.anonKey)) patch.anonKey = cfg.supabaseKey;
       if (Object.keys(patch).length) setSettings({ supabase: patch });
-      if (cfg.supabaseUrl) return; // found a real config source
+      if (cfg.publicMode || cfg.supabaseUrl) return; // found a real config source
     } catch { /* try the next source */ }
   }
 }
@@ -98,6 +100,8 @@ async function applyServerConfig() {
 async function boot() {
   load();
   await applyServerConfig();
+  if (runtime.publicMode && !state.session) setSession(null, true);
+  window.addEventListener('storage', e => { if (e.key === 'abu-ali-studio:session') location.reload(); });
 
   document.getElementById('brand-mark').innerHTML = LOGO_SVG;
   document.getElementById('btn-settings').innerHTML = icon('gear');
@@ -108,7 +112,7 @@ async function boot() {
   });
 
   on('sync', (s) => { lastSyncState = s; renderSyncPill(); });
-  on('session', renderSyncPill);
+  on('session', () => { renderSyncPill(); switchTab('settings'); });
   setInterval(renderSyncPill, 30_000);
 
   window.addEventListener('studio:navigate', (e) => switchTab(e.detail));

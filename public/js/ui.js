@@ -1,8 +1,10 @@
+import { safeError } from './store.js';
 /** Toasts, modals, popovers, confirm/prompt dialogs. */
 import { esc, uuid } from './util.js';
 import { icon } from './icons.js';
 
 export function toast(message, type = 'info', ms = 3800) {
+  message = safeError(message);
   const root = document.getElementById('toasts');
   if (!root) return;
   const el = document.createElement('div');

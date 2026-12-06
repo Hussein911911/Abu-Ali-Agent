@@ -1,3 +1,4 @@
+import { safeError } from './store.js';
 /**
  * Chat view + reusable chat panel engine.
  * The same panel powers the Chat tab and the Builder's prompt side.
@@ -104,6 +105,7 @@ export function renderChatPanel(root, opts = {}) {
   let streaming = false;
   let destroyed = false;
   const offs = [];
+  offs.push(on('session', () => { controller?.abort(); destroyed = true; root.replaceChildren(); }));
 
   function resolveConversation() {
     if (mode === 'build') {
@@ -262,7 +264,7 @@ export function renderChatPanel(root, opts = {}) {
   }
 
   function showError(msg) {
-    errorText.textContent = msg;
+    errorText.textContent = safeError(msg);
     errorBar.hidden = false;
   }
   function hideError() { errorBar.hidden = true; }
@@ -480,14 +482,15 @@ export function renderChatPanel(root, opts = {}) {
       const artifacts = extractCodeArtifacts(text);
       if (artifacts.found) applyCode(artifacts, { streaming: true });
     } catch (e) {
-      console.error('[builder] live code apply failed', e);
+      console.error('[builder] live code apply failed', '[details suppressed]');
     }
   }, 1000);
 
   function applyCode(artifacts, meta) {
+    if (destroyed) return;
     if (opts.onCode) {
       try { opts.onCode(artifacts, meta); }
-      catch (e) { console.error('[builder] code apply failed', e); toast(`Could not apply code: ${e.message}`, 'error', 5000); }
+      catch (e) { console.error('[builder] code apply failed', '[details suppressed]'); toast(`Could not apply code: ${e.message}`, 'error', 5000); }
       return;
     }
     // Chat-mode code tool: save artifacts into this conversation's project.
@@ -663,9 +666,10 @@ export function renderChatPanel(root, opts = {}) {
             }
           }
           const onToken = (t) => {
+            if (destroyed) return;
             if (!firstToken) { firstToken = true; setAgentStatus(route === 'code' ? 'working' : 'writing', engineLabel); }
             acc += t;
-            try { paintBubble(); } catch (e) { console.error('[chat] paint failed', e); }
+            try { paintBubble(); } catch (e) { console.error('[chat] paint failed', '[details suppressed]'); }
             persistPartial();
             if (route === 'code') streamPreview(acc);
           };
@@ -782,7 +786,7 @@ export function renderChatPanel(root, opts = {}) {
       const reason = err.code === 'RATE_LIMIT'
         ? 'وصلت حد الصور المجاني — انتظر شوية أو أضف مفتاح Pollinations من الإعدادات.'
         : (err.message || 'صار خطأ غير متوقع.');
-      patchRow('images', record.id, { status: err.code === 'RATE_LIMIT' ? 'rate' : 'error', error: err.message });
+      patchRow('images', record.id, { status: err.code === 'RATE_LIMIT' ? 'rate' : 'error', error: safeError(err) });
       patchRow('messages', assistant.id, { content: `أنا أبو علي — ما كدرت أرسم الصورة هسه. ${reason}` });
       toast(reason, 'warn', 5000);
     }

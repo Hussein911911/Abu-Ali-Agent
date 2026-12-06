@@ -1,8 +1,23 @@
+import { runtime, scrub } from './security.js';
+// Public deployments always use the same-origin authenticated gateway, including BYOK.
+async function fetch(url, options = {}) {
+  if (!runtime.publicMode) return globalThis.fetch(url, options);
+  const provider = Object.keys(PROVIDERS).find(p => url.startsWith(PROVIDERS[p].base + '/'));
+  if (!provider) throw new Error('Provider route denied');
+  if (!state.session?.access_token) throw new Error('Sign in before using AI.');
+  const h = new Headers(options.headers || {});
+  h.delete('Authorization'); h.delete('x-goog-api-key'); h.delete('HTTP-Referer');
+  h.set('Authorization', `Bearer ${state.session.access_token}`);
+  const own = state.settings.keys[provider];
+  if (own) h.set('X-Provider-Key', own);
+  const path = url.slice(PROVIDERS[provider].base.length);
+  return globalThis.fetch(`/api/ai/${provider}${path}`, { ...options, headers: h });
+}
+const providerKey = p => runtime.serverProviders.includes(p) ? 'server-managed' : state.settings.keys[p];
 /**
  * Multi-provider AI chat with SSE streaming.
- * Providers: Google Gemini, Groq, OpenRouter — all called directly from the
- * browser (each API supports CORS), so keys never leave your device except
- * to the provider itself (and optionally your private Supabase settings row).
+ * Public mode uses the same-origin authenticated Pages gateway. Local personal
+ * development supports direct BYOK; server-managed keys never enter this module.
  *
  * Model lists are curated for Dec 2026 and can be refreshed live from each
  * provider's /models endpoint, or extended with custom model IDs.
@@ -66,7 +81,7 @@ export function modelsFor(provider) {
 
 export async function fetchModels(provider) {
   const p = PROVIDERS[provider];
-  const key = state.settings.keys[provider];
+  const key = providerKey(provider);
   let ids = [];
   if (provider === 'gemini') {
     if (!key) throw new Error('Add your Gemini API key first.');
@@ -106,7 +121,7 @@ async function apiError(res) {
   if (res.status === 401 || res.status === 403) msg = `Invalid or unauthorized API key. ${msg}`;
   if (res.status === 429) msg = `Rate limit reached — wait a moment and retry. ${msg}`;
   if (res.status === 404) msg = `Model not found — pick another model or refresh the model list. ${msg}`;
-  const err = new Error(msg || `Request failed (${res.status})`);
+  const err = new Error(scrub(msg || `Request failed (${res.status})`, Object.values(state.settings.keys)));
   err.status = res.status;
   return err;
 }
@@ -147,7 +162,7 @@ const timeoutSignal = (ms) =>
 export async function streamChat({ provider, model, system, messages, signal, onToken }) {
   const p = PROVIDERS[provider];
   if (!p) throw new Error(`Unknown provider: ${provider}`);
-  const key = state.settings.keys[provider];
+  const key = providerKey(provider);
   if (!key) {
     const err = new Error(`No ${p.label} API key yet — add it in Settings → AI Providers (free).`);
     err.code = 'NO_KEY';
@@ -236,7 +251,7 @@ async function streamOpenAICompatible({ provider, key, model, system, messages, 
   let streamErr = null;
   let finishReason = null;
   await readSSE(res, (j) => {
-    if (j.error) { streamErr = new Error(j.error.message || JSON.stringify(j.error)); return; }
+    if (j.error) { streamErr = new Error('Provider stream failed; retry later.'); return; }
     const fr = j.choices?.[0]?.finish_reason;
     if (fr) finishReason = fr;
     const delta = j.choices?.[0]?.delta?.content;
@@ -273,7 +288,7 @@ async function streamGemini({ key, model, system, messages, signal, onToken }) {
   let streamErr = null;
   let finishReason = null;
   await readSSE(res, (j) => {
-    if (j.error) { streamErr = new Error(j.error.message || JSON.stringify(j.error)); return; }
+    if (j.error) { streamErr = new Error('Provider stream failed; retry later.'); return; }
     if (j.promptFeedback?.blockReason) { streamErr = new Error(`Blocked by safety filters: ${j.promptFeedback.blockReason}`); return; }
     const fr = j.candidates?.[0]?.finishReason;
     if (fr) finishReason = fr;
@@ -288,6 +303,7 @@ async function streamGemini({ key, model, system, messages, signal, onToken }) {
 /** Cheap key validation via the provider's models endpoint. */
 export async function testProvider(provider, key) {
   const p = PROVIDERS[provider];
+  key = providerKey(provider) || key;
   if (!key) throw new Error('Enter a key first.');
   if (provider === 'gemini') {
     const res = await fetch(`${p.base}/models?pageSize=1`, { headers: { 'x-goog-api-key': key }, signal: timeoutSignal(REQUEST_TIMEOUT) });
@@ -315,7 +331,7 @@ export async function testProvider(provider, key) {
 export async function visionAnalyze({ provider, model, imageDataUrl, prompt, system, signal }) {
   const p = PROVIDERS[provider];
   if (!p) throw new Error(`Unknown provider: ${provider}`);
-  const key = state.settings.keys[provider];
+  const key = providerKey(provider);
   if (!key) { const e = new Error(`No ${p.label} API key for vision.`); e.code = 'NO_KEY'; throw e; }
   const comma = imageDataUrl.indexOf(',');
   const meta = imageDataUrl.slice(0, comma);

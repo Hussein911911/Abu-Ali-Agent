@@ -3,13 +3,14 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Private single-user Personal AI Studio — AI chat, website builder with live preview, AI image generation, automatic GitHub + Supabase persistence.",
+  "description": "Private single-user Personal AI Studio \u2014 AI chat, website builder with live preview, AI image generation, automatic GitHub + Supabase persistence.",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
     "build": "node scripts/build.mjs",
     "smoke": "node scripts/smoke.mjs",
-    "vendor": "node scripts/vendor-codemirror.mjs"
+    "vendor": "node scripts/vendor-codemirror.mjs",
+    "test:security": "node scripts/security.mjs"
   },
   "engines": {
     "node": ">=18"

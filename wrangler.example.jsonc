@@ -1,0 +1,8 @@
+// Copy to wrangler.jsonc only after the private limiter Worker is deployed.
+// Or add the equivalent service binding in the Pages dashboard.
+{
+  "name": "abu-ali-agent",
+  "pages_build_output_dir": "public",
+  "compatibility_date": "2026-12-03",
+  "services": [{ "binding": "API_RATE_LIMITER", "service": "abu-ali-api-limiter" }]
+}

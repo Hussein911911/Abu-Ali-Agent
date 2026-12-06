@@ -1,3 +1,5 @@
+import { CONNECTOR_CATALOG } from './connectors.js';
+import { safeError } from './store.js';
 /**
  * Auto-sync engine: local-first, last-write-wins per row.
  * - Every mutation marks rows dirty; a debounced push upserts them.
@@ -6,7 +8,7 @@
  * - Settings sync as a single JSON row (key = 'app'), optionally including
  *   API keys so your devices share configuration. Sessions never sync.
  */
-import { state, meta, on, emit, save, putRow, defaultSettings } from './store.js';
+import { state, meta, sessionEpoch, on, emit, save, putRow, defaultSettings } from './store.js';
 import { deepMerge, deepClone, nowISO, debounce } from './util.js';
 import * as sb from './supabase.js';
 
@@ -47,12 +49,17 @@ export function stripSecrets(settings) {
   // Connector profiles sync (names/config/bindings) but secrets stay local
   // unless the user enabled key-sync — same policy as provider API keys.
   if (s.connectors?.profiles) {
-    s.connectors.profiles = s.connectors.profiles.map((p) => ({ ...p, secrets: {} }));
+    s.connectors.profiles = s.connectors.profiles.map((p) => {
+      const config = { ...p.config };
+      for (const f of CONNECTOR_CATALOG[p.type]?.fields || []) if (f.sensitive) config[f.key] = '';
+      return { ...p, config, secrets: {} };
+    });
   }
   return s;
 }
 
 async function pushSettings() {
+  const epoch = sessionEpoch;
   if (!meta.settingsDirty) return;
   const payload = state.settings.sync.syncKeys ? state.settings : stripSecrets(state.settings);
   await sb.rest('settings', {
@@ -61,11 +68,14 @@ async function pushSettings() {
     body: [{ user_id: state.session.user.id, key: 'app', value: payload }],
     prefer: 'resolution=merge-duplicates,return=minimal',
   });
+  if (epoch !== sessionEpoch) throw new Error('Session changed');
   meta.settingsDirty = false;
 }
 
 async function pullSettings() {
-  const rows = await sb.rest('settings', { query: '?select=*&key=eq.app&limit=1' });
+  const epoch = sessionEpoch;
+  const rows = await sb.rest('settings', { query: `?select=*&user_id=eq.${encodeURIComponent(state.session.user.id)}&key=eq.app&limit=1` });
+  if (epoch !== sessionEpoch) throw new Error('Session changed');
   const remote = rows?.[0];
   if (!remote) {
     // nothing in cloud yet → seed it
@@ -78,6 +88,7 @@ async function pullSettings() {
   if (remoteAt > localAt && remote.value) {
     // Remote is newer → adopt it (last-write-wins).
     const incoming = deepClone(remote.value);
+    incoming.sync = { ...incoming.sync, syncKeys: state.settings.sync.syncKeys };
     // Never lose local secrets when the cloud copy was synced without keys.
     if (!state.settings.sync.syncKeys) {
       incoming.keys = state.settings.keys;
@@ -87,15 +98,15 @@ async function pullSettings() {
       if (incoming.connectors?.profiles) {
         const localProfiles = state.settings.connectors?.profiles || [];
         incoming.connectors.profiles = incoming.connectors.profiles.map((p) => {
-          const hasRemote = p.secrets && Object.values(p.secrets).some(Boolean);
-          if (hasRemote) return p;
           const local = localProfiles.find((x) => x.id === p.id);
-          return { ...p, secrets: local?.secrets || {} };
+          const config = { ...p.config };
+          for (const f of CONNECTOR_CATALOG[p.type]?.fields || []) if (f.sensitive) config[f.key] = local?.config?.[f.key] || '';
+          return { ...p, config, secrets: local?.secrets || {} };
         });
       }
     }
     // Connection fields for THIS device stay local if remote left them empty.
-    if (!incoming.supabase?.url && state.settings.supabase.url) incoming.supabase = state.settings.supabase;
+    incoming.supabase = state.settings.supabase;
     state.settings = deepMerge(defaultSettings(), incoming);
     meta.settingsAt = remoteAt;
     meta.settingsDirty = false;
@@ -109,6 +120,7 @@ async function pullSettings() {
 export function mergeRemote(table, rows) {
   let changed = false;
   for (const remote of rows) {
+    if (remote.user_id && remote.user_id !== state.session?.user?.id) continue;
     const local = state[table].find((r) => r.id === remote.id);
     if (!local) {
       if (table === 'images') { remote.status = 'ready'; }
@@ -135,20 +147,24 @@ export async function syncNow(reason = 'manual') {
   if (reason === 'auto' && !state.settings.sync.enabled) return;
   if (syncing) { pending = true; return; }
   syncing = true;
+  const epoch = sessionEpoch;
+  const guard = () => { if (epoch !== sessionEpoch) throw new Error('Session changed'); };
   lastError = null;
   status('syncing');
   try {
-    await sb.ensureFreshToken();
+    await sb.ensureFreshToken(); guard();
 
     // 1) replay deletes
     const stillDeleted = [];
     for (const d of meta.deleted) {
-      try { await sb.deleteRemote(d.table, d.id); }
+      guard();
+      try { await sb.deleteRemote(d.table, d.id); guard(); }
       catch (e) {
         if (e.status && e.status >= 400 && e.status < 500 && e.status !== 404) stillDeleted.push(d);
         else if (!e.status) stillDeleted.push(d); // network error → retry later
       }
     }
+    guard();
     meta.deleted = stillDeleted;
 
     // 2) push dirty rows
@@ -159,18 +175,18 @@ export async function syncNow(reason = 'manual') {
       const rows = ids.map((id) => state[table].find((r) => r.id === id))
         .filter((r) => r && !r._pruned).map((r) => rowForUpload(table, r));
       for (let i = 0; i < rows.length; i += 200) {
-        await sb.upsertRows(table, rows.slice(i, i + 200));
+        await sb.upsertRows(table, rows.slice(i, i + 200)); guard();
       }
       meta.dirty[table] = {};
     }
 
     // 3) settings push/pull
-    await pullSettings();
+    await pullSettings(); guard();
 
     // 4) pull everything and merge
     let changed = false;
     for (const table of TABLES) {
-      const rows = await sb.fetchAll(table);
+      const rows = await sb.fetchAll(table); guard();
       changed = mergeRemote(table, rows) || changed;
     }
 
@@ -179,8 +195,9 @@ export async function syncNow(reason = 'manual') {
     status('synced', { changed });
     if (changed) emit('data-synced');
   } catch (e) {
-    lastError = e?.message || String(e);
-    console.error('[sync]', e);
+    if (epoch !== sessionEpoch) return;
+    lastError = safeError(e);
+    console.error('[sync]', '[details suppressed]');
     status('error');
   } finally {
     syncing = false;

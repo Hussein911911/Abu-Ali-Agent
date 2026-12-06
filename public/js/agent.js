@@ -1,3 +1,4 @@
+import { runtime } from './security.js';
 /**
  * أبو علي (Abu Ali) — the unified agent.
  *
@@ -10,7 +11,7 @@
  * the agent never gets stuck.
  */
 import { getHandoff } from './handoff.js';
-import { state } from './store.js';
+import { state, sessionEpoch } from './store.js';
 import { PROVIDERS, modelsFor, streamChat } from './ai.js';
 import {
   TOOLS, extractUrls, detectGithubAction, memoryTool, readUrlTool,
@@ -39,7 +40,7 @@ export const AGENT_STAGES = {
   running: 'أبو علي يشغّل الأداة…',
 };
 
-export const hasKey = (p) => !!(state.settings.keys || {})[p];
+export const hasKey = (p) => (runtime.serverProviders.includes(p) || !!(state.settings.keys || {})[p]);
 export const configuredProviders = () => ['groq', 'gemini', 'openrouter'].filter(hasKey);
 
 function pickModel(provider, kind) {
@@ -292,8 +293,10 @@ export async function selectTools({ request, mode = 'chat', attachment, projectI
  * surgical patch result, and github action results. Each tool degrades gracefully.
  */
 export async function prepareTools({ request, mode, route, projectId, project, attachment, conversationId, confirmAction, signal, onStatus }) {
+  const epoch = sessionEpoch;
   const hasContent = !!(project && ((project.html && project.html.trim()) || Object.keys(project.files || {}).length));
   const sel = await selectTools({ request, mode, attachment, projectId, hasContent, conversationId, signal });
+  if (epoch !== sessionEpoch || signal?.aborted) throw new DOMException('Session changed', 'AbortError');
   const result = {
     tools: sel.tools, urls: sel.urls, githubAction: sel.githubAction, patch: sel.patch,
     systemSuffix: '', contextBlock: '', visionBrief: null, githubResult: null, patchResult: null,

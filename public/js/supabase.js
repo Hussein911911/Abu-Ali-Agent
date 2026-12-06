@@ -1,9 +1,10 @@
+import { safeError } from './store.js';
 /**
  * Minimal Supabase client built on fetch (no external SDK).
  * Auth (email/password), PostgREST CRUD, and Storage upload/signed URLs.
  * The publishable/anon key is safe for the browser; RLS protects all data.
  */
-import { state, setSession } from './store.js';
+import { state, setSession, sessionEpoch } from './store.js';
 
 export function sbConfig() {
   const s = state.settings.supabase || {};
@@ -31,7 +32,7 @@ async function parseError(res) {
   } catch {
     try { detail = await res.text(); } catch { /* noop */ }
   }
-  const err = new Error(detail || `Request failed (${res.status})`);
+  const err = new Error(safeError(detail || `Request failed (${res.status})`));
   err.status = res.status;
   return err;
 }
@@ -75,16 +76,19 @@ export async function signUp(email, password) {
 
 export async function refreshSession() {
   const { url } = sbConfig();
+  const epoch = sessionEpoch;
   const rt = state.session?.refresh_token;
   if (!rt) throw new Error('No refresh token');
   const res = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
     method: 'POST', headers: authHeaders(), body: JSON.stringify({ refresh_token: rt }),
   });
   if (!res.ok) {
+    if (epoch !== sessionEpoch) throw new Error('Session changed');
     setSession(null);
     throw new Error('Session expired — sign in again in Settings.');
   }
   const session = normalizeSession(await res.json());
+  if (epoch !== sessionEpoch) throw new Error('Session changed');
   setSession(session);
   return session;
 }
@@ -112,6 +116,7 @@ export async function signOut() {
 /** PostgREST request. Returns parsed JSON (or null for empty bodies). */
 export async function rest(table, { method = 'GET', query = '', body, prefer } = {}) {
   const { url, key } = sbConfig();
+  const epoch = sessionEpoch;
   const session = await ensureFreshToken();
   const headers = {
     apikey: key,
@@ -122,9 +127,11 @@ export async function rest(table, { method = 'GET', query = '', body, prefer } =
   const res = await fetch(`${url}/rest/v1/${table}${query}`, {
     method, headers, body: body == null ? undefined : JSON.stringify(body),
   });
+  if (epoch !== sessionEpoch) throw new Error('Session changed');
   if (!res.ok) throw await parseError(res);
   if (res.status === 204) return null;
   const text = await res.text();
+  if (epoch !== sessionEpoch) throw new Error('Session changed');
   return text ? JSON.parse(text) : null;
 }
 
@@ -143,7 +150,7 @@ export async function deleteRemote(table, id) {
 }
 
 export async function fetchAll(table, order = 'updated_at.asc') {
-  return (await rest(table, { query: `?select=*&order=${order}&limit=10000` })) || [];
+  return (await rest(table, { query: `?select=*&user_id=eq.${encodeURIComponent(state.session?.user?.id || '')}&order=${order}&limit=10000` })) || [];
 }
 
 /* ---------- storage ---------- */
@@ -152,6 +159,7 @@ const BUCKET = 'studio-images';
 
 export async function uploadImage(path, blob) {
   const { url, key } = sbConfig();
+  const epoch = sessionEpoch;
   const session = await ensureFreshToken();
   const res = await fetch(`${url}/storage/v1/object/${BUCKET}/${path}`, {
     method: 'POST',
@@ -163,25 +171,30 @@ export async function uploadImage(path, blob) {
     },
     body: blob,
   });
+  if (epoch !== sessionEpoch) throw new Error('Session changed');
   if (!res.ok) throw await parseError(res);
   return path;
 }
 
 export async function deleteStoredImage(path) {
   const { url, key } = sbConfig();
+  const epoch = sessionEpoch;
   const session = await ensureFreshToken();
   const res = await fetch(`${url}/storage/v1/object/${BUCKET}/${path}`, {
     method: 'DELETE',
     headers: { apikey: key, Authorization: `Bearer ${session.access_token}` },
   });
+  if (epoch !== sessionEpoch) throw new Error('Session changed');
   if (!res.ok && res.status !== 404) throw await parseError(res);
 }
 
 const signedCache = new Map(); // path -> {url, expires}
 export async function signedImageUrl(path, expiresIn = 3600) {
-  const cached = signedCache.get(path);
+  const cacheKey = `${state.session?.user?.id}:${sbConfig().url}:${path}`;
+  const cached = signedCache.get(cacheKey);
   if (cached && cached.expires > Date.now() + 60_000) return cached.url;
   const { url, key } = sbConfig();
+  const epoch = sessionEpoch;
   const session = await ensureFreshToken();
   const res = await fetch(`${url}/storage/v1/object/sign/${BUCKET}/${path}`, {
     method: 'POST',
@@ -194,7 +207,8 @@ export async function signedImageUrl(path, expiresIn = 3600) {
   });
   if (!res.ok) throw await parseError(res);
   const j = await res.json();
+  if (epoch !== sessionEpoch) throw new Error('Session changed');
   const full = `${url}/storage/v1${j.signedURL}`;
-  signedCache.set(path, { url: full, expires: Date.now() + expiresIn * 1000 });
+  signedCache.set(cacheKey, { url: full, expires: Date.now() + expiresIn * 1000 });
   return full;
 }
