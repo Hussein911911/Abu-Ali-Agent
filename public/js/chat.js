@@ -14,6 +14,8 @@ import { PROVIDERS, modelsFor, fetchModels, streamChat, CHAT_SYSTEM, BUILD_SYSTE
 import { AGENT_NAME, AGENT_STAGES, AUTO, routeRequest, planAndEnhance, agentStream, prepareTools } from './agent.js';
 import { generateImage, buildImageUrl } from './pollinations.js';
 import { activeProfiles } from './connectors.js';
+import { handoffContext, fixLinkedProject } from './handoff.js';
+import { openHandoff } from './handoff-ui.js';
 import { openConnectorsDrawer } from './connectors-ui.js';
 
 /* ================= model picker ================= */
@@ -122,6 +124,7 @@ export function renderChatPanel(root, opts = {}) {
       <div class="chat-head">
         ${compact ? '' : `<button class="icon-btn conv-menu-btn" title="Conversations">${icon('menu')}</button>`}
         <div class="chat-title" dir="auto">${esc(conv?.title || (mode === 'build' ? 'Build with AI' : 'New chat'))}</div>
+        <button class="btn btn-ghost btn-sm handoff-btn" title="ربط بمشروع/محادثة سابقة">ربط السياق</button>
         <button class="model-pill" title="Switch model">${icon('bolt')}<span class="model-pill-text"></span>${icon('chevronDown')}</button>
       </div>
       <div class="messages" aria-live="polite"></div>
@@ -201,6 +204,11 @@ export function renderChatPanel(root, opts = {}) {
     connBadge.textContent = String(n);
     connBtn.classList.toggle('active', n > 0);
   }
+  root.querySelector('.handoff-btn').addEventListener('click', () => openHandoff({
+    conversationId: conv?.id, projectId: opts.projectId || conv?.project_id,
+    onInspect: () => send('افحص سياق المشروع المرتبط واشرح المعمارية والمشاكل المحتملة دون تعديل.'),
+    onFix: () => { input.value = 'أصلح المشروع المرتبط: '; input.focus(); },
+  }));
   updateConnBadge();
   offs.push(on('settings', updateConnBadge));
   connBtn.addEventListener('click', () => {
@@ -582,7 +590,8 @@ export function renderChatPanel(root, opts = {}) {
       } else {
         // Chat-mode code tool → create a project to build into, so Preview/Code
         // cards can open it in the Builder seamlessly.
-        if (route === 'code' && mode === 'chat' && !conv.project_id) {
+        const linkedFix = /^(?:أصلح|عدل|عدّل|fix|patch)\s+(?:المشروع المرتبط|linked project)(?:\s*[:：]|\s|$)/i.test(text);
+        if (!linkedFix && route === 'code' && mode === 'chat' && !conv.project_id) {
           const name = text.replace(/\s+/g, ' ').trim().slice(0, 48) || 'موقع أبو علي';
           const proj = createProject(name, '');
           patchRow('conversations', conv.id, { project_id: proj.id });
@@ -591,12 +600,13 @@ export function renderChatPanel(root, opts = {}) {
         const projectId = mode === 'build' ? opts.projectId : conv.project_id;
         const project = projectId ? getRow('projects', projectId) : null;
         let system = route === 'code' ? BUILD_SYSTEM : CHAT_SYSTEM;
+        system += handoffContext(conv.id, s => setAgentStatus(s));
         let engineMessages = history;
 
         // Groq-led modular tool pipeline (Auto mode): memory, read_url, vision,
         // github and surgical patches — each updating the live Arabic status.
         let toolResult = null;
-        if (isAuto) {
+        if (isAuto && !linkedFix) {
           toolResult = await prepareTools({
             request: text, mode, route, projectId, project, attachment,
             conversationId: conv.id, confirmAction: confirmConnectorAction,
@@ -606,7 +616,13 @@ export function renderChatPanel(root, opts = {}) {
         }
 
         const cr = toolResult?.connectorResult;
-        if (cr?.cancelled) {
+        if (linkedFix) {
+          const fixed = await fixLinkedProject({ conversationId: conv.id, request: text,
+            confirm: confirmConnectorAction, signal: controller.signal, onStatus: s => setAgentStatus(s) });
+          acc = `أنا أبو علي — ${fixed.message}`;
+          patchRow('messages', assistant.id, { content: acc });
+          emitBuildStatus(fixed.ok ? 'complete' : 'stopped');
+        } else if (cr?.cancelled) {
           // User declined (or aborted) the external action — finish safely.
           acc = `أنا أبو علي — ${cr.message}`;
           patchRow('messages', assistant.id, { content: acc });
