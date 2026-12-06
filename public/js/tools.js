@@ -1,4 +1,4 @@
-import { providerAvailable, ensureProviderAccess } from './provider-access.js';
+import { providerAvailable, providerOrder, ensureProviderAccess } from './provider-access.js';
 import { runtime } from './security.js';
 /**
  * أبو علي — modular toolset.
@@ -50,10 +50,29 @@ function withTimeout(ms, external) {
 
 /** Pick a code engine for tool-internal generation (Gemini → OpenRouter → Groq). */
 export function codeEngine() {
-  for (const p of ['gemini', 'openrouter', 'groq']) {
+  for (const p of providerOrder(['gemini', 'openrouter', 'groq'])) {
     if (hasKey(p)) { const m = modelsFor(p)[0]?.id; if (m) return { provider: p, model: m }; }
   }
   return null;
+}
+
+// Tool-internal streams are buffered, so retry only before any token arrives.
+async function streamToolCode(options, preferred) {
+  const candidates = [preferred, ...providerOrder(['gemini', 'openrouter', 'groq'])
+    .filter(p => p !== preferred.provider).map(provider => ({ provider, model: modelsFor(provider)[0]?.id }))];
+  let lastError;
+  for (const engine of candidates.filter(e => e.model)) {
+    let started = false;
+    try {
+      const result = await streamChat({ ...options, ...engine, onToken: () => { started = true; } });
+      Object.assign(preferred, engine);
+      return result;
+    } catch (error) {
+      if (options.signal?.aborted || error?.name === 'AbortError' || started) throw error;
+      lastError = error;
+    }
+  }
+  throw lastError || new Error('No code engine available');
 }
 
 function formatFiles(files, cap = 14000) {
@@ -124,11 +143,11 @@ export async function patchCodeTool({ request, files, engine, signal, onStatus }
   onStatus?.('editing', 'Patch');
   const t = withTimeout(45_000, signal);
   try {
-    const { text } = await streamChat({
+    const { text } = await streamToolCode({
       provider: eng.provider, model: eng.model, system: PATCH_SYSTEM,
       messages: [{ role: 'user', content: `Current files:${formatFiles(files)}\n\nEdit request: ${request}\n\nReturn the JSON patch array.` }],
-      signal: t.signal, onToken: () => {},
-    });
+      signal: t.signal,
+    }, eng);
     const patches = parsePatchResponse(text);
     if (!patches.length) return { ok: false, fallback: true, reason: 'NO_PATCHES', files };
     const res = applyPatches(files, patches);
@@ -169,11 +188,11 @@ export async function fixPreviewErrorTool({ error, files, engine, signal, onStat
   onStatus?.('inspecting', 'Fix');
   const t = withTimeout(45_000, signal);
   try {
-    const { text } = await streamChat({
+    const { text } = await streamToolCode({
       provider: eng.provider, model: eng.model, system: FIX_SYSTEM,
       messages: [{ role: 'user', content: `Preview runtime error:\n${err.message}\n${err.stack}\n(at ${err.source}:${err.line}:${err.col})\n\nCurrent files:${formatFiles(files)}\n\nReturn the JSON patch array that fixes this error.` }],
-      signal: t.signal, onToken: () => {},
-    });
+      signal: t.signal,
+    }, eng);
     onStatus?.('editing', 'Fix');
     const patches = parsePatchResponse(text);
     const res = applyPatches(files, patches);
@@ -342,12 +361,13 @@ export async function githubTool({ action, project, path, ref, signal, onStatus 
 const VISION_SYSTEM = `You are أبو علي's vision-to-UI analyst. Inspect the attached screenshot or UI sketch and produce a precise, build-ready brief for a front-end engineer: layout structure, sections, exact color palette (hex), typography, spacing, components, iconography, and responsive behavior. Be concrete and faithful to the image. Output a concise brief (no code).`;
 
 /** Best available vision engine: Gemini → Groq vision → OpenRouter vision. */
-export function visionEngine() {
-  if (hasKey('gemini')) { const m = modelsFor('gemini')[0]?.id; if (m) return { provider: 'gemini', model: m }; }
-  if (hasKey('groq')) return { provider: 'groq', model: 'meta-llama/llama-4-scout-17b-16e-instruct' };
-  if (hasKey('openrouter')) return { provider: 'openrouter', model: 'google/gemma-4-31b-it:free' };
-  return null;
+function visionEngines() {
+  return providerOrder(['gemini', 'groq', 'openrouter']).map(provider => ({
+    provider, model: provider === 'gemini' ? modelsFor(provider)[0]?.id :
+      provider === 'groq' ? 'meta-llama/llama-4-scout-17b-16e-instruct' : 'google/gemma-4-31b-it:free',
+  })).filter(engine => engine.model);
 }
+export function visionEngine() { return visionEngines()[0] || null; }
 
 export async function visionToUiTool({ imageDataUrl, request, signal, onStatus }) {
   await ensureProviderAccess();
@@ -357,10 +377,22 @@ export async function visionToUiTool({ imageDataUrl, request, signal, onStatus }
   onStatus?.('analyzing', 'Vision');
   const t = withTimeout(40_000, signal);
   try {
-    const brief = await visionAnalyze({
-      ...eng, imageDataUrl, system: VISION_SYSTEM, signal: t.signal,
-      prompt: `Analyze this UI image and describe it for recreation as a responsive website.${request ? ` User note: ${request}` : ''}`,
-    });
+    let brief, lastError;
+    for (const candidate of visionEngines()) {
+      try {
+        brief = await visionAnalyze({
+          ...candidate, imageDataUrl, system: VISION_SYSTEM, signal: t.signal,
+          prompt: `Analyze this UI image and describe it for recreation as a responsive website.${request ? ` User note: ${request}` : ''}`,
+        });
+        Object.assign(eng, candidate);
+        lastError = null;
+        break;
+      } catch (error) {
+        if (t.signal.aborted || error?.name === 'AbortError') throw error;
+        lastError = error;
+      }
+    }
+    if (lastError) throw lastError;
     onStatus?.('working', 'Vision');
     const out = (brief || '').trim();
     if (!out) return { ok: false, error: 'EMPTY', message: 'ما كدرت أحلل الصورة.' };

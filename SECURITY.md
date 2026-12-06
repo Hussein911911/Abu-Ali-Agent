@@ -25,8 +25,15 @@ In **Cloudflare Pages → Settings → Variables and Secrets**, set:
   require verified Supabase identity and enforce any configured rate limiter. Availability
   means a key is configured, not that upstream quota/model access is guaranteed.
   The frontend refreshes capabilities on boot and session changes, clears them
-  on logout, and offers a manual retry in Settings. Flags are never synced as keys.
-  Chat, Builder, and vision share this access check. Standalone Images continues
+  on logout, and offers an optional retry in Settings. Flags are never synced as keys.
+  Discovery runs in the background and is never an inference prerequisite.
+  Signed-in public clients send directly to the authenticated gateway; status flags
+  only prioritize engines and populate Settings badges. Stale false flags, failed
+  status requests, and discovery timeouts cannot lock Chat, Builder, tools or vision.
+  The gateway resolves optional explicit overrides then current Pages env keys on
+  every request. Missing providers return PROVIDER_NOT_CONFIGURED; automatic engine
+  chains try alternatives before any tokens arrive. Upstream failures expose only
+  provider name and HTTP status, not raw response bodies, headers or credentials. Standalone Images continues
   to use Pollinations and its separate optional credentials unchanged.
 - For GitHub OAuth: `GITHUB_CLIENT_ID`, encrypted `GITHUB_CLIENT_SECRET`, encrypted
   `SESSION_SECRET` (at least 32 high-entropy characters generated outside chat).

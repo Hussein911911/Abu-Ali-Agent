@@ -1,4 +1,4 @@
-import { providerAvailable, providerStatusLabel, refreshProviderStatus } from './provider-access.js';
+import { providerConfigured, providerStatusLabel, refreshProviderStatus } from './provider-access.js';
 import { mountMigrationPanel } from './migration-export.js';
 import { runtime, maskKey } from './security.js';
 import { safeError } from './store.js';
@@ -33,7 +33,7 @@ function keyCard(id) {
         <button class="icon-btn key-eye" title="Show / hide">${icon('eye')}</button>
         <button class="btn btn-blue btn-sm key-test">Test</button>
       </div>
-      <div class="provider-status"><span class="${providerAvailable(id) ? 'ok-dot' : 'muted-dot'}"></span> ${esc(providerStatusLabel(id))}</div>
+      <div class="provider-status"><span class="${providerConfigured(id) ? 'ok-dot' : 'muted-dot'}"></span> ${esc(providerStatusLabel(id))}</div>
     </div>`;
 }
 
@@ -164,7 +164,7 @@ export function renderSettingsView(root) {
 
   const updateProviderBadges = () => root.querySelectorAll('.provider-card').forEach(card => {
     const id = card.dataset.provider;
-    card.querySelector('.provider-status').innerHTML = `<span class="${providerAvailable(id) ? 'ok-dot' : 'muted-dot'}"></span> ${esc(providerStatusLabel(id))}`;
+    card.querySelector('.provider-status').innerHTML = `<span class="${providerConfigured(id) ? 'ok-dot' : 'muted-dot'}"></span> ${esc(providerStatusLabel(id))}`;
   });
   offs.push(on('providers', updateProviderBadges));
   root.querySelector('.refresh-providers').addEventListener('click', () => refreshProviderStatus());

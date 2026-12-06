@@ -2,6 +2,12 @@ import bootstrap from '../../lib/bootstrap.js';
 // Pages Functions: fixed upstreams, verified Supabase identity, no shared-secret anonymous access.
 const BASES = { groq: 'https://api.groq.com/openai/v1', openrouter: 'https://openrouter.ai/api/v1', gemini: 'https://generativelanguage.googleapis.com/v1beta' };
 const KEYS = { groq: 'GROQ_API_KEY', openrouter: 'OPENROUTER_API_KEY', gemini: 'GEMINI_API_KEY' };
+// One resolver for discovery and every inference route. No client cache is trusted.
+function providerKey(env, provider, request) {
+  const own = request?.headers.get('X-Provider-Key')?.trim();
+  const configured = env[KEYS[provider]];
+  return own || (typeof configured === 'string' ? configured.trim() : '');
+}
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
 export const json = (value, status = 200, extra = {}) => new Response(JSON.stringify(value), { status, headers: { ...headers, 'Content-Type': 'application/json', ...extra } });
 const failure = (status, code) => json({ error: code }, status);
@@ -134,7 +140,7 @@ export async function onRequest({ request, env }) {
     if (!uid) return failure(401, 'SIGN_IN_REQUIRED');
     if (!await limited(env, `user:${uid}`)) return json({ error: 'RATE_LIMITED' }, 429, { 'Retry-After': '60' });
     if (path === '/api/providers/status' && request.method === 'GET') {
-      return json(Object.fromEntries(Object.entries(KEYS).map(([provider, key]) => [provider, !!env[key]?.trim()])));
+      return json(Object.fromEntries(Object.keys(KEYS).map(provider => [provider, !!providerKey(env, provider)])));
     }
     // Temporary opt-in owner gate. Never returns server environment secrets.
     if (path === '/api/migration/authorize' && request.method === 'POST') {
@@ -170,7 +176,7 @@ export async function onRequest({ request, env }) {
     const [, provider, route] = match;
     const allowed = provider === 'gemini' ? /^(?:models|models\/[\w.%-]+:(?:streamGenerateContent|generateContent))$/ : /^(?:models|chat\/completions|auth\/key)$/;
     if (!allowed.test(route) || (request.method === 'GET') !== ['models', 'auth/key'].includes(route)) return failure(400, 'INVALID_AI_ROUTE');
-    const key = request.headers.get('X-Provider-Key')?.trim() || env[KEYS[provider]]?.trim();
+    const key = providerKey(env, provider, request);
     if (!key) return failure(503, 'PROVIDER_NOT_CONFIGURED');
     const b = request.method === 'POST' ? await bodyJSON(request) : null;
     if (b) {
@@ -179,7 +185,11 @@ export async function onRequest({ request, env }) {
     }
     const target = `${BASES[provider]}/${route}${provider === 'gemini' && route.includes('streamGenerateContent') ? '?alt=sse' : ''}`;
     const res = await upstream(target, { method: request.method, headers: { 'Content-Type': 'application/json', ...(provider === 'gemini' ? { 'x-goog-api-key': key } : { Authorization: `Bearer ${key}` }) }, body: b ? JSON.stringify(b) : undefined }, 60000);
-    if (!res.ok) return failure(res.status === 429 ? 429 : 502, 'PROVIDER_REQUEST_FAILED');
+    if (!res.ok) {
+      await res.body?.cancel();
+      // Forward useful structured diagnostics, never raw upstream errors/headers.
+      return json({ error: 'PROVIDER_REQUEST_FAILED', provider, upstreamStatus: res.status }, res.status === 429 ? 429 : 502);
+    }
     // No upstream headers, token metadata or raw errors forwarded.
     if (route === 'auth/key') { await res.body?.cancel(); return json({ ok: true }); }
     return await safeProviderResponse(res, [key, ...Object.values(KEYS).map(name => env[name]).filter(Boolean)]);

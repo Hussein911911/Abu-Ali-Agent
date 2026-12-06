@@ -9,8 +9,19 @@ let pendingStatus = null;
 export function serverProviderAvailable(provider) {
   return runtime.publicMode && !!state.session?.user?.id && runtime.serverProviders.includes(provider);
 }
-export function providerAvailable(provider) {
+export function providerConfigured(provider) {
   return !!state.settings.keys?.[provider]?.trim() || serverProviderAvailable(provider);
+}
+export function providerAvailable(provider) {
+  // Execution is authorized by the gateway, never by a cached capability flag.
+  return AI_PROVIDERS.includes(provider) && (!!state.settings.keys?.[provider]?.trim() ||
+    (runtime.publicMode && !!state.session?.user?.id));
+}
+// Prefer known capabilities/overrides, but always let the server evaluate
+// remaining routes (status can be stale or unavailable).
+export function providerOrder(preference = AI_PROVIDERS) {
+  const known = p => !!state.settings.keys?.[p]?.trim() || serverProviderAvailable(p);
+  return [...preference.filter(known), ...preference.filter(p => !known(p))].filter(providerAvailable);
 }
 const STATUS_ERRORS = {
   RATE_LIMITER_REQUIRED: 'Cloudflare: اربط API_RATE_LIMITER بخدمة abu-ali-api-limiter ثم أعد النشر. إضافة مفاتيح AI وحدها لا تكفي.',
@@ -24,7 +35,7 @@ export function providerSetupLabel() {
   if (runtime.providersStatus === 'loading') return 'جاري فحص اتصال Cloudflare…';
   return runtime.providersError || (runtime.providersStatus === 'ready'
     ? 'مفاتيح AI غير موجودة في بيئة النشر الحالية؛ راجع Secrets في Cloudflare ثم أعد النشر'
-    : 'افتح الإعدادات وحدّث حالة اتصال Cloudflare');
+    : 'أرسل رسالتك؛ يتحقق السيرفر من المزوّد تلقائياً');
 }
 export function providerStatusLabel(provider) {
   if (state.settings.keys?.[provider]?.trim()) return 'Personal override saved';
@@ -42,11 +53,13 @@ export function resetProviderStatus() {
   runtime.providersStatus = 'idle';
   emit('providers');
 }
-// All send paths wait for the same discovery request instead of racing startup.
+// Authentication only: discovery is display metadata, not an execution dependency.
 export async function ensureProviderAccess() {
-  if (!runtime.publicMode || !state.session?.user?.id) return;
-  if (pendingStatus) await pendingStatus;
-  else if (runtime.providersStatus !== 'ready') await refreshProviderStatus();
+  if (runtime.publicMode && !state.session?.user?.id) {
+    const error = new Error('سجّل دخولك لاستخدام ذكاء أبو علي من السيرفر');
+    error.code = 'SIGN_IN_REQUIRED';
+    throw error;
+  }
 }
 export function providerAccessError(provider) {
   const message = runtime.publicMode ? providerSetupLabel() : `Add a personal ${provider || 'AI provider'} API key in Settings.`;
