@@ -74,7 +74,17 @@ export async function signUp(email, password) {
   throw new Error('Account created but email confirmation is required. Confirm the email, then sign in.');
 }
 
-export async function refreshSession() {
+let pendingRefresh = null;
+export function refreshSession() {
+  const epoch = sessionEpoch;
+  if (pendingRefresh?.epoch === epoch) return pendingRefresh.promise;
+  const promise = performRefresh();
+  const pending = { epoch, promise };
+  pendingRefresh = pending;
+  promise.finally(() => { if (pendingRefresh === pending) pendingRefresh = null; }).catch(() => {});
+  return promise;
+}
+async function performRefresh() {
   const { url } = sbConfig();
   const epoch = sessionEpoch;
   const rt = state.session?.refresh_token;
@@ -84,6 +94,7 @@ export async function refreshSession() {
   });
   if (!res.ok) {
     if (epoch !== sessionEpoch) throw new Error('Session changed');
+    if (![400, 401, 403].includes(res.status)) throw new Error('Authentication temporarily unavailable — retry shortly.');
     setSession(null);
     throw new Error('Session expired — sign in again in Settings.');
   }
@@ -95,7 +106,15 @@ export async function refreshSession() {
 
 export async function ensureFreshToken() {
   if (!state.session) throw new Error('Not signed in');
-  if (state.session.expires_at - Date.now() < 120_000) await refreshSession();
+  const current = state.session;
+  const epoch = sessionEpoch;
+  let expiry = Number(current.expires_at);
+  if (expiry > 0 && expiry < 1e12) expiry *= 1000; // tolerate Supabase seconds
+  if (!Number.isFinite(expiry) || expiry - Date.now() < 120_000) {
+    if (current.refresh_token) await refreshSession();
+    else if (Number.isFinite(expiry) && expiry <= Date.now()) throw new Error('Session expired — sign in again.');
+  }
+  if (!state.session || epoch !== sessionEpoch) throw new Error('Session changed');
   return state.session;
 }
 

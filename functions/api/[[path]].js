@@ -18,34 +18,53 @@ async function limited(env, key) {
   const binding = env.API_RATE_LIMITER;
   if (!binding && env.ALLOW_MISSING_API_RATE_LIMITER === 'true') return true;
   const hashed = await digest(key);
-  if (binding?.limit) return (await binding.limit({ key: hashed })).success;
+  if (binding?.limit) {
+    try { return (await binding.limit({ key: hashed })).success === true; }
+    catch { throw new Error('LIMITER_UNAVAILABLE'); }
+  }
   if (binding?.fetch) {
-    const res = await binding.fetch('https://limiter.internal/', { method: 'POST', body: hashed, signal: AbortSignal.timeout(3000) });
-    if (!res.ok) throw new Error('LIMITER_UNAVAILABLE');
-    return (await res.json()).success === true;
+    try {
+      const res = await binding.fetch('https://limiter.internal/', { method: 'POST', body: hashed, signal: AbortSignal.timeout(3000) });
+      if (!res.ok) throw new Error('LIMITER_UNAVAILABLE');
+      return (await res.json()).success === true;
+    } catch { throw new Error('LIMITER_UNAVAILABLE'); }
   }
   throw new Error('RATE_LIMITER_REQUIRED');
 }
-async function upstream(url, options = {}, ms = 30000) {
-  return fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(ms) });
+class GatewayError extends Error {
+  constructor(code, status = 503) { super(code); this.code = code; this.status = status; }
+}
+async function upstream(url, options = {}, ms = 30000, scope = 'UPSTREAM') {
+  try { return await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(ms) }); }
+  catch (error) { throw new GatewayError(`${scope}_${['AbortError', 'TimeoutError'].includes(error?.name) ? 'TIMEOUT' : 'UNAVAILABLE'}`, 503); }
 }
 async function identity(request, env) {
-  const authURL = env.SUPABASE_URL || bootstrap.supabaseUrl;
-  const anonKey = env.SUPABASE_ANON_KEY || bootstrap.supabaseKey;
-  if (!authURL || !anonKey) return null;
-  const authorization = request.headers.get('Authorization');
-  if (!/^Bearer [A-Za-z0-9._-]+$/.test(authorization || '')) return null;
-  const res = await upstream(`${authURL.trim().replace(/\/+$/, '').replace(/\/(?:rest|auth|storage)\/v1$/, '')}/auth/v1/user`, { headers: { apikey: anonKey, Authorization: authorization } }, 8000);
-  if (!res.ok) return null;
-  const user = await res.json();
-  return typeof user.id === 'string' ? user.id : null;
+  const authURL = String(env.SUPABASE_URL || bootstrap.supabaseUrl).trim().replace(/\/+$/, '').replace(/\/(?:rest|auth|storage)\/v1$/, '');
+  const anonKey = String(env.SUPABASE_ANON_KEY || bootstrap.supabaseKey).trim();
+  const authorization = request.headers.get('Authorization')?.trim();
+  // Bearer scheme is case-insensitive. Validate remotely, never trust JWT claims.
+  const bearer = /^Bearer\s+([A-Za-z0-9._~-]+={0,2})$/i.exec(authorization || '');
+  if (!bearer) return null;
+  let parsed;
+  try { parsed = new URL(authURL); } catch { throw new GatewayError('AUTH_NOT_CONFIGURED'); }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/' || !anonKey) throw new GatewayError('AUTH_NOT_CONFIGURED');
+  const res = await upstream(`${parsed.origin}/auth/v1/user`, { headers: { apikey: anonKey, Authorization: `Bearer ${bearer[1]}` } }, 8000, 'AUTH');
+  if (!res.ok) {
+    await res.body?.cancel();
+    if ([401, 403].includes(res.status)) return null;
+    throw new GatewayError('AUTH_UNAVAILABLE');
+  }
+  let user;
+  try { user = await res.json(); } catch { throw new GatewayError('AUTH_INVALID_RESPONSE', 502); }
+  return typeof user?.id === 'string' && user.id ? user.id : null;
 }
 async function bodyJSON(request) {
-  if (!request.headers.get('Content-Type')?.startsWith('application/json')) throw new Error('BAD_BODY');
+  if (request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new Error('BAD_BODY');
   const reader = request.body?.getReader();
   if (!reader) throw new Error('BAD_BODY');
   let size = 0; const chunks = [];
-  const deadline = setTimeout(() => reader.cancel(), 10000);
+  let expired = false;
+  const deadline = setTimeout(() => { expired = true; void reader.cancel().catch(() => {}); }, 10000);
   try {
     while (true) {
       const { done, value } = await reader.read(); if (done) break;
@@ -55,7 +74,11 @@ async function bodyJSON(request) {
     }
     const bytes = new Uint8Array(size); let at = 0;
     for (const c of chunks) { bytes.set(c, at); at += c.length; }
-    return JSON.parse(new TextDecoder().decode(bytes));
+    if (expired) throw new GatewayError('REQUEST_BODY_TIMEOUT', 408);
+    let value;
+    try { value = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new GatewayError('INVALID_JSON', 400); }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new GatewayError('INVALID_PAYLOAD', 400);
+    return value;
   } finally { clearTimeout(deadline); }
 }
 const cookie = (request, name) => (request.headers.get('Cookie') || '').split('; ').find(s => s.startsWith(name + '='))?.slice(name.length + 1);
@@ -88,7 +111,11 @@ function cleanPayload(value, secret) {
   return value;
 }
 async function safeProviderResponse(res, key) {
-  if (!res.headers.get('Content-Type')?.includes('event-stream')) return json(cleanPayload(await res.json(), key));
+  if (!res.headers.get('Content-Type')?.includes('event-stream')) {
+    let payload;
+    try { payload = await res.json(); } catch { throw new GatewayError('PROVIDER_INVALID_RESPONSE', 502); }
+    return json(cleanPayload(payload, key));
+  }
   const reader = res.body.getReader(); const decoder = new TextDecoder(); const encoder = new TextEncoder();
   let pending = '';
   return new Response(new ReadableStream({
@@ -184,7 +211,7 @@ export async function onRequest({ request, env }) {
       else { b.max_tokens = 4096; b.n = 1; delete b.max_completion_tokens; }
     }
     const target = `${BASES[provider]}/${route}${provider === 'gemini' && route.includes('streamGenerateContent') ? '?alt=sse' : ''}`;
-    const res = await upstream(target, { method: request.method, headers: { 'Content-Type': 'application/json', ...(provider === 'gemini' ? { 'x-goog-api-key': key } : { Authorization: `Bearer ${key}` }) }, body: b ? JSON.stringify(b) : undefined }, 60000);
+    const res = await upstream(target, { method: request.method, headers: { 'Content-Type': 'application/json', ...(provider === 'gemini' ? { 'x-goog-api-key': key } : { Authorization: `Bearer ${key}` }) }, body: b ? JSON.stringify(b) : undefined }, 60000, 'PROVIDER');
     if (!res.ok) {
       await res.body?.cancel();
       // Forward useful structured diagnostics, never raw upstream errors/headers.
@@ -195,6 +222,10 @@ export async function onRequest({ request, env }) {
     return await safeProviderResponse(res, [key, ...Object.values(KEYS).map(name => env[name]).filter(Boolean)]);
   } catch (e) {
     if (e?.message === 'RATE_LIMITER_REQUIRED' || e?.message === 'LIMITER_UNAVAILABLE') return failure(503, e.message);
-    return failure(e?.message === 'TOO_LARGE' ? 413 : e?.message === 'BAD_BODY' || e instanceof SyntaxError ? 400 : 503, 'REQUEST_REJECTED');
+    if (e instanceof GatewayError) return failure(e.status, e.code);
+    if (e?.message === 'TOO_LARGE') return failure(413, 'REQUEST_TOO_LARGE');
+    if (e?.message === 'BAD_BODY') return failure(400, 'INVALID_CONTENT_TYPE');
+    // Last-resort sanitized error: no raw exception messages or credentials.
+    return failure(503, 'INTERNAL_GATEWAY_ERROR');
   }
 }
