@@ -22,7 +22,7 @@ In **Cloudflare Pages → Settings → Variables and Secrets**, set:
   booleans (no secrets); public `/api/config` does not advertise provider availability.
   A signed-in user's optional personal `X-Provider-Key` takes precedence; otherwise
   inference falls back to the encrypted server key. Status and inference both
-  require verified Supabase identity and the configured rate limiter. Availability
+  require verified Supabase identity and enforce any configured rate limiter. Availability
   means a key is configured, not that upstream quota/model access is guaranteed.
   The frontend refreshes capabilities on boot and session changes, clears them
   on logout, and offers a manual retry in Settings. Flags are never synced as keys.
@@ -44,9 +44,21 @@ Supabase identity, so the cookie cannot be used without signing in as that user.
 The OAuth app requests `repo`; use fine-grained connector tokens instead when
 narrower repository permissions are needed.
 
-## Mandatory rate limiter (fail closed)
+## Temporary missing-binding exception (enabled in wrangler.toml)
 
-The API requires `API_RATE_LIMITER`. There is **no in-memory public fallback**.
+`ALLOW_MISSING_API_RATE_LIMITER = "true"` is temporarily enabled in the tracked
+Pages configuration. Only an **absent** binding is bypassed. Verified Supabase
+identity, same-origin checks, fixed upstream routes, request limits, and response
+secret scrubbing remain enforced. Existing limiter bindings still enforce quotas;
+broken bindings still fail closed. Without a binding, authenticated users have no
+application request quota: upstream costs and abuse exposure increase. This is
+not equivalent to distributed rate limiting. Remove the variable or set it to
+`"false"` and redeploy to restore the required-binding policy. Provision the
+private limiter below before removing this temporary exception.
+
+## Required rate limiter (when temporary exception is disabled)
+
+By default the API requires `API_RATE_LIMITER`. There is **no in-memory public fallback**.
 Missing/unavailable limiter → 503; denied IP or verified-user budget → 429 with
 `Retry-After: 60`. User-provided `X-Forwarded-For` is never trusted. Only
 Cloudflare's `CF-Connecting-IP` is used; keys are SHA-256 hashes.
@@ -147,7 +159,7 @@ briefly, configure these **non-secret** Pages environment variables and redeploy
 - `MIGRATION_EXPORT_UNTIL`: a short-lived ISO-8601 UTC expiry you choose, e.g. a few
   hours after enabling. A missing, invalid or expired timestamp denies access.
 
-The existing `API_RATE_LIMITER` must be configured. The migration authorization
+Unless the temporary missing-binding exception above is enabled, `API_RATE_LIMITER` must be configured. The migration authorization
 endpoint retains the same origin checks, verified Supabase Auth and IP/user
 limits as the other API routes; **no auth/rate-limit bypass was added**. A missing
 limiter keeps the panel unavailable. This helper cannot bootstrap the limiter

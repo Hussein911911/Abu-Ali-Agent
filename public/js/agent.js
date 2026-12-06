@@ -1,4 +1,4 @@
-import { providerAvailable } from './provider-access.js';
+import { providerAvailable, ensureProviderAccess, providerAccessError } from './provider-access.js';
 import { runtime } from './security.js';
 /**
  * أبو علي (Abu Ali) — the unified agent.
@@ -104,6 +104,7 @@ function combinedSignal(a, b) {
  * caller proceeds with the original prompt.
  */
 export async function planAndEnhance({ kind, request, signal }) {
+  await ensureProviderAccess();
   if (!hasKey('groq')) return null;
   const model = pickModel('groq', 'plan');
   if (!model) return null;
@@ -135,12 +136,9 @@ export async function planAndEnhance({ kind, request, signal }) {
  * Resolves { text, finishReason, engine:{provider,model} }.
  */
 export async function agentStream({ kind = 'chat', system, messages, signal, onStatus, onToken, onEngine }) {
+  await ensureProviderAccess();
   const chain = engineChain(kind);
-  if (!chain.length) {
-    const e = new Error('أبو علي يحتاج مفتاح API واحد على الأقل — أضف مفتاح Groq المجاني من الإعدادات (Settings → AI Providers).');
-    e.code = 'NO_KEY';
-    throw e;
-  }
+  if (!chain.length) throw providerAccessError();
   let lastErr = null;
   for (let i = 0; i < chain.length; i++) {
     const { provider, model } = chain[i];
@@ -253,6 +251,7 @@ async function groqSelectTools({ request, mode, attachment, urls, hasContent, co
  * selection when configured. Never blocks — falls back to heuristics on error.
  */
 export async function selectTools({ request, mode = 'chat', attachment, projectId, hasContent, conversationId, signal }) {
+  await ensureProviderAccess();
   const urls = extractUrls(request);
   const ghAction = detectGithubAction(request);
   const heuristic = new Set(['memory_store']);
@@ -294,6 +293,7 @@ export async function selectTools({ request, mode = 'chat', attachment, projectI
  * surgical patch result, and github action results. Each tool degrades gracefully.
  */
 export async function prepareTools({ request, mode, route, projectId, project, attachment, conversationId, confirmAction, signal, onStatus }) {
+  await ensureProviderAccess();
   const epoch = sessionEpoch;
   const hasContent = !!(project && ((project.html && project.html.trim()) || Object.keys(project.files || {}).length));
   const sel = await selectTools({ request, mode, attachment, projectId, hasContent, conversationId, signal });

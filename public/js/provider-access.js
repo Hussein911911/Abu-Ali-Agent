@@ -5,6 +5,7 @@ import { ensureFreshToken } from './supabase.js';
 
 export const AI_PROVIDERS = ['groq', 'gemini', 'openrouter'];
 let generation = 0;
+let pendingStatus = null;
 export function serverProviderAvailable(provider) {
   return runtime.publicMode && !!state.session?.user?.id && runtime.serverProviders.includes(provider);
 }
@@ -35,12 +36,32 @@ export function providerStatusLabel(provider) {
 }
 export function resetProviderStatus() {
   generation++;
+  pendingStatus = null;
   runtime.serverProviders = [];
   runtime.providersError = '';
   runtime.providersStatus = 'idle';
   emit('providers');
 }
-export async function refreshProviderStatus() {
+// All send paths wait for the same discovery request instead of racing startup.
+export async function ensureProviderAccess() {
+  if (!runtime.publicMode || !state.session?.user?.id) return;
+  if (pendingStatus) await pendingStatus;
+  else if (runtime.providersStatus !== 'ready') await refreshProviderStatus();
+}
+export function providerAccessError(provider) {
+  const message = runtime.publicMode ? providerSetupLabel() : `Add a personal ${provider || 'AI provider'} API key in Settings.`;
+  const error = new Error(message);
+  error.code = runtime.publicMode ? 'PROVIDER_UNAVAILABLE' : 'NO_KEY';
+  return error;
+}
+export function refreshProviderStatus() {
+  if (pendingStatus) return pendingStatus;
+  const task = discoverProviderStatus();
+  pendingStatus = task;
+  task.finally(() => { if (pendingStatus === task) pendingStatus = null; });
+  return task;
+}
+async function discoverProviderStatus() {
   const current = ++generation;
   const epoch = sessionEpoch;
   const uid = state.session?.user?.id;

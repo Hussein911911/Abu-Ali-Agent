@@ -1,4 +1,4 @@
-import { serverProviderAvailable } from './provider-access.js';
+import { serverProviderAvailable, ensureProviderAccess, providerAccessError } from './provider-access.js';
 import { ensureFreshToken } from './supabase.js';
 import { runtime, scrub } from './security.js';
 // Public deployments always use the same-origin authenticated gateway, including BYOK.
@@ -84,11 +84,12 @@ export function modelsFor(provider) {
 }
 
 export async function fetchModels(provider) {
+  await ensureProviderAccess();
   const p = PROVIDERS[provider];
   const key = providerKey(provider);
   let ids = [];
   if (provider === 'gemini') {
-    if (!key) throw new Error('Add your Gemini API key first.');
+    if (!key) throw providerAccessError(provider);
     const res = await fetch(`${p.base}/models?pageSize=200`, { headers: { 'x-goog-api-key': key }, signal: timeoutSignal(REQUEST_TIMEOUT) });
     if (!res.ok) throw await apiError(res);
     const j = await res.json();
@@ -97,7 +98,7 @@ export async function fetchModels(provider) {
       .map((m) => m.name.replace(/^models\//, ''))
       .filter((id) => !/embedding|aqa|imagen|tts|live|native-audio|image/i.test(id));
   } else if (provider === 'groq') {
-    if (!key) throw new Error('Add your Groq API key first.');
+    if (!key) throw providerAccessError(provider);
     const res = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: timeoutSignal(REQUEST_TIMEOUT) });
     if (!res.ok) throw await apiError(res);
     const j = await res.json();
@@ -122,7 +123,7 @@ async function apiError(res) {
     const j = await res.json();
     msg = j.error?.message || j.error?.metadata?.raw || j.message || j.error_description || JSON.stringify(j);
   } catch { msg = await res.text().catch(() => ''); }
-  if (res.status === 401 || res.status === 403) msg = `Invalid or unauthorized API key. ${msg}`;
+  if (res.status === 401 || res.status === 403) msg = runtime.publicMode ? `Session or provider authorization failed. ${msg}` : `Invalid or unauthorized API key. ${msg}`;
   if (res.status === 429) msg = `Rate limit reached — wait a moment and retry. ${msg}`;
   if (res.status === 404) msg = `Model not found — pick another model or refresh the model list. ${msg}`;
   const err = new Error(scrub(msg || `Request failed (${res.status})`, Object.values(state.settings.keys)));
@@ -164,14 +165,11 @@ const timeoutSignal = (ms) =>
  * so the UI never hangs: timeouts surface as clear, actionable errors.
  */
 export async function streamChat({ provider, model, system, messages, signal, onToken }) {
+  await ensureProviderAccess();
   const p = PROVIDERS[provider];
   if (!p) throw new Error(`Unknown provider: ${provider}`);
   const key = providerKey(provider);
-  if (!key) {
-    const err = new Error(`No ${p.label} API key yet — add it in Settings → AI Providers (free).`);
-    err.code = 'NO_KEY';
-    throw err;
-  }
+  if (!key) throw providerAccessError(provider);
 
   const wd = new AbortController();
   let timedOut = false;
@@ -306,9 +304,10 @@ async function streamGemini({ key, model, system, messages, signal, onToken }) {
 
 /** Cheap key validation via the provider's models endpoint. */
 export async function testProvider(provider, key) {
+  await ensureProviderAccess();
   const p = PROVIDERS[provider];
   key = key || providerKey(provider);
-  if (!key) throw new Error('Enter a key first.');
+  if (!key) throw providerAccessError(provider);
   if (provider === 'gemini') {
     const res = await fetch(`${p.base}/models?pageSize=1`, { headers: { 'x-goog-api-key': key }, signal: timeoutSignal(REQUEST_TIMEOUT) });
     if (!res.ok) throw await apiError(res);
@@ -333,10 +332,11 @@ export async function testProvider(provider, key) {
  * OpenRouter image_url). Non-streaming; the caller enforces a strict timeout.
  */
 export async function visionAnalyze({ provider, model, imageDataUrl, prompt, system, signal }) {
+  await ensureProviderAccess();
   const p = PROVIDERS[provider];
   if (!p) throw new Error(`Unknown provider: ${provider}`);
   const key = providerKey(provider);
-  if (!key) { const e = new Error(`No ${p.label} API key for vision.`); e.code = 'NO_KEY'; throw e; }
+  if (!key) throw providerAccessError(provider);
   const comma = imageDataUrl.indexOf(',');
   const meta = imageDataUrl.slice(0, comma);
   const b64 = imageDataUrl.slice(comma + 1);

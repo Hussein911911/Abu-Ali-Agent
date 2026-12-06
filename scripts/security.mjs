@@ -56,6 +56,18 @@ try {
   }
   check('API uses no-store', cfg.headers.get('Cache-Control') === 'no-store');
   check('unauthenticated shared key access denied', (await req('ai/groq/models')).status === 401);
+  const temporaryEnv = { ...env, API_RATE_LIMITER: undefined, ALLOW_MISSING_API_RATE_LIMITER: 'true' };
+  check('temporary missing-binding mode still requires auth', (await req('ai/groq/models', {}, temporaryEnv)).status === 401);
+  const temporaryStatus = await req('providers/status', { headers: { Authorization: 'Bearer test-jwt' } }, temporaryEnv);
+  check('temporary mode discovers server providers without binding', temporaryStatus.status === 200 && (await temporaryStatus.json()).groq === true);
+  const temporaryInference = await req('ai/groq/chat/completions', post({ model: 'test-model' }), temporaryEnv);
+  check('temporary mode uses server inference key without client key', temporaryInference.status === 200 && seenOptions.headers.Authorization === `Bearer ${env.GROQ_API_KEY}`);
+  check('temporary inference still redacts server secrets', !(await temporaryInference.text()).includes(env.GROQ_API_KEY));
+  check('temporary mode preserves origin checks', (await req('ai/groq/models', { headers: { Authorization: 'Bearer test-jwt', Origin: 'https://other.test' } }, temporaryEnv)).status === 403);
+  check('temporary flag does not override existing quota denial', (await req('ai/groq/models', {}, { ...temporaryEnv, API_RATE_LIMITER: { limit: async () => ({ success: false }) } })).status === 429);
+  check('temporary flag does not ignore broken limiter', (await req('ai/groq/models', {}, { ...temporaryEnv, API_RATE_LIMITER: { fetch: async () => new Response(null, {status:503}) } })).status === 503);
+  check('disabling temporary mode restores required binding', (await req('ai/groq/models', {}, { ...temporaryEnv, ALLOW_MISSING_API_RATE_LIMITER: 'false' })).status === 503);
+  check('temporary mode requires exact explicit string opt-in', (await req('ai/groq/models', {}, { ...temporaryEnv, ALLOW_MISSING_API_RATE_LIMITER: true })).status === 503);
   const limiterFailure = await req('providers/status', { headers: { Authorization: 'Bearer test-jwt' } }, { ...env, API_RATE_LIMITER: undefined });
   check('missing limiter returns actionable safe error without bypass', limiterFailure.status === 503 && (await limiterFailure.json()).error === 'RATE_LIMITER_REQUIRED');
   await req('providers/status', { headers: { Authorization: 'Bearer test-jwt' } }, { ...env, SUPABASE_URL: 'https://auth.test/rest/v1/' });
@@ -105,7 +117,7 @@ try {
   check('RLS migration enforces related-row ownership', fs.readFileSync('supabase/migrations/20261203_public_boundaries.sql', 'utf8').includes('as restrictive'));
   const { state } = await import('../public/js/store.js');
   const { fetchModels } = await import('../public/js/ai.js');
-  runtime.publicMode = true; runtime.serverProviders = ['groq'];
+  runtime.publicMode = true; runtime.serverProviders = ['groq']; runtime.providersStatus = 'ready';
   state.session = { access_token: 'test-session-token', user: { id: 'test-user' } };
   globalThis.fetch = async (url, options) => { seenURL = url; seenOptions = options; return Response.json({ data: [{ id: 'test-model' }] }); };
   await fetchModels('groq');
