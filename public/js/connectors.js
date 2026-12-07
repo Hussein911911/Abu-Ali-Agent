@@ -1,3 +1,5 @@
+import { runtime } from './security.js';
+import { ensureFreshToken } from './supabase.js';
 /**
  * External Connectors System — أبو علي Studio.
  *
@@ -204,7 +206,7 @@ export function validateProfile(type, { name, config = {}, secrets = {} }, { edi
   if (!cat) return { ok: false, error: 'نوع كونكتر غير معروف.' };
   if (!String(name || '').trim()) return { ok: false, error: 'أدخل اسماً للحساب.' };
   for (const f of cat.fields) {
-    if (!f.required || f.key === 'name') continue;
+    if (!f.required || f.key === 'name' || (type === 'github' && config.authMode === 'oauth' && f.key === 'token')) continue;
     const val = f.secret ? secrets[f.key] : config[f.key];
     if (!String(val || '').trim() && !editing) {
       return { ok: false, error: `حقل «${f.label}» مطلوب.` };
@@ -489,11 +491,17 @@ async function execGithub(profile, action, params, { signal, project, profiles }
   };
   const repo = params.repo || profile.config.repo;
   if (!repo || !repo.includes('/')) throw new Error('حدد المستودع (owner/name) في إعدادات الكونكتر أو بالطلب.');
-  const api = (path, opts = {}) => timedFetch(`https://api.github.com${path}`, {
+  const api = async (path, opts = {}) => {
+    if (runtime.publicMode && profile.config.authMode === 'oauth') {
+      const session = await ensureFreshToken();
+      return timedFetch('/api/connectors/github/request', {method:'POST', headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`}, body:JSON.stringify({path,method:opts.method || 'GET',body:opts.body})}, {ms:30000,signal,profiles});
+    }
+    return timedFetch(`https://api.github.com${path}`, {
     ...opts,
     headers: { ...H, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   }, { ms: 30_000, signal, profiles });
+  };
 
   if (action === 'tree') {
     const res = await api(`/repos/${repo}/git/trees/HEAD?recursive=1`);
@@ -558,7 +566,9 @@ async function execGithub(profile, action, params, { signal, project, profiles }
 async function execSupabase(profile, action, params, { signal, profiles }) {
   const base = trimBase(profile.config.url);
   const key = profile.secrets.anonKey || '';
-  const H = { apikey: key, Authorization: `Bearer ${key}` };
+  // New publishable keys are apikey values, not JWT bearer tokens. Never send
+  // the Studio user's JWT to a different selected project's origin.
+  const H = { apikey: key, ...(!key.startsWith('sb_publishable_') ? { Authorization: `Bearer ${key}` } : {}) };
   const req = (url, opts = {}) => timedFetch(url, {
     ...opts,
     headers: { ...H, 'Content-Type': 'application/json', ...(opts.headers || {}) },

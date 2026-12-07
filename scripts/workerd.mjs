@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Miniflare } from 'miniflare';
-const gateway = fs.readFileSync('functions/api/[[path]].js', 'utf8');
+const gateway = fs.readFileSync('functions/api/[[path]].js', 'utf8').replace("import { connectorOAuth } from '../../lib/connector-oauth.js';", "import { connectorOAuth } from './connector-oauth.js';");
 const bindings = {
   SUPABASE_URL: 'https://auth.test', SUPABASE_ANON_KEY: 'sb_publishable_runtime-test',
   GROQ_API_KEY: 'test-runtime-server-secret', GEMINI_API_KEY: 'test-gemini-secret', OPENROUTER_API_KEY: 'test-router-secret',
@@ -13,8 +13,8 @@ const check = (name, value) => { assert.ok(value, name); checks++; console.log(`
 const mf = new Miniflare({
   // npm's workerd currently supports dates through 2026-08-06. Keep the
   // redirect-error opt-in absent, as in the production wrangler.toml.
-  modules: true, compatibilityDate: '2026-08-06',
-  script: `${gateway}\nexport default { fetch(request, env) { return onRequest({request, env}); } };`,
+  compatibilityDate: '2026-08-06',
+  modules: [{type:'ESModule',path:'gateway.js',contents:`${gateway}\nexport default { fetch(request, env) { return onRequest({request, env}); } };`},{type:'ESModule',path:'connector-oauth.js',contents:fs.readFileSync('lib/connector-oauth.js','utf8')}],
   bindings,
   outboundService: async request => {
     calls.push({url: request.url, apikey: request.headers.get('apikey'), auth: request.headers.get('Authorization')});

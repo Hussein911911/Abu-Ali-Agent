@@ -1,3 +1,5 @@
+import { runtime } from './security.js';
+import { on } from './store.js';
 /**
  * Connectors drawer — scoped to ONE conversation.
  * App cards with one-tap access to the official dashboard/token pages,
@@ -37,7 +39,9 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
   const body = document.createElement('div');
   body.className = 'conn-drawer';
   body.setAttribute('dir', 'rtl');
-  const m = modal({ title: 'الكونكترات — هذه المحادثة فقط', body, wide: true });
+  let off = () => {};
+  const m = modal({ title: 'الكونكترات — هذه المحادثة فقط', body, wide: true, onClose: () => off() });
+  off = on('oauth-connectors', () => render());
 
   function render() {
     body.innerHTML = `
@@ -87,6 +91,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
           : `<div class="conn-none">ماكو حساب محفوظ بعد — اضغط «اتصال» لفتح لوحة الخدمة، ثم «إضافة حساب».</div>`}
         </div>
         <div class="conn-card-foot">
+          ${runtime.publicMode && ['supabase','github'].includes(type) ? `<button class="btn btn-gold btn-sm conn-oauth">${icon('link')} Connect ${esc(cat.name)}</button>` : ''}
           <button class="btn btn-blue btn-sm conn-add">${icon('plus')} إضافة حساب</button>
           <span class="conn-guide">${esc(cat.guide)}</span>
         </div>
@@ -144,6 +149,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
   function wire() {
     for (const card of body.querySelectorAll('.conn-card')) {
       const type = card.dataset.type;
+      card.querySelector('.conn-oauth')?.addEventListener('click', () => window.dispatchEvent(new CustomEvent('studio:oauth', {detail:{provider:type,conversationId}})));
       card.querySelector('.conn-add').addEventListener('click', () => openForm(card, type, null));
       for (const row of card.querySelectorAll('.conn-profile')) {
         const id = row.dataset.id;
