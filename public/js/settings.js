@@ -304,13 +304,8 @@ export function renderSettingsView(root) {
     const button = document.createElement('button');
     button.className = 'btn btn-blue'; button.textContent = 'Connect GitHub securely (OAuth)';
     root.querySelector('.gh-token').parentElement.appendChild(button);
-    button.addEventListener('click', async () => {
-      try {
-        const res = await fetch('/api/github/start', { method: 'POST', headers: { Authorization: `Bearer ${state.session?.access_token || ''}` } });
-        if (!res.ok) throw new Error('Sign in or check secure OAuth configuration.');
-        const data = await res.json();
-        if (new URL(data.url).origin === 'https://github.com') location.assign(data.url);
-      } catch (e) { toast(safeError(e), 'error'); }
+    button.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('studio:oauth', { detail: { provider: 'github' } }));
     });
   }
 

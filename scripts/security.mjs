@@ -156,12 +156,12 @@ try {
   check('HTTP-200 SSE error does not leak server secret', !(await streamed.text()).includes(env.GROQ_API_KEY));
   const start = await req('github/start', post({})); const oauth = await start.json();
   const stateCookie = start.headers.get('Set-Cookie');
-  check('OAuth start returns official URL, never client secret', oauth.url.startsWith('https://github.com/login/oauth/authorize?') && !JSON.stringify(oauth).includes(env.GITHUB_CLIENT_SECRET));
+  check('Legacy OAuth start aliases secure connector launch, never client secret', oauth.url.startsWith('https://studio.test/api/connectors/github/authorize?') && !JSON.stringify(oauth).includes(env.GITHUB_CLIENT_SECRET));
   check('OAuth state cookie HttpOnly Secure and expiring', stateCookie.includes('HttpOnly; Secure; SameSite=Lax') && stateCookie.includes('Max-Age=600'));
-  check('invalid OAuth state fails safely', (await req('github/callback?state=bad&code=test', { headers: { Cookie: stateCookie.split(';')[0] } })).status === 403);
+  check('invalid OAuth state fails safely', (await req('connectors/github/callback?state=bad&code=test', { headers: { Cookie: stateCookie.split(';')[0] } })).status === 403);
   upstreamMode = 'oauth';
-  const callback = await req(`github/callback?state=${new URL(oauth.url).searchParams.get('state')}&code=test`, { headers: { Cookie: stateCookie.split(';')[0] } });
-  check('OAuth completes with redirect instead of exposing token', callback.status === 303 && !(await callback.text()).includes('gho_test'));
+  const callback = await req(`connectors/github/callback?state=${new URL(oauth.url).searchParams.get('state')}&code=test`, { headers: { Cookie: stateCookie.split(';')[0] } });
+  check('OAuth completes with safe popup HTML instead of exposing token', callback.status === 200 && !(await callback.text()).includes('gho_test'));
   check('OAuth token cookie encrypted and HttpOnly', callback.headers.get('Set-Cookie').includes('HttpOnly') && !callback.headers.get('Set-Cookie').includes('gho_test'));
   const ghCookie = callback.headers.get('Set-Cookie').match(/studio_github=([^;]+)/)[0];
   currentIdentity = 'user-b';
