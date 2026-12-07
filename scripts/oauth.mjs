@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { onRequest } from '../functions/api/[[path]].js';
 let count=0;
 const check=(name,ok)=>{assert.ok(ok,name);console.log(`  ✓ ${name}`);count++;};
@@ -22,6 +23,21 @@ try{
   check('authorize rejects anonymous', (await req('supabase/authorize','POST',{},'',env,false)).status===401);
   check('missing env gracefully reports structured setup error',(await (await req('supabase/authorize','POST',{},'',{...env,SUPABASE_OAUTH_CLIENT_ID:''})).json()).error==='CONNECTOR_OAUTH_NOT_CONFIGURED');
   check('missing encryption secret fails closed',(await req('supabase/authorize','POST',{},'',{...env,SESSION_SECRET:''})).status===503);
+  // Exercise actual gateway handlers at the production origin (network mocked).
+  const productionOrigin='https://abu-ali-agent.pages.dev';
+  const expectedCallback=productionOrigin+'/api/connectors/github/callback';
+  for (const endpoint of ['/api/connectors/github/authorize','/api/github/start']) {
+    const start=await onRequest({request:new Request(productionOrigin+endpoint,{method:'POST',headers:{Authorization:'Bearer test',Origin:productionOrigin}}),env});
+    const ticket=await start.json(),jar=cookies(start);
+    const launch=await onRequest({request:new Request(ticket.url,{headers:{Cookie:jar}}),env});
+    const target=new URL(launch.headers.get('Location'));
+    check(endpoint+' generates exact production callback without trailing slash',target.searchParams.get('redirect_uri')===expectedCallback&&target.searchParams.get('client_id')===env.GITHUB_CLIENT_ID);
+    const callback=await onRequest({request:new Request(expectedCallback+'?state='+target.searchParams.get('state')+'&code=test',{headers:{Cookie:jar}}),env});
+    const exchange=calls.findLast(c=>c.url.endsWith('/login/oauth/access_token'));
+    check(endpoint+' token exchange uses identical production callback',callback.status===200&&new URLSearchParams(exchange.options.body).get('redirect_uri')===expectedCallback);
+  }
+  const settings=fs.readFileSync('public/js/settings.js','utf8');
+  check('Settings GitHub button opens native popup rather than legacy redirect',settings.includes("new CustomEvent('studio:oauth', { detail: { provider: 'github' }")&&!settings.includes("fetch('/api/github/start'"));
   let sbJar='',ghJar='';
   for(const provider of ['supabase','github']){
     const start=await req(`${provider}/authorize`,'POST',{});

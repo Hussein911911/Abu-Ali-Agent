@@ -231,12 +231,10 @@ export async function onRequest({ request, env }) {
       return json({ authorized: true, userId: uid, expiresAt: new Date(expires).toISOString() });
     }
     if (path === '/api/github/start' && request.method === 'POST') {
-      if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return failure(503, 'OAUTH_NOT_CONFIGURED');
-      const nonce = crypto.randomUUID();
-      const value = await seal(env, { uid, nonce, exp: Date.now() + 600000 });
-      const target = new URL('https://github.com/login/oauth/authorize');
-      target.search = new URLSearchParams({ client_id: env.GITHUB_CLIENT_ID, state: nonce, redirect_uri: `${url.origin}/api/github/callback`, scope: 'repo' });
-      return json({ url: target.href }, 200, { 'Set-Cookie': setCookie('studio_oauth', value, 600) });
+      // Compatibility alias: old clients must launch the same PKCE flow and
+      // registered callback as the connector toolbar, not /api/github/callback.
+      const authorizeURL = new URL('/api/connectors/github/authorize', url.origin);
+      return await connectorOAuth({ ...connectorContext, request: new Request(authorizeURL, request), uid });
     }
     if (path === '/api/github/request' && request.method === 'POST') {
       const session = await seal(env, cookie(request, 'studio_github'), true);
