@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
-const PUBLIC_DIR = path.join(__dirname, 'public');
+const PUBLIC_DIR = path.join(__dirname, fs.existsSync(path.join(__dirname, 'dist/index.html')) ? 'dist' : 'public');
 const CONFIG_FILE = path.join(__dirname, 'data', 'config.json');
 
 const MIME = {

@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { onRequest } from '../functions/api/[[path]].js';
+let count=0;
+const check=(name,ok)=>{assert.ok(ok,name);console.log(`  ✓ ${name}`);count++;};
+const env={SUPABASE_URL:'https://auth.test',SUPABASE_ANON_KEY:'sb_publishable_test',SUPABASE_OAUTH_CLIENT_ID:'sb-client',SUPABASE_OAUTH_CLIENT_SECRET:'test-sb-oauth-secret',GITHUB_CLIENT_ID:'gh-client',GITHUB_CLIENT_SECRET:'test-gh-oauth-secret',SESSION_SECRET:'test-encryption-key-at-least-32-characters',ALLOW_MISSING_API_RATE_LIMITER:'true'};
+let uid='owner-a',calls=[],tokenCalls=0;
+const original=globalThis.fetch;
+globalThis.fetch=async(url,options={})=>{
+  calls.push({url:String(url),options});
+  if(String(url)==='https://auth.test/auth/v1/user') return Response.json({id:uid});
+  if(String(url).includes('/oauth/token') || String(url).endsWith('/login/oauth/access_token')) {tokenCalls++;return Response.json({access_token:'test-management-access-token',refresh_token:'test-management-refresh-token',expires_in:3600});}
+  if(String(url).endsWith('/v1/organizations')) return Response.json([{id:'org-a',name:'My Org',slug:'my-org'}]);
+  if(String(url).endsWith('/v1/projects')) return Response.json([{id:'abcdefghijklmno',name:'My Project',organization_id:'org-a'}]);
+  if(String(url).endsWith('/api-keys')) return Response.json([{api_key:'sb_secret_never-expose'},{api_key:'sb_publishable_selected'}]);
+  if(String(url).includes('/user/repos?')) return Response.json([{id:1,full_name:'owner/repo',private:true,default_branch:'main'}]);
+  if(String(url).includes('api.github.com/repos/owner/repo')) return Response.json({full_name:'owner/repo',default_branch:'main',content:'test-file'});
+  throw new Error('unexpected network');
+};
+const req=(path,method='GET',body,jar='',settings=env,authenticated=true)=>onRequest({request:new Request(`https://studio.test/api/connectors/${path}`,{method,headers:{...(authenticated?{Authorization:'Bearer user-jwt'}:{}),...(method==='POST'?{'Content-Type':'application/json',Origin:'https://studio.test'}:{}),...(jar?{Cookie:jar}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})}),env:settings});
+const cookies=res=>res.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
+try{
+  check('authorize rejects anonymous', (await req('supabase/authorize','POST',{},'',env,false)).status===401);
+  check('missing env gracefully reports structured setup error',(await (await req('supabase/authorize','POST',{},'',{...env,SUPABASE_OAUTH_CLIENT_ID:''})).json()).error==='CONNECTOR_OAUTH_NOT_CONFIGURED');
+  check('missing encryption secret fails closed',(await req('supabase/authorize','POST',{},'',{...env,SESSION_SECRET:''})).status===503);
+  let sbJar='',ghJar='';
+  for(const provider of ['supabase','github']){
+    const start=await req(`${provider}/authorize`,'POST',{});
+    const ticket=await start.json();const stateJar=cookies(start);
+    check(`${provider} launch ticket contains no OAuth secrets`,start.status===200 && !JSON.stringify(ticket).includes('secret') && ticket.url.startsWith('https://studio.test/api/connectors/'));
+    check(`${provider} state cookie is HttpOnly Secure Lax`,/HttpOnly; Secure; SameSite=Lax/.test(start.headers.get('Set-Cookie')));
+    const launch=new URL(ticket.url);const state=launch.searchParams.get('state');
+    const redirect=await req(`${provider}/authorize?state=${state}`,'GET',undefined,stateJar,env,false);
+    const target=new URL(redirect.headers.get('Location'));
+    check(`${provider} redirects to pinned OAuth host`,redirect.status===302 && target.hostname===(provider==='supabase'?'api.supabase.com':'github.com'));
+    check(`${provider} uses exact callback and S256 PKCE`,target.searchParams.get('redirect_uri')===`https://studio.test/api/connectors/${provider}/callback` && target.searchParams.get('code_challenge_method')==='S256');
+    check(`${provider} forged state is rejected`,(await req(`${provider}/callback?state=wrong&code=test`,'GET',undefined,stateJar,env,false)).status===403);
+    const callback=await req(`${provider}/callback?state=${state}&code=test`,'GET',undefined,stateJar,env,false);
+    const html=await callback.text();const jar=cookies(callback);
+    const exchange=calls.findLast(c=>c.url.includes('/oauth/token')||c.url.endsWith('/login/oauth/access_token'));
+    const params=new URLSearchParams(exchange.options.body);
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(params.get('code_verifier')));
+    const expected=Buffer.from(digest).toString('base64url');
+    check(`${provider} exchanges same PKCE verifier as challenge`,expected===target.searchParams.get('code_challenge'));
+    check(`${provider} popup success uses same-origin postMessage and no tokens`,html.includes('CONNECTOR_OAUTH_SUCCESS') && html.includes('window.location.origin') && !html.includes('test-management-') && !jar.includes('test-management-'));
+    check(`${provider} callback clears state and rejects missing cookie replay`,callback.headers.get('Set-Cookie').includes('Max-Age=0') && (await req(`${provider}/callback?state=${state}&code=test`,'GET',undefined,'',env,false)).status===403);
+    check(`${provider} status is bound to authenticated owner`,(await (await req(`${provider}/status`,'GET',undefined,jar)).json()).connected===true);
+    uid='owner-b';
+    check(`${provider} another account cannot access OAuth session`,(await req(`${provider}/${provider==='supabase'?'projects':'repositories'}`,'GET',undefined,jar)).status===401);
+    uid='owner-a';
+    if(provider==='supabase')sbJar=jar;else ghJar=jar;
+  }
+  const list=await (await req('supabase/projects','GET',undefined,sbJar)).json();
+  check('projects/orgs return only public selector metadata',list.organizations[0].name==='My Org' && !JSON.stringify(list).includes('token'));
+  check('arbitrary project selection denied',(await req('supabase/select','POST',{org_id:'org-b',project_ref:'abcdefghijklmno'},sbJar)).status===403);
+  const selected=await req('supabase/select','POST',{org_id:'org-a',project_ref:'abcdefghijklmno'},sbJar);
+  const project=await selected.json();
+  check('select returns publishable key and refuses secret/service credentials',project.selected.anon_key==='sb_publishable_selected' && project.selected.project_url==='https://abcdefghijklmno.supabase.co' && !JSON.stringify(project).includes('sb_secret_'));
+  const repos=await (await req('github/repositories','GET',undefined,ghJar)).json();
+  check('repository picker returns accessible repo metadata',repos.repositories[0].name==='owner/repo');
+  const repoSelect=await req('github/select','POST',{repository:'owner/repo'},ghJar);ghJar=cookies(repoSelect);
+  check('repository selection saved in server session',(await repoSelect.json()).selected.repository==='owner/repo');
+  check('repo-scoped proxy rejects arbitrary repo',(await req('github/request','POST',{path:'/repos/other/private/contents/file',method:'GET'},ghJar)).status===403);
+  check('repo-scoped proxy reads selected repo',(await req('github/request','POST',{path:'/repos/owner/repo/contents/file',method:'GET'},ghJar)).status===200);
+  for (const path of ['/repos/owner/repo/contents/../outside','/repos/owner/repo/contents/%2e%2e/outside','/repos/owner/repo/contents/%2foutside','//evil.test/repos/owner/repo/contents/file']) {
+    const before=calls.length;
+    const denied=await req('github/request','POST',{path,method:'GET'},ghJar);
+    check('proxy blocks traversal/foreign path: '+path,denied.status>=400 && calls.slice(before).every(c=>!c.url.includes('api.github.com')));
+  }
+  check('proxy refuses writes outside file contents',(await req('github/request','POST',{path:'/repos/owner/repo/pulls',method:'PUT',body:{}},ghJar)).status===403);
+  const malformed = await onRequest({request:new Request('https://studio.test/api/connectors/github/request',{method:'POST',headers:{Authorization:'Bearer test','Content-Type':'application/json',Cookie:ghJar},body:'{broken'}),env});
+  check('malformed connector body returns specific 400 instead of outage',malformed.status===400&&(await malformed.json()).error==='INVALID_JSON');
+  check('non-object connector payload fails safely',(await req('github/request','POST',[],ghJar)).status===400);
+  const realNow=Date.now;
+  try {
+    Date.now=()=>realNow()+3700000;
+    const before=tokenCalls;
+    const refreshed=await req('github/repositories','GET',undefined,ghJar);
+    check('expired access token refreshes server-side',refreshed.status===200&&tokenCalls===before+1&&refreshed.headers.get('Set-Cookie')?.includes('studio_connector_github_session='));
+    check('refresh preserves legacy server integration session',refreshed.headers.get('Set-Cookie')?.includes('studio_github='));
+    const serialized=JSON.stringify(await refreshed.json());
+    check('refresh never returns management credentials',!serialized.includes('test-management-'));
+    Date.now=()=>realNow()+8*86400000;
+    check('expired encrypted sessions require a new login',(await req('github/repositories','GET',undefined,ghJar)).status===401);
+  } finally {Date.now=realNow;}
+  const cancelStart=await req('supabase/authorize','POST',{});
+  const cancelState=new URL((await cancelStart.json()).url).searchParams.get('state');
+  const cancelled=await req(`supabase/callback?state=${cancelState}&error=access_denied`,'GET',undefined,cookies(cancelStart),env,false);
+  check('cancelled consent provides safe popup error and clears state',cancelled.status===400&&cancelled.headers.get('Set-Cookie').includes('Max-Age=0')&&(await cancelled.text()).includes('CONNECTOR_OAUTH_ERROR'));
+  const disconnected=await req('github/disconnect','POST',{},ghJar);
+  check('disconnect expires encrypted session cookies',disconnected.status===200 && disconnected.headers.get('Set-Cookie').includes('Max-Age=0'));
+  const before=tokenCalls;
+  const badOrigin=new Request('https://studio.test/api/connectors/supabase/authorize',{method:'POST',headers:{Origin:'https://evil.test',Authorization:'Bearer test','Content-Type':'application/json'},body:'{}'});
+  check('cross-origin OAuth initialization denied',(await onRequest({request:badOrigin,env})).status===403 && tokenCalls===before);
+  console.log(`OAUTH PASSED: ${count} checks`);
+}finally{globalThis.fetch=original;}

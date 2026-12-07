@@ -3,26 +3,37 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Private single-user Personal AI Studio — AI chat, website builder with live preview, AI image generation, automatic GitHub + Supabase persistence.",
+  "description": "Private single-user Personal AI Studio \u2014 AI chat, website builder with live preview, AI image generation, automatic GitHub + Supabase persistence.",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js",
-    "build": "node scripts/build.mjs",
+    "dev": "npm run build && node server.js",
+    "build": "tsc --noEmit && node scripts/build.mjs",
     "smoke": "node scripts/smoke.mjs",
     "vendor": "node scripts/vendor-codemirror.mjs",
     "test:security": "node scripts/security.mjs",
     "test:migration": "node scripts/migration.mjs",
     "test:schema": "node scripts/schema-audit.mjs",
     "test:providers": "node scripts/providers.mjs",
-    "test:workerd": "node scripts/workerd.mjs"
+    "test:workerd": "node scripts/workerd.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:oauth": "node scripts/oauth.mjs",
+    "test:oauth-ui": "node scripts/oauth-ui.mjs"
   },
   "engines": {
     "node": ">=18"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "codemirror": "5.65.20",
     "jsdom": "^26.1.0",
-    "miniflare": "^4.20260730.0"
+    "miniflare": "^4.20260730.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

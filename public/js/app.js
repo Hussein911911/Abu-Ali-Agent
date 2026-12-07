@@ -1,3 +1,4 @@
+import './oauth-bridge.js';
 import { loadServerConfig } from './runtime-config.js';
 import { refreshProviderStatus, resetProviderStatus } from './provider-access.js';
 import { runtime } from './security.js';
@@ -47,6 +48,7 @@ export function switchTab(tab) {
   currentCleanup?.();
   currentCleanup = null;
   currentTab = tab;
+  window.dispatchEvent(new CustomEvent('studio:mode',{detail:tab}));
   setUI({ tab });
   renderNav();
   const view = document.getElementById('view');

@@ -1,3 +1,4 @@
+import { connectorOAuth } from '../../lib/connector-oauth.js';
 // Pages Functions: fixed upstreams, verified Supabase identity, no shared-secret anonymous access.
 const BASES = { groq: 'https://api.groq.com/openai/v1', openrouter: 'https://openrouter.ai/api/v1', gemini: 'https://generativelanguage.googleapis.com/v1beta' };
 const KEYS = { groq: 'GROQ_API_KEY', openrouter: 'OPENROUTER_API_KEY', gemini: 'GEMINI_API_KEY' };
@@ -195,6 +196,10 @@ export async function onRequest({ request, env }) {
     if (request.method !== 'GET' && request.method !== 'POST') return failure(405, 'METHOD_NOT_ALLOWED');
     if (request.headers.get('Origin') && request.headers.get('Origin') !== url.origin) return failure(403, 'ORIGIN_DENIED');
     if (!await limited(env, `ip:${request.headers.get('CF-Connecting-IP') || 'unknown'}`)) return json({ error: 'RATE_LIMITED' }, 429, { 'Retry-After': '60' });
+    const connectorContext = { request, env, helpers: { json, seal, cookie, setCookie, upstream, publicKey, bodyJSON } };
+    if (request.method === 'GET' && /^\/api\/connectors\/(supabase|github)\/(authorize|callback)$/.test(path)) {
+      return await connectorOAuth(connectorContext);
+    }
     // Callback is protected by expiring encrypted state cookie, not a browser-visible access token.
     if (path === '/api/github/callback' && request.method === 'GET') {
       const state = await seal(env, cookie(request, 'studio_oauth'), true);
@@ -210,6 +215,9 @@ export async function onRequest({ request, env }) {
     const uid = await identity(request, env);
     if (!uid) return failure(401, 'SIGN_IN_REQUIRED');
     if (!await limited(env, `user:${uid}`)) return json({ error: 'RATE_LIMITED' }, 429, { 'Retry-After': '60' });
+    if (path.startsWith('/api/connectors/')) {
+      return await connectorOAuth({ ...connectorContext, uid }) || failure(404, 'NOT_FOUND');
+    }
     if (path === '/api/providers/status' && request.method === 'GET') {
       return json(Object.fromEntries(Object.keys(KEYS).map(provider => [provider, !!providerKey(env, provider)])));
     }
