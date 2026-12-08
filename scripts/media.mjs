@@ -84,6 +84,17 @@ try{
  const autoInput=root.querySelector('.attach-input');Object.defineProperty(autoInput,'files',{configurable:true,value:[{type:'image/png',size:100,name:'gate.png'}]});autoInput.dispatchEvent(new Event('change'));await wait();root.querySelector('.send-btn').click();await wait();await wait();
  check('Auto handles image-only messages using a vision provider',root.textContent.includes('golden gate')&&root.querySelector('.message-attachment'));
  panel.cleanup();panel=null;
+ store.setSettings({provider:'gemini',model:'gemini-2.5-flash'});
+ const buildProject=store.createProject('Keep existing builder HTML','<h1>Do not replace</h1>');
+ panel=renderChatPanel(root,{mode:'build',projectId:buildProject.id});
+ const requestCount=browserCalls.length;
+ root.querySelector('.composer-input').value='اصنع صوره لبوابة عشتار';root.querySelector('.send-btn').click();await wait();await wait();
+ check('manual Builder image request reaches image backend',browserCalls.slice(requestCount).some(c=>c.url==='/api/images/generate'));
+ check('Builder image request renders actual image with actions',root.querySelector('img.md-img')?.getAttribute('src')===data&&root.querySelector('.generated-image-open')&&root.querySelector('.generated-image-download'));
+ check('image request never overwrites project with blank HTML',store.getRow('projects',buildProject.id).html==='<h1>Do not replace</h1>'&&!root.querySelector('.artifact-card'));
+ mode='timeout';root.querySelector('.composer-input').value='create an image of a cat';root.querySelector('.send-btn').click();await wait();await wait();
+ check('Builder image timeout shows error text without incomplete HTML',root.textContent.includes('timed out')&&!root.querySelector('.artifact-card')&&store.getRow('projects',buildProject.id).html==='<h1>Do not replace</h1>');
+ mode='ok';panel.cleanup();panel=null;
  const cleanupStudio=renderImagesView(root);root.querySelector('.img-prompt').value='Studio gate';root.querySelector('.img-generate').click();await wait();await wait();
  const studioRecord=store.state.images.find(i=>i.prompt==='Studio gate');
  check('Image Studio uses backend and saves real image payload',studioRecord?.status==='ready'&&studioRecord.url===data);

@@ -11,7 +11,7 @@ import { renderChatPanel } from './chat.js';
 import { pushProject, enablePages } from './github.js';
 import { composeProjectHtml } from './codeextract.js';
 import { syncNow } from './sync.js';
-import { AGENT_STAGES } from './agent.js';
+import { AGENT_STAGES, isImageGenerationRequest } from './agent.js';
 import { fixPreviewErrorTool, normalizePreviewError } from './tools.js';
 
 const STARTER_HTML = `<!doctype html>
@@ -135,6 +135,7 @@ export function renderBuilderView(root) {
     root.querySelector('.builder-empty-go').addEventListener('click', () => {
       const prompt = input.value.trim();
       if (!prompt) { toast('Describe your website first ✨', 'info'); input.focus(); return; }
+      if(isImageGenerationRequest(prompt)){setUI({tab:'chat',conversationId:null});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));const composer=document.querySelector('#view .composer-input');if(composer){composer.value=prompt;document.querySelector('#view .send-btn')?.click();}return;}
       const name = prompt.split('\n')[0].slice(0, 48);
       const p = createProject(name, STARTER_HTML);
       setUI({ projectId: p.id, mobileBuilderPane: 'chat' });
@@ -192,7 +193,7 @@ export function renderBuilderView(root) {
         <div class="builder-body">
           <section class="builder-chat"></section>
           <section class="builder-stage">
-            <div class="stage-head">
+            <div class="stage-head" dir="ltr">
               <button class="workspace-panel-close icon-btn" aria-label="Close workspace panel">${icon('x')}</button>
               <div class="stage-tabs">
                 <button class="stage-tab ${state.ui.stagePane === 'preview' ? 'active' : ''}" data-pane="preview">${icon('eye')} Preview</button>
@@ -211,6 +212,7 @@ export function renderBuilderView(root) {
               <button class="preview-repair-x icon-btn" title="تجاهل">${icon('x')}</button>
             </div>
             <div class="stage-preview">
+              <div class="preview-empty-state" hidden role="status" dir="auto"><span aria-hidden="true">▧</span><b class="preview-empty-title">No preview yet</b><p>Complete the build or inspect the code. / أكمل البناء أو افحص الكود.</p><button type="button" class="btn btn-ghost preview-empty-code">Code</button></div>
               <div class="device-frame" style="width:${VIEWPORTS[state.ui.viewport].w}">
                 <iframe class="preview-iframe" title="Live preview" sandbox="allow-scripts"></iframe>
               </div>
@@ -241,11 +243,20 @@ export function renderBuilderView(root) {
       const p = getRow('projects', project.id);
       if (!p) return;
       const composed = composeProjectHtml(p);
-      iframe.srcdoc = withShim(composed);
+      const source=(p.html||'').trim();
+      const fullDocument=/<(?:!doctype|html)\b/i.test(source);
+      const incomplete=(fullDocument&&(!/<\/body\s*>/i.test(source)||!/<\/html\s*>/i.test(source)))||(/<body\b/i.test(source)&&!/<\/body\s*>/i.test(source));
+      const body=(source.match(/<body[^>]*>([\s\S]*?)(?:<\/body>|$)/i)||[])[1]??source;
+      const meaningful=body.replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1>/gi,'').replace(/<!--[\s\S]*?-->/g,'').replace(/<[^>]*>/g,'').trim()||/<(?:img|canvas|svg|video|iframe|script)\b/i.test(body)||/<style\b[^>]*>[\s\S]+?<\/style>/i.test(source);
+      const available=!!source&&!incomplete&&!!meaningful;
+      const empty=root.querySelector('.preview-empty-state');empty.hidden=available;frame.hidden=!available;
+      empty.querySelector('.preview-empty-title').textContent=incomplete?'Preview incomplete · المعاينة غير مكتملة':'No preview yet · ماكو معاينة بعد';
+      iframe.srcdoc = available?withShim(composed):'';
       lastComposed = composed;
     };
     const refreshPreviewThrottled = throttle(refreshPreview, 1100);
     refreshPreview();
+    root.querySelector('.preview-empty-code').addEventListener('click',()=>window.dispatchEvent(new CustomEvent('studio:workspace-panel',{detail:'code'})));
 
     /* ----- preview runtime error capture + one-tap auto-fix (fix_preview_error) ----- */
     const repairBar = root.querySelector('.preview-repair');
