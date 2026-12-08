@@ -60,9 +60,9 @@ check('test connection works without local key',seenURL==='/api/ai/groq/models' 
 const response=await ai.streamChat({provider:'groq',model:'test-model',system:'test',messages:[{role:'user',content:'hello'}],onToken(){}});
 check('server-only chat streams without NO_KEY',response.text==='Server response');
 check('inference has session auth but no synthetic provider key',seenOptions.headers.get('Authorization')==='Bearer test-jwt' && !seenOptions.headers.has('X-Provider-Key'));
-const vision=await ai.visionAnalyze({provider:'gemini',model:'test-model',system:'test',prompt:'inspect',imageDataUrl:'data:image/png;base64,AAAA'});
+const vision=await ai.visionAnalyze({provider:'gemini',model:'gemini-2.5-flash',system:'test',prompt:'inspect',imageDataUrl:'data:image/png;base64,AAAA'});
 check('server-only vision uses proxy without personal key',vision==='Vision works' && seenURL.startsWith('/api/ai/gemini/') && !seenOptions.headers.has('X-Provider-Key'));
-check('existing free Images remains independent of AI keys',buildImageUrl({prompt:'test'}).includes('pollinations.ai') && !buildImageUrl({prompt:'test'}).includes('key='));
+check('image URL helper remains independent of text-provider keys',buildImageUrl({prompt:'test'}).includes('pollinations.ai') && !buildImageUrl({prompt:'test'}).includes('key='));
 const input=root.querySelector('[data-provider="groq"] .provider-key');
 input.value='personal-key-test-1234';input.dispatchEvent(new dom.window.Event('change'));
 check('saving override shows personal badge and keeps masking',root.querySelector('[data-provider="groq"] .provider-status').textContent.includes('Personal override saved') && input.value==='••••1234');
@@ -91,7 +91,7 @@ for (const provider of ['groq', 'gemini', 'openrouter']) {
   }
 }
 flags={groq:false,gemini:true,openrouter:false};await access.refreshProviderStatus();
-const geminiVision = await ai.visionAnalyze({provider:'gemini',model:'test-model',system:'test',prompt:'inspect',imageDataUrl:'data:image/png;base64,AAAA'});
+const geminiVision = await ai.visionAnalyze({provider:'gemini',model:'gemini-2.5-flash',system:'test',prompt:'inspect',imageDataUrl:'data:image/png;base64,AAAA'});
 check('Gemini alone enables image analysis without local keys',geminiVision==='Vision works');
 access.resetProviderStatus();mode='defer';
 const discovering=access.refreshProviderStatus();await wait(10);

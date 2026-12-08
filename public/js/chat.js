@@ -1,3 +1,5 @@
+import { prepareImageAttachment, validImageData } from './image-input.js';
+import { visionToUiTool } from './tools.js';
 import { AI_PROVIDERS, providerAvailable, providerSetupLabel } from './provider-access.js';
 import { safeError } from './store.js';
 /**
@@ -14,7 +16,7 @@ import { toast, confirmModal, popover, closePopovers } from './ui.js';
 import { renderMarkdown, renderBuilderMessage } from './markdown.js';
 import { PROVIDERS, modelsFor, fetchModels, streamChat, CHAT_SYSTEM, BUILD_SYSTEM } from './ai.js';
 import { AGENT_NAME, AGENT_STAGES, AUTO, routeRequest, planAndEnhance, agentStream, prepareTools } from './agent.js';
-import { generateImage, buildImageUrl } from './pollinations.js';
+import { generateImage } from './pollinations.js';
 import { activeProfiles } from './connectors.js';
 import { handoffContext, fixLinkedProject } from './handoff.js';
 import { openHandoff } from './handoff-ui.js';
@@ -175,6 +177,14 @@ export function renderChatPanel(root, opts = {}) {
     </div>`;
 
   const messagesEl = root.querySelector('.messages');
+  messagesEl.addEventListener('error',event=>{if(!destroyed&&event.target.matches?.('img.md-img,img.message-attachment'))showError('Could not display the image. Open Image Studio to retry. / تعذّر عرض الصورة.');},true);
+  messagesEl.addEventListener('click',async event=>{
+    const button=event.target.closest('.generated-image-open,.generated-image-download');if(!button)return;
+    const image=button.closest('.msg').querySelector('.md-img');if(!image)return;
+    if(button.classList.contains('generated-image-open')){const tab=window.open('about:blank','_blank');if(tab){tab.opener=null;const preview=tab.document.createElement('img');preview.src=image.src;preview.style.maxWidth='100%';tab.document.body.append(preview);}return;}
+    try{const response=await fetch(image.src);if(!response.ok)throw new Error('Download failed');const blob=await response.blob();if(!blob.type.startsWith('image/'))throw new Error('Invalid image');const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='abu-ali-image.'+(blob.type.split('/')[1]||'png');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{toast('Could not download image. Use Open image to save.','error');}
+  });
+
   const actionCard=root.querySelector('.workspace-action-card');
   const actionLabels={streaming:'أبو علي يبني… · Building',complete:'اكتمل البناء · Build complete',truncated:'الملف غير مكتمل · Incomplete',stopped:'تم الإيقاف · Stopped',error:'تعذّر البناء · Build failed'};
   offs.push(on('build-status',event=>{
@@ -190,7 +200,8 @@ export function renderChatPanel(root, opts = {}) {
   const titleEl = root.querySelector('.chat-title');
 
   /* ---------- image attachment (vision_to_ui) ---------- */
-  let attachment = null; // data URL
+  let attachment = null; // bounded, resized data URL
+  let attaching=false,attachmentVersion=0;
   const attachBtn = root.querySelector('.attach-btn');
   const attachInput = root.querySelector('.attach-input');
   const attachPreview = root.querySelector('.attach-preview');
@@ -202,21 +213,21 @@ export function renderChatPanel(root, opts = {}) {
       <img class="attach-thumb" src="${attachment}" alt="attached UI image">
       <span class="attach-name">صورة مرفقة — أبو علي يحللها إلى UI</span>
       <button class="attach-remove icon-btn" title="إزالة">${icon('x')}</button>`;
-    attachPreview.querySelector('.attach-remove').addEventListener('click', () => { attachment = null; attachInput.value = ''; renderAttachment(); });
+    attachPreview.querySelector('.attach-remove').addEventListener('click', () => { attachmentVersion++;attachment = null; attachInput.value = ''; renderAttachment(); });
   }
   attachBtn.addEventListener('click', () => attachInput.click());
-  attachInput.addEventListener('change', () => {
+  attachInput.addEventListener('change', async () => {
     const file = attachInput.files?.[0];
     if (!file) return;
     if (!/^image\//.test(file.type)) {
       if(!/\.(html|css|js|ts|tsx|json|md|txt)$/i.test(file.name)||file.size>128*1024){toast('اختر صورة أو ملف نصي/كود أقل من 128KB.','warn');return;}
       const reader=new FileReader();reader.onload=()=>{if(destroyed)return;input.value += `\nFile: ${file.name}\n`+String(reader.result||'');input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();};reader.onerror=()=>toast('تعذّر قراءة الملف.','error');reader.readAsText(file);attachInput.value='';return;
     }
-    if (file.size > 6 * 1024 * 1024) { toast('الصورة كبيرة — الحد 6MB.', 'warn', 3000); return; }
-    const reader = new FileReader();
-    reader.onload = () => { attachment = String(reader.result || ''); renderAttachment(); };
-    reader.onerror = () => toast('تعذّر قراءة الصورة.', 'error', 3000);
-    reader.readAsDataURL(file);
+    const version=++attachmentVersion;attaching=true;attachment=null;renderAttachment();
+    try{const data=await prepareImageAttachment(file);if(destroyed||version!==attachmentVersion)return;attachment=data;renderAttachment();}
+    catch(error){if(!destroyed&&version===attachmentVersion){showError(error.message);toast(error.message,'error');}}
+    finally{if(version===attachmentVersion)attaching=false;attachInput.value='';}
+
   });
 
   /* ---------- connectors: per-conversation button + drawer ---------- */
@@ -381,12 +392,13 @@ export function renderChatPanel(root, opts = {}) {
       ? (m.content
         ? (buildRender ? renderBuilderMessage(m.content) : renderMarkdown(m.content, mdOpts))
         : `<span class="typing-dots"><i></i><i></i><i></i></span>`)
-      : esc(m.content).replace(/\n/g, '<br>');
+      : (()=>{const match=m.content.match(/\n\n!\[Attached image\]\((data:image\/[^)]+)\)$/);const image=match&&validImageData(match[1])?match[1]:null;return esc(image?m.content.slice(0,match.index):m.content).replace(/\n/g,'<br>')+(image?`<img class="message-attachment" src="${image}" alt="Attached image" loading="lazy">`:'');})();
     return `
       <div class="msg msg-${m.role}" data-id="${m.id}">
         <div class="msg-avatar">${m.role === 'user' ? 'You' : icon('spark')}</div>
         <div class="msg-body">
           <div class="msg-content" dir="auto">${body}</div>
+          ${m.role==='assistant'&&/!\[[^\]]*\]\((?:data:image\/|https:\/\/)/.test(m.content)?'<div class="message-image-actions"><button type="button" class="generated-image-open">Open image</button><button type="button" class="generated-image-download">Download</button></div>':''}
           <div class="msg-meta">
             ${m.role === 'assistant' ? `<span class="msg-agent">${AGENT_NAME}</span>` : ''}
             <span class="msg-time">${fmtClock(m.created_at)}</span>
@@ -562,7 +574,8 @@ export function renderChatPanel(root, opts = {}) {
   }
 
   async function send(rawText) {
-    const text = (rawText ?? input.value).trim();
+    if(attaching){showError('Wait for the image to attach. / انتظر تحميل الصورة.');return;}
+    const text = (rawText ?? input.value).trim()||(attachment?'Describe this image. / صف هذه الصورة.':'');
     if (!text || streaming) return;
     if (!conv) {
       conv = createConversation({ mode, projectId: opts.projectId || null });
@@ -578,21 +591,22 @@ export function renderChatPanel(root, opts = {}) {
     hideWarn();
     emitBuildStatus('streaming');
 
-    addMessage(conv.id, 'user', text);
+    const sentImage=attachment;
+    addMessage(conv.id, 'user', text+(sentImage?`\n\n![Attached image](${sentImage})`:''));
     const assistant = addMessage(conv.id, 'assistant', '');
     renderMessages();
     scrollBottom(true);
 
     const { provider, model } = currentProviderModel();
     const isAuto = provider === AUTO;
-    const route = isAuto ? routeRequest(text, mode) : (mode === 'build' ? 'code' : 'chat');
+    const route = sentImage?(mode==='build'?'code':'chat'):((isAuto||mode==='chat')&&routeRequest(text,mode)==='image'?'image':isAuto?routeRequest(text,mode):(mode==='build'?'code':'chat'));
     const renderAsBuild = route === 'code';
     let engineLabel = isAuto ? 'Groq' : (PROVIDERS[provider]?.label || provider);
 
     let history = messagesFor(conv.id)
       .filter((m) => m.id !== assistant.id && m.content && m.content.trim())
       .slice(-24)
-      .map((m) => ({ role: m.role, content: m.content }));
+      .map((m) => ({ role: m.role, content: m.content.replace(/!\[[^\]]*\]\(data:image\/[^)]+\)/g,'[Image attached]') }));
 
     if (route === 'code') {
       const currentCode = opts.getCurrentHtml?.() || '';
@@ -627,7 +641,15 @@ export function renderChatPanel(root, opts = {}) {
     }, 3000);
 
     try {
-      if (route === 'image') {
+      let visionResult=null;
+      if(sentImage){
+        visionResult=await visionToUiTool({imageDataUrl:sentImage,request:text,general:route!=='code',...(isAuto?{}:{provider,model}),signal:controller.signal,onStatus:(s,tag)=>setAgentStatus(s,tag)});
+        if(destroyed||controller.signal.aborted)throw new DOMException('Stopped','AbortError');
+        if(!visionResult.ok)throw new Error(visionResult.message||'Could not analyze the image. Choose Auto or a vision-capable model.');
+      }
+      if(visionResult&&route==='chat'){
+        acc=visionResult.brief;patchRow('messages',assistant.id,{content:acc});
+      } else if (route === 'image') {
         await runImageTool(text, assistant);
       } else {
         // Chat-mode code tool → create a project to build into, so Preview/Code
@@ -650,13 +672,14 @@ export function renderChatPanel(root, opts = {}) {
         let toolResult = null;
         if (isAuto && !linkedFix) {
           toolResult = await prepareTools({
-            request: text, mode, route, projectId, project, attachment,
+            request: text, mode, route, projectId, project, attachment:null,
             conversationId: conv.id, confirmAction: confirmConnectorAction,
             signal: controller.signal, onStatus: (s, tag) => setAgentStatus(s, tag),
           });
           system += toolResult.systemSuffix || '';
         }
 
+        if(visionResult){toolResult=toolResult||{};toolResult.contextBlock=(toolResult.contextBlock||'')+'\nImage analysis:\n'+visionResult.brief;}
         const cr = toolResult?.connectorResult;
         if (linkedFix) {
           const fixed = await fixLinkedProject({ conversationId: conv.id, request: text,
@@ -750,6 +773,7 @@ export function renderChatPanel(root, opts = {}) {
         }
       }
     } catch (err) {
+      if(destroyed)return;
       if (err.name === 'AbortError') {
         patchRow('messages', assistant.id, { content: acc.trim() ? acc + '\n\n*(stopped)*' : '*(stopped)*' });
         // Still apply whatever code already streamed in before the stop.
@@ -778,6 +802,7 @@ export function renderChatPanel(root, opts = {}) {
         }
       }
     } finally {
+      if(destroyed)return;
       resolveConnectorConfirm(false); // unblock any pending external-action confirmation
       setAgentStatus(null);
       setStreamingUI(false);
@@ -808,19 +833,21 @@ export function renderChatPanel(root, opts = {}) {
       enhance: true,
     };
     const record = putRow('images', {
-      id: uuid(), prompt, url: buildImageUrl(imgOpts), storage_path: null,
+      id: uuid(), prompt, url: '', storage_path: null,
       width: imgOpts.width, height: imgOpts.height, model: imgOpts.model, seed: imgOpts.seed,
       enhance: true, project_id: conv?.project_id || null,
       status: 'loading', error: null, created_at: nowISO(), updated_at: nowISO(),
     });
     try {
       const { url, blob } = await generateImage(imgOpts, { signal: controller.signal });
-      patchRow('images', record.id, { status: blob ? 'ready' : 'loading-direct', url });
+      if(destroyed||controller.signal.aborted)throw new DOMException('Stopped','AbortError');
+      patchRow('images', record.id, { status: 'ready', url });
       const caption = (prompt.length > 160 ? prompt.slice(0, 160) + '…' : prompt).replace(/[[\]]/g, '');
       patchRow('messages', assistant.id, {
         content: `أنا أبو علي — رسمت لك الصورة ✨\n\n![${caption}](${url})\n\n*${caption}*`,
       });
     } catch (err) {
+      if(destroyed)throw err;
       if (err.name === 'AbortError') { patchRow('images', record.id, { status: 'error', error: 'stopped' }); throw err; }
       const reason = err.code === 'RATE_LIMIT'
         ? 'وصلت حد الصور المجاني — انتظر شوية أو أضف مفتاح Pollinations من الإعدادات.'

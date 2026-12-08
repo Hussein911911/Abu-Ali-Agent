@@ -586,7 +586,8 @@ await wait(260);
 check('image: أبو علي يعمل… during generation', statusText().includes('يعمل'));
 await wait(500);
 const imgMsg = store.state.messages.find((m) => m.conversation_id === autoConv.id && m.content.includes('!['));
-check('image inserted into chat bubble', !!imgMsg && imgMsg.content.includes('pollinations'));
+check('image inserted into chat bubble', !!imgMsg && imgMsg.content.includes('data:image/png;base64,'));
+check('generated chat image exposes Open and Download actions',!!doc.querySelector('.generated-image-open')&&!!doc.querySelector('.generated-image-download'));
 check('image saved to gallery as ready', store.state.images.some((i) => /cat/i.test(i.prompt) && i.status === 'ready'));
 check('image status cleared', statusHidden() === true);
 

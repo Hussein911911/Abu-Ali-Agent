@@ -1,12 +1,8 @@
-/**
- * Pollinations image generation.
- * Two endpoints:
- *  - gen.pollinations.ai/image/{prompt}  → modern API, many models, optional key
- *  - image.pollinations.ai/prompt/{prompt} → classic free API (rate-limited)
- * Images are fetched as blobs when CORS allows (enables instant download +
- * Supabase Storage backup); otherwise we fall back to direct <img> loading.
- */
-import { state } from './store.js';
+/** Image generation: authenticated binary backend in public mode; direct BYOK
+ * only for local development. Invalid/non-image responses never become success. */
+import { runtime } from './security.js';
+import { ensureFreshToken } from './supabase.js';
+import { state, sessionEpoch } from './store.js';
 
 export const IMAGE_MODELS = [
   { id: 'flux', label: 'Flux — balanced quality (default)' },
@@ -46,7 +42,7 @@ export function buildImageUrl({ prompt, width, height, seed, model, enhance, neg
   params.set('model', model || 'flux');
   if (enhance) params.set('enhance', 'true');
   if (negative) params.set('negative_prompt', negative);
-  if (cfg.key) params.set('key', cfg.key);
+
   return `https://gen.pollinations.ai/image/${enc}?${params}`;
 }
 
@@ -55,39 +51,34 @@ export function buildImageUrl({ prompt, width, height, seed, model, enhance, neg
  * Throws Error with .retryAfter (seconds) on 402/429 rate limits.
  */
 export async function generateImage(opts, { signal } = {}) {
-  const url = buildImageUrl(opts);
+  const epoch=sessionEpoch;
+  const timeout=AbortSignal.timeout(90000);
+  const combined=signal?AbortSignal.any([signal,timeout]):timeout;
   let res;
   try {
-    res = await fetch(url, { signal });
-  } catch (e) {
-    if (e.name === 'AbortError') throw e;
-    // Network/CORS failure → let the browser load it via <img> instead.
-    return { url, blob: null };
-  }
-  if (res.status === 402 || res.status === 429) {
-    const retryAfter = Number(res.headers.get('Retry-After')) || 45;
-    const err = new Error('Free image limit reached (one image every ~45s per IP). Add a free Pollinations key in Settings for unlimited generation.');
-    err.retryAfter = Math.min(retryAfter, 180);
-    err.code = 'RATE_LIMIT';
-    throw err;
-  }
-  if (!res.ok) {
-    let detail = '';
-    try { detail = (await res.text()).slice(0, 200); } catch { /* noop */ }
-    if (res.status === 401 || res.status === 403) throw new Error('Pollinations rejected the key/model. Check the key in Settings, or try the "flux" model.');
-    throw new Error(`Image generation failed (${res.status}). ${detail}`);
-  }
-  const ct = res.headers.get('Content-Type') || '';
-  if (!ct.startsWith('image/')) {
-    // Some error pages come back as JSON/HTML with 200.
-    const text = await res.text().catch(() => '');
-    if (/rate|limit|payment/i.test(text)) {
-      const err = new Error('Free image limit reached — wait ~45 seconds or add a Pollinations key in Settings.');
-      err.retryAfter = 45; err.code = 'RATE_LIMIT';
-      throw err;
+    if(runtime.publicMode){
+      const session=await ensureFreshToken();
+      const key=state.settings.image?.key?.trim();
+      res=await fetch('/api/images/generate',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`,...(key?{'X-Image-Key':key}:{})},body:JSON.stringify(opts),signal:combined});
+    } else res=await fetch(buildImageUrl(opts),{signal:combined,headers:state.settings.image?.key?{Authorization:`Bearer ${state.settings.image.key}`}:{}});
+    if(!res.ok){
+      const code=runtime.publicMode?(await res.json().catch(()=>({}))).error:'';
+      const error=new Error(code==='IMAGE_TIMEOUT'?'Image generation timed out. Please retry. / انتهت مهلة توليد الصورة.':code==='IMAGE_PROVIDER_NOT_CONFIGURED'?'Image generation is not configured. Ask the administrator to set POLLINATIONS_API_KEY. / توليد الصور يحتاج إعداد السيرفر.':res.status===401?'Sign in again before generating an image.':res.status===429||res.status===402?'Image provider limit reached. Please try later.':'Image generation failed. Check the provider/model and retry. / تعذّر توليد الصورة.');
+      if(res.status===429||res.status===402){error.code='RATE_LIMIT';error.retryAfter=Math.min(Number(res.headers.get('Retry-After'))||45,180);}
+      throw error;
     }
-    return { url, blob: null };
+    if(!/^image\/(png|jpeg|webp|gif)(?:;|$)/i.test(res.headers.get('Content-Type')||''))throw new Error('The provider did not return an image. / المزوّد ما رجّع صورة.');
+    if(epoch!==sessionEpoch)throw new Error('Session changed. Generate the image again after signing in.');
+    const blob=await res.blob();if(!blob.size||blob.size>8*1024*1024)throw new Error('Invalid or oversized generated image.');
+    // Stable local data URL: no credential-bearing provider URLs or expiring
+    // object URLs persisted in messages/gallery. Existing Storage backup remains.
+    if(typeof FileReader!=='undefined'){const url=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Could not read generated image.'));reader.readAsDataURL(blob);});if(epoch!==sessionEpoch)throw new Error('Session changed.');return {url,blob};}
+    let binary='';const bytes=new Uint8Array(await blob.arrayBuffer());for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    if(epoch!==sessionEpoch)throw new Error('Session changed.');
+    return {url:`data:${blob.type};base64,${btoa(binary)}`,blob};
+  } catch(error){
+    if(signal?.aborted)throw error;
+    if(timeout.aborted||error.name==='TimeoutError')throw new Error('Image generation timed out. Please retry. / انتهت مهلة توليد الصورة.');
+    throw error;
   }
-  const blob = await res.blob();
-  return { url, blob };
 }
