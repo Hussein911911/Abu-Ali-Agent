@@ -1124,6 +1124,12 @@ check('saved provider key absent from settings DOM', !settingsSecurityRoot.inner
 const securedProvider = settingsSecurityRoot.querySelector('[data-provider="groq"]');
 securedProvider.querySelector('.key-eye').click();
 check('eye button only displays last four characters', securedProvider.querySelector('.provider-key').value === '••••1234');
+check('provider setup is hidden and inert in concise settings',settingsSecurityRoot.querySelector('.providers-grid').hidden&&settingsSecurityRoot.querySelector('.providers-grid').hasAttribute('inert')&&settingsSecurityRoot.querySelector('.refresh-providers').hidden);
+check('custom model editor is hidden',settingsSecurityRoot.querySelector('.custom-model-input').closest('.settings-row').hidden);
+check('settings has no hero or verbose setup paragraphs',!settingsSecurityRoot.querySelector('.auth-brand,.auth-card h1,.auth-subtitle,.card-sub,.card-note'));
+check('settings uses compact essential groups',settingsSecurityRoot.querySelectorAll('.concise-settings > .settings-card:not(.migration-panel)').length===5&&settingsSecurityRoot.querySelector('.connector-group .gh-token')&&settingsSecurityRoot.querySelector('.img-default-model').closest('section').contains(settingsSecurityRoot.querySelector('.data-export')));
+check('advanced image settings and sync-key toggle remain collapsed',!settingsSecurityRoot.querySelector('.img-key').closest('details').open&&!settingsSecurityRoot.querySelector('.tg-keys').closest('details').open);
+check('about summary stays concise',settingsSecurityRoot.querySelector('.about-summary').textContent.length<180);
 check('login form supports password-manager autofill',settingsSecurityRoot.querySelector('form .sb-email').name==='email'&&settingsSecurityRoot.querySelector('form .sb-pass').autocomplete==='current-password');
 const passField=settingsSecurityRoot.querySelector('.sb-pass');
 settingsSecurityRoot.querySelector('.password-toggle').click();
@@ -1141,6 +1147,10 @@ store.setSettings({ supabase: { url: '', anonKey: '' } });
 const sessionA = { user: { id: 'isolation-user-a' }, access_token: 'a-test-session', expires_at: Date.now() + 3600000 };
 const sessionB = { user: { id: 'isolation-user-b' }, access_token: 'b-test-session', expires_at: Date.now() + 3600000 };
 store.setSession(sessionA);
+const compactSignedInRoot=doc.createElement('div');const compactSignedInCleanup=renderSettingsView(compactSignedInRoot);
+check('signed-in account card hides login fields but keeps sync and sign-out',compactSignedInRoot.querySelector('.sb-email').closest('.field').hidden&&compactSignedInRoot.querySelector('.sb-signin').hidden&&!compactSignedInRoot.querySelector('.sb-sync').hidden&&!compactSignedInRoot.querySelector('.sb-signout').hidden);
+compactSignedInCleanup?.();
+
 check('sign-in does not adopt guest projects', store.state.projects.length === 0);
 const privateA = store.createProject('Private account A', '<h1>A</h1>');
 store.setSettings({ memories: [{ text: 'Private memory A' }], handoffs: { a: { summary: 'Private handoff A' } } });
