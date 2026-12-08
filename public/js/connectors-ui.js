@@ -92,7 +92,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
         </div>
         <div class="conn-card-foot">
           ${runtime.publicMode && ['supabase','github'].includes(type) ? `<button class="btn btn-gold btn-sm conn-oauth">${icon('link')} Connect ${esc(cat.name)}</button>` : ''}
-          <button class="btn btn-blue btn-sm conn-add">${icon('plus')} إضافة حساب</button>
+          <details class="advanced-connection"><summary>الربط اليدوي المتقدم</summary><button class="btn btn-blue btn-sm conn-add">${icon('plus')} إضافة حساب</button></details>
           <span class="conn-guide">${esc(cat.guide)}</span>
         </div>
         <div class="conn-form" hidden></div>

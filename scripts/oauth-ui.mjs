@@ -26,6 +26,10 @@ try{
  w.eval(fs.readFileSync('dist/assets/connector-ui.js','utf8'));
  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));await wait();await wait();
  check('React connector pills mount in workspace header',w.document.querySelectorAll('.oauth-pill').length===2);
+ w.document.querySelector('.studio-menu-toggle').click();await wait();
+ check('navigation drawer exposes images settings and conversation history',w.document.querySelector('.studio-nav-drawer')?.textContent.includes('Image Studio')&&w.document.querySelector('.studio-nav-drawer')?.textContent.includes('Conversation history'));
+ w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
+ check('navigation drawer closes with Escape',!w.document.querySelector('.studio-nav-drawer'));
  click('Supabase');await wait();
  check('light launcher shows exact copy and prominent action',w.document.querySelector('.oauth-dialog.light') && w.document.body.textContent.includes('Log in to Supabase') && w.document.body.textContent.includes('You will be prompted to log in and connect your account'));
  click('Open window');await wait();

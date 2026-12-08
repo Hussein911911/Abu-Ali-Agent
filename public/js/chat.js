@@ -128,7 +128,7 @@ export function renderChatPanel(root, opts = {}) {
         ${compact ? '' : `<button class="icon-btn conv-menu-btn" title="Conversations">${icon('menu')}</button>`}
         <div class="chat-title" dir="auto">${esc(conv?.title || (mode === 'build' ? 'Build with AI' : 'New chat'))}</div>
         <button class="btn btn-ghost btn-sm handoff-btn" title="ربط بمشروع/محادثة سابقة">ربط السياق</button>
-        <button class="model-pill" title="Switch model">${icon('bolt')}<span class="model-pill-text"></span>${icon('chevronDown')}</button>
+
       </div>
       <div class="messages" aria-live="polite"></div>
       <div class="agent-status" hidden dir="rtl" aria-live="polite">
@@ -155,6 +155,7 @@ export function renderChatPanel(root, opts = {}) {
       <div class="composer">
         <div class="attach-preview" hidden></div>
         <div class="composer-box">
+          <button class="model-pill" title="Switch model">${icon('bolt')}<span class="model-pill-text"></span>${icon('chevronDown')}</button>
           <button class="conn-btn icon-btn" title="الكونكترات — اربط خدماتك الخارجية بهذه المحادثة">${icon('plug')}<span class="conn-badge" hidden></span></button>
           <button class="attach-btn icon-btn" title="أرفق صورة — لقطة شاشة أو مخطط UI">${icon('image')}</button>
           <input type="file" class="attach-input" accept="image/*" hidden>
@@ -916,6 +917,7 @@ export function renderChatView(root) {
     panel.focus();
   });
   backdrop.addEventListener('click', () => openDrawer(false));
+  const showConversations=()=>openDrawer(true);window.addEventListener('studio:conversations',showConversations);offs.push(()=>window.removeEventListener('studio:conversations',showConversations));
 
   offs.push(on('conversations', renderList));
   mountPanel();

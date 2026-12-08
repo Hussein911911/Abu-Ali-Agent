@@ -146,7 +146,7 @@ async function boot() {
   });
 
   sync.init();
-  switchTab(state.ui.tab || 'chat');
+  switchTab(runtime.publicMode && !state.session ? 'settings' : state.ui.tab || 'chat');
   renderSyncPill();
 
   // Debug / power-user handle.

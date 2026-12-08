@@ -1124,6 +1124,16 @@ check('saved provider key absent from settings DOM', !settingsSecurityRoot.inner
 const securedProvider = settingsSecurityRoot.querySelector('[data-provider="groq"]');
 securedProvider.querySelector('.key-eye').click();
 check('eye button only displays last four characters', securedProvider.querySelector('.provider-key').value === '••••1234');
+check('login form supports password-manager autofill',settingsSecurityRoot.querySelector('form .sb-email').name==='email'&&settingsSecurityRoot.querySelector('form .sb-pass').autocomplete==='current-password');
+const passField=settingsSecurityRoot.querySelector('.sb-pass');
+settingsSecurityRoot.querySelector('.password-toggle').click();
+check('password toggle reveals entered password only',passField.type==='text');
+settingsSecurityRoot.querySelector('.password-toggle').click();
+check('password toggle masks password again',passField.type==='password');
+check('manual GitHub and Supabase configuration starts collapsed',[...settingsSecurityRoot.querySelectorAll('.advanced-connection')].every(el=>!el.open));
+settingsSecurityRoot.querySelector('.sb-email').value='invalid-email';passField.value='';
+settingsSecurityRoot.querySelector('.studio-login-form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
+check('invalid login gives inline feedback without network',settingsSecurityRoot.querySelector('.auth-feedback').textContent.includes('valid email')&&settingsSecurityRoot.querySelector('.sb-email').getAttribute('aria-invalid')==='true');
 settingsSecurityCleanup?.();
 
 // Switching accounts must never adopt another user's local rows, memory or bindings.

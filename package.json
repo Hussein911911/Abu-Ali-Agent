@@ -17,7 +17,8 @@
     "test:workerd": "node scripts/workerd.mjs",
     "typecheck": "tsc --noEmit",
     "test:oauth": "node scripts/oauth.mjs",
-    "test:oauth-ui": "node scripts/oauth-ui.mjs"
+    "test:oauth-ui": "node scripts/oauth-ui.mjs",
+    "test:connection-cards": "node scripts/connection-cards.mjs"
   },
   "engines": {
     "node": ">=18"
