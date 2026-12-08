@@ -1,8 +1,9 @@
 /** Narrow bridge between the existing workspace and the React OAuth surfaces. */
-import { state, sessionEpoch, on, emit, createConversation, setUI } from './store.js';
+import { state, sessionEpoch, on, emit, createConversation, setUI, getRow, patchRow, deleteConversation } from './store.js';
 import { ensureFreshToken, signOut } from './supabase.js';
 import { saveProfile, getProfiles, setBinding, deleteProfile } from './connectors.js';
 import { toast } from './ui.js';
+import { openConnectorsDrawer } from './connectors-ui.js';
 import { runtime } from './security.js';
 
 window.AbuAliOAuth = Object.freeze({
@@ -38,6 +39,13 @@ window.AbuAliOAuth = Object.freeze({
     emit('oauth-connectors');
     window.dispatchEvent(new CustomEvent('studio:connector-updated'));
   },
+  history: () => state.conversations.filter(c=>c.mode==='chat').map(c=>({id:c.id,title:c.title,updated_at:c.updated_at,created_at:c.created_at})),
+  subscribeHistory(callback) {const offs=['conversations','session','ui'].map(event=>on(event,callback));return()=>offs.forEach(off=>off());},
+  newChat() {setUI({conversationId:null});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));},
+  openChat(id) {const row=getRow('conversations',id);if(!row||row.mode!=='chat')return;setUI({conversationId:id});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));},
+  renameChat(id,title) {const row=getRow('conversations',id);if(row?.mode==='chat'&&title.trim())patchRow('conversations',id,{title:title.trim().slice(0,200)});},
+  deleteChat(id) {const row=getRow('conversations',id);if(!row||row.mode!=='chat')return;const selected=state.ui.conversationId===id;deleteConversation(id);if(selected){setUI({conversationId:null});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));}},
+  connectors() {let id=state.ui.conversationId;if(!id){id=createConversation({title:'Connected workspace'}).id;setUI({conversationId:id});}openConnectorsDrawer({conversationId:id,conversationTitle:getRow('conversations',id)?.title});},
   async logout() { await signOut(); },
 });
 window.dispatchEvent(new CustomEvent('studio:bridge-ready'));
