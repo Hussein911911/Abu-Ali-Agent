@@ -19,7 +19,8 @@
     "test:oauth": "node scripts/oauth.mjs",
     "test:oauth-ui": "node scripts/oauth-ui.mjs",
     "test:connection-cards": "node scripts/connection-cards.mjs",
-    "test:media": "node scripts/media.mjs"
+    "test:media": "node scripts/media.mjs",
+    "test:image-rendering": "node scripts/image-rendering.mjs"
   },
   "engines": {
     "node": ">=18"

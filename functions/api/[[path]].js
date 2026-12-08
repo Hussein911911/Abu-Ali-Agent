@@ -269,6 +269,7 @@ export async function onRequest({ request, env }) {
       try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>8*1024*1024){await reader.cancel();return failure(502,'IMAGE_TOO_LARGE');}chunks.push(value);}}finally{clearTimeout(timer);}
       if(expired)return failure(504,'IMAGE_TIMEOUT');
       const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
+      if(!size)return failure(502,'IMAGE_PAYLOAD_EMPTY');
       const valid=type==='image/png'?bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71:type==='image/jpeg'?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:type==='image/gif'?String.fromCharCode(...bytes.slice(0,6)).match(/^GIF8[79]a$/):String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP';
       if(!valid)return failure(502,'INVALID_IMAGE_RESPONSE');
       return new Response(bytes,{headers:{...headers,'Content-Type':type}});

@@ -177,7 +177,19 @@ export function renderChatPanel(root, opts = {}) {
     </div>`;
 
   const messagesEl = root.querySelector('.messages');
-  messagesEl.addEventListener('error',event=>{if(!destroyed&&event.target.matches?.('img.md-img,img.message-attachment'))showError('Could not display the image. Open Image Studio to retry. / تعذّر عرض الصورة.');},true);
+  messagesEl.addEventListener('error',event=>{
+    const image=event.target;if(destroyed||!image.matches?.('img.md-img,img.message-attachment'))return;
+    // A stored/remote image can fail after reload even if generation decoded.
+    // Replace it, do not leave a broken icon beside an optimistic success claim.
+    const message=image.closest('.msg');const id=message?.dataset.id;
+    const reason='IMAGE_RENDER_FAILED: Saved image could not be decoded or was blocked by browser policy. Retry generation. / تعذّر عرض الصورة المحفوظة، أعد التوليد.';
+    const source=image.getAttribute('src');
+    if(message?.classList.contains('msg-assistant')&&id){
+      const row=getRow('messages',id);
+      if(row){patchRow('messages',id,{content:reason});for(const record of state.images.filter(r=>r.url===source))patchRow('images',record.id,{status:'error',error:reason});return;}
+    }
+    const fallback=document.createElement('span');fallback.className='image-render-error';fallback.setAttribute('role','alert');fallback.textContent=reason;image.replaceWith(fallback);message?.querySelector('.message-image-actions')?.remove();
+  },true);
   messagesEl.addEventListener('click',async event=>{
     const button=event.target.closest('.generated-image-open,.generated-image-download');if(!button)return;
     const image=button.closest('.msg').querySelector('.md-img');if(!image)return;
@@ -847,7 +859,7 @@ export function renderChatPanel(root, opts = {}) {
       patchRow('images', record.id, { status: 'ready', url });
       const caption = (prompt.length > 160 ? prompt.slice(0, 160) + '…' : prompt).replace(/[[\]]/g, '');
       patchRow('messages', assistant.id, {
-        content: `أنا أبو علي — رسمت لك الصورة ✨\n\n![${caption}](${url})\n\n*${caption}*`,
+        content: `أنا أبو علي — رسمت لك الصورة ✨\n\n![Generated image](${url})\n\n*${caption}*`,
       });
     } catch (err) {
       if(destroyed)throw err;

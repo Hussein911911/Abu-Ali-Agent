@@ -23,10 +23,14 @@ function inline(text) {
     codes.push(c);
     return `\u0000${codes.length - 1}\u0000`;
   });
+  // Protect rendered image elements from subsequent inline markup transforms.
+  const images=[];
   // images
   s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, (_, alt, url) => {
     const u = safeUrl(url);
-    return u ? `<img src="${u}" alt="${alt}" class="md-img" loading="lazy">` : alt;
+    if(!u)return alt;
+    images.push(`<img src="${u}" alt="${alt}" class="md-img" loading="lazy" decoding="async">`);
+    return `\u0001${images.length-1}\u0001`;
   });
   // links
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) => {
@@ -39,6 +43,7 @@ function inline(text) {
   s = s.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?;:]|$)/g, '$1<em>$2</em>');
   s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
   s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code class="md-code">${codes[Number(i)]}</code>`);
+  s=s.replace(/\u0001(\d+)\u0001/g,(_,i)=>images[Number(i)]);
   return s;
 }
 

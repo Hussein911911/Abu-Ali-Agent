@@ -6,6 +6,8 @@
  * Run: npm run smoke
  */
 import fs from 'node:fs';
+import {PNG_BASE64,DecodableImage} from './fixtures/image-data.mjs';
+globalThis.Image=DecodableImage;
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
@@ -586,7 +588,7 @@ check('assistant bubble labeled أبو علي', !!doc.querySelector('.chat-main 
 // Image tool: Groq enhances → Pollinations paints → inserted in chat + gallery.
 fetchHandler = async (u) => {
   if (u.includes('api.groq.com') && u.includes('chat/completions')) return new Promise((r) => setTimeout(() => r(sseResponse(['cute cat, digital art, vibrant colors'])), 150));
-  if (u.includes('pollinations.ai')) return new Promise((r) => setTimeout(() => r({ ok: true, status: 200, headers: { get: (h) => (h === 'Content-Type' ? 'image/png' : '') }, blob: async () => new Blob(['imgdata'], { type: 'image/png' }) }), 260));
+  if (u.includes('pollinations.ai')) return new Promise((r) => setTimeout(() => r({ ok: true, status: 200, headers: { get: (h) => (h === 'Content-Type' ? 'image/png' : '') }, blob: async () => new Blob([Uint8Array.from(Buffer.from(PNG_BASE64,'base64'))], { type: 'image/png' }) }), 260));
   return null;
 };
 cInput.value = 'ارسم لي صورة قطة';

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {PNG_BASE64,DecodableImage} from './fixtures/image-data.mjs';
+globalThis.Image=DecodableImage;
 import {JSDOM} from 'jsdom';
 import {onRequest} from '../functions/api/[[path]].js';
 const dom=new JSDOM('<div id="toasts"></div><div id="modal-root"></div><main></main>',{url:'https://studio.test',pretendToBeVisual:true});
@@ -9,7 +11,7 @@ const {visionAnalyze}=await import('../public/js/ai.js');const {generateImage}=a
 const {renderImagesView}=await import('../public/js/images.js');
 const {prepareImageAttachment}=await import('../public/js/image-input.js');const {renderChatPanel}=await import('../public/js/chat.js');
 const env={SUPABASE_URL:'https://auth.test',SUPABASE_ANON_KEY:'sb_publishable_test',GEMINI_API_KEY:'test-server-gemini-secret',POLLINATIONS_API_KEY:'test-server-image-secret',ALLOW_MISSING_API_RATE_LIMITER:'true'};
-const png=Uint8Array.from([137,80,78,71,13,10,26,10,1,2,3,4]);const data='data:image/png;base64,'+Buffer.from(png).toString('base64');
+const png=Uint8Array.from(Buffer.from(PNG_BASE64,'base64'));const data='data:image/png;base64,'+Buffer.from(png).toString('base64');
 let mode='ok',upstreamCalls=[],browserCalls=[],checks=0;
 const original=globalThis.fetch;
 const check=(name,ok)=>{assert.ok(ok,name);checks++;console.log('  ✓ '+name);};const wait=()=>new Promise(r=>setTimeout(r,70));
@@ -23,6 +25,7 @@ globalThis.fetch=async(url,opts={})=>{
  if(target.includes('generativelanguage.googleapis.com'))return Response.json({candidates:[{content:{parts:[{text:mode==='empty-vision'?'':'The image contains a golden gate.'}]}}]});
  if(target.startsWith('https://gen.pollinations.ai/image/')){
   if(mode==='rate')return new Response('private upstream error',{status:429});
+  if(mode==='empty')return new Response(new Uint8Array(),{headers:{'Content-Type':'image/png'}});
   if(mode==='html')return new Response('<html>not an image</html>',{headers:{'Content-Type':'text/html'}});
   if(mode==='spoof')return new Response('<html>not an image</html>',{headers:{'Content-Type':'image/png'}});
   if(mode==='oversize')return new Response(new Uint8Array(8*1024*1024+1),{headers:{'Content-Type':'image/png'}});
@@ -49,6 +52,7 @@ try{
  const upstream=upstreamCalls.findLast(c=>c.url.startsWith('https://gen.pollinations.ai/image/'));
  check('provider credential stays in server Authorization not URL',upstream.opts.headers.Authorization==='Bearer '+env.POLLINATIONS_API_KEY&&!upstream.url.includes(env.POLLINATIONS_API_KEY)&&!generated.url.includes('secret'));
  for(const variant of ['html','spoof','oversize','network']){mode=variant;const result=await request(prompt);check(variant+' response fails closed',result.status>=400&&!(await result.text()).includes('private diagnostic'));}
+ mode='empty';await assert.rejects(generateImage(prompt),/IMAGE_PAYLOAD_EMPTY/);check('empty backend payload exposes exact error code',true);
  mode='rate';await assert.rejects(generateImage(prompt),e=>e.code==='RATE_LIMIT');check('rate limit produces actionable generation failure',true);
  mode='timeout';await assert.rejects(generateImage(prompt),/timed out/);check('provider timeout shows explicit feedback',true);
  mode='ok';const ctl=new AbortController();ctl.abort();await assert.rejects(generateImage(prompt,{signal:ctl.signal}));check('cancelled generation is not marked successful',true);
@@ -65,7 +69,7 @@ try{
  // Browser decoding is mocked; actual canvas uses same bounded helper.
  const realCreate=URL.createObjectURL,realRevoke=URL.revokeObjectURL;
  URL.createObjectURL=()=> 'blob:test';URL.revokeObjectURL=()=>{};
- globalThis.Image=class{naturalWidth=640;naturalHeight=480;set src(v){queueMicrotask(()=>this.onload());}};
+ globalThis.Image=class{naturalWidth=640;naturalHeight=480;set src(v){queueMicrotask(()=>this.onload?.());}};
  dom.window.HTMLCanvasElement.prototype.getContext=()=>({fillRect(){},drawImage(){}});
  dom.window.HTMLCanvasElement.prototype.toDataURL=()=>data;
  store.setSettings({provider:'gemini',model:'gemini-2.5-flash'});store.setUI({conversationId:null});
@@ -92,15 +96,24 @@ try{
  check('manual Builder image request reaches image backend',browserCalls.slice(requestCount).some(c=>c.url==='/api/images/generate'));
  check('Builder image request renders actual image with actions',root.querySelector('img.md-img')?.getAttribute('src')===data&&root.querySelector('.generated-image-open')&&root.querySelector('.generated-image-download'));
  check('image request never overwrites project with blank HTML',store.getRow('projects',buildProject.id).html==='<h1>Do not replace</h1>'&&!root.querySelector('.artifact-card'));
+ const failingImage=root.querySelector('img.md-img');failingImage.dispatchEvent(new Event('error'));await wait();
+ check('late render failure removes broken icon and optimistic success text',!root.querySelector('img.md-img')&&!root.querySelector('.generated-image-download')&&root.textContent.includes('IMAGE_RENDER_FAILED')&&!root.textContent.includes('رسمت لك'));
+ check('late render failure persists instead of returning on reload',store.state.messages.some(m=>m.role==='assistant'&&m.content.startsWith('IMAGE_RENDER_FAILED:')));
  mode='timeout';root.querySelector('.composer-input').value='create an image of a cat';root.querySelector('.send-btn').click();await wait();await wait();
  check('Builder image timeout shows error text without incomplete HTML',root.textContent.includes('timed out')&&!root.querySelector('.artifact-card')&&store.getRow('projects',buildProject.id).html==='<h1>Do not replace</h1>');
- mode='ok';panel.cleanup();panel=null;
+ mode='ok';
+ const previousDecoder=globalThis.Image;
+ globalThis.Image=class extends DecodableImage{set src(v){this.value=v;}decode(){return Promise.reject(new DOMException('bad image','EncodingError'));}};
+ root.querySelector('.composer-input').value='generate an image of a gate';root.querySelector('.send-btn').click();await wait();await wait();
+ check('decode failure shows exact error without new ready image claim',root.textContent.includes('IMAGE_DECODE_FAILED')&&store.state.images.filter(i=>i.status==='error').some(i=>i.error?.includes('IMAGE_DECODE_FAILED')));
+ globalThis.Image=previousDecoder;
+ panel.cleanup();panel=null;
  const cleanupStudio=renderImagesView(root);root.querySelector('.img-prompt').value='Studio gate';root.querySelector('.img-generate').click();await wait();await wait();
  const studioRecord=store.state.images.find(i=>i.prompt==='Studio gate');
  check('Image Studio uses backend and saves real image payload',studioRecord?.status==='ready'&&studioRecord.url===data);
  check('generated gallery exposes open and download controls',!!root.querySelector('.img-open')&&!!root.querySelector('.img-download'));
  mode='html';root.querySelector('.img-prompt').value='Failure case';root.querySelector('.img-generate').click();await wait();await wait();
- check('Image Studio renders clear generation error instead of HTML',store.state.images.find(i=>i.prompt==='Failure case')?.status==='error'&&root.textContent.includes('failed'));
+ check('Image Studio renders clear generation error instead of HTML',store.state.images.find(i=>i.prompt==='Failure case')?.status==='error'&&root.textContent.includes('IMAGE_PAYLOAD_INVALID'));
  cleanupStudio();
  URL.createObjectURL=realCreate;URL.revokeObjectURL=realRevoke;
  console.log(`MEDIA PASSED: ${checks} checks`);
