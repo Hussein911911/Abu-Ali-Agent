@@ -206,6 +206,14 @@ check('no error banner after success', doc.querySelector('.builder-chat .chat-er
 check('assistant message kept full response', store.state.messages.some((m) => m.content.includes('All done')));
 check('chat bubble shows artifact card, no raw code dump', !!doc.querySelector('.builder-chat .artifact-card[data-file="index.html"]') && !doc.querySelector('.builder-chat .md-codeblock pre'));
 check('build status chip shows complete', [...doc.querySelectorAll('.build-status')].some((el) => !el.hidden && el.className.includes('bs-ok')));
+check('build result remains scannable in chat action card',!doc.querySelector('.workspace-action-card').hidden&&doc.querySelector('.workspace-action-card').dataset.status==='complete'&&doc.querySelector('.workspace-action-label').textContent.includes('Build complete'));
+store.emit('build-status',{projectId:'unrelated-project',status:'error'});
+check('action status ignores unrelated project events',doc.querySelector('.workspace-action-card').dataset.status==='complete');
+check('file cards expose ready state and named inspection group',doc.querySelector('.artifact-card').dataset.status==='ready'&&doc.querySelector('.artifact-card').getAttribute('role')==='group');
+doc.querySelector('.workspace-action-card [data-inspect="code"]').click();
+check('action card Code uses existing workspace panel',doc.querySelector('.builder').dataset.stagePane==='code');
+check('composer and send controls have accessible names',doc.querySelector('.composer-input').getAttribute('aria-label')==='Prompt / رسالتك'&&sendBtn.getAttribute('aria-label')==='Send message');
+
 
 // Code tab shows the generated code immediately (fallback editor in jsdom).
 doc.querySelector('.stage-tab[data-pane="code"]').click();

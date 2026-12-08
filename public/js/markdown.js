@@ -96,9 +96,9 @@ function artifactCardHtml(seg, { streaming }) {
   let status;
   if (!seg.complete && streaming) status = `<span class="spinner"></span> writing… ${size}`;
   else if (!seg.complete) status = `<span class="artifact-warn">${icon('alert')} cut short — may be incomplete</span>`;
-  else status = `${size} · saved to project ✓`;
+  else status = `Ready · ${size} ✓`;
   const previewBtn = ext === 'html' ? `<button class="mini-btn artifact-preview" type="button">${icon('eye')} Preview</button>` : '';
-  return `<div class="artifact-card artifact-${ext} ${seg.complete ? '' : 'artifact-partial'}" data-file="${esc(name)}" data-lang="${esc(seg.lang)}" data-code="${b64}">
+  return `<div class="artifact-card artifact-${ext} ${seg.complete ? '' : 'artifact-partial'}" data-status="${seg.complete ? 'ready' : streaming ? 'writing' : 'incomplete'}" role="group" aria-label="File ${esc(name)}" data-file="${esc(name)}" data-lang="${esc(seg.lang)}" data-code="${b64}">
     <span class="artifact-icon">${icon(ic)}</span>
     <button type="button" class="artifact-info ${ext === 'html' ? 'artifact-preview' : 'artifact-code'}" title="Open ${esc(name)}"><b>${esc(name)}</b><small>${status}</small></button>
     <span class="artifact-actions">

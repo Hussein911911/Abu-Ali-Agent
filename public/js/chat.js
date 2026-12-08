@@ -152,6 +152,10 @@ export function renderChatPanel(root, opts = {}) {
         <button class="btn btn-gold btn-sm conn-confirm-yes">${icon('check')} تأكيد</button>
         <button class="btn btn-ghost btn-sm conn-confirm-no">إلغاء</button>
       </div>
+      <div class="workspace-action-card" hidden role="status" aria-live="polite">
+        <span class="action-state-dot" aria-hidden="true"></span><span class="workspace-action-label"></span>
+        <div class="workspace-action-controls"><button type="button" data-inspect="preview">Preview</button><button type="button" data-inspect="code">Code</button></div>
+      </div>
       <div class="composer">
         <div class="composer-context" hidden aria-label="Active workspace connections"></div>
         <div class="attach-preview" hidden></div>
@@ -160,15 +164,25 @@ export function renderChatPanel(root, opts = {}) {
           <button class="composer-add icon-btn" aria-label="Connectors and attachments" title="Connectors & attachments">＋</button><select class="composer-mode" aria-label="Workspace mode"><option value="chat" ${mode==='chat'?'selected':''}>Chat</option><option value="builder" ${mode==='build'?'selected':''}>Builder</option></select><button class="conn-btn icon-btn" title="الكونكترات — اربط خدماتك الخارجية بهذه المحادثة">${icon('plug')}<span class="conn-badge" hidden></span></button>
           <button class="attach-btn icon-btn" title="أرفق صورة — لقطة شاشة أو مخطط UI">${icon('image')}</button>
           <input type="file" class="attach-input" accept="image/*,.html,.css,.js,.ts,.tsx,.json,.md,.txt" hidden>
-          <textarea class="composer-input" rows="1" dir="auto"
+          <textarea class="composer-input" rows="1" dir="auto" aria-label="Prompt / رسالتك"
             placeholder="${mode === 'build' ? 'صف الموقع أو التعديل لأبو علي…' : 'اسأل أبو علي أي شيء…'}"></textarea>
-          <button class="send-btn" title="Send">${icon('send')}</button>
+          <button class="send-btn" title="Send" aria-label="Send message">${icon('send')}</button>
         </div>
         <div class="composer-hint">${mode === 'build' ? 'أبو علي يبني موقعك → المعاينة تتحدث فوراً' : 'Enter للإرسال · Shift+Enter لسطر جديد'}</div>
       </div>
     </div>`;
 
   const messagesEl = root.querySelector('.messages');
+  const actionCard=root.querySelector('.workspace-action-card');
+  const actionLabels={streaming:'أبو علي يبني… · Building',complete:'اكتمل البناء · Build complete',truncated:'الملف غير مكتمل · Incomplete',stopped:'تم الإيقاف · Stopped',error:'تعذّر البناء · Build failed'};
+  offs.push(on('build-status',event=>{
+    if(destroyed||!event?.projectId||event.projectId!==(opts.projectId||conv?.project_id))return;
+    const label=actionLabels[event.status];actionCard.hidden=!label;
+    actionCard.dataset.status=event.status;
+    actionCard.querySelector('.workspace-action-label').textContent=label||'';
+  }));
+  actionCard.querySelectorAll('[data-inspect]').forEach(button=>button.addEventListener('click',()=>window.dispatchEvent(new CustomEvent('studio:workspace-panel',{detail:button.dataset.inspect}))));
+
   const input = root.querySelector('.composer-input');
   const sendBtn = root.querySelector('.send-btn');
   const titleEl = root.querySelector('.chat-title');
@@ -330,6 +344,7 @@ export function renderChatPanel(root, opts = {}) {
 
   function updateModelPill() {
     const { provider, model } = currentProviderModel();
+    modelPill.title=provider===AUTO?'Auto · Groq / Gemini / OpenRouter':`${PROVIDERS[provider]?.label||provider} · ${model}`;
     modelText.textContent = provider === AUTO
       ? 'أبو علي · Auto (Groq)'
       : `${PROVIDERS[provider]?.label || provider} · ${model}`;
@@ -534,6 +549,7 @@ export function renderChatPanel(root, opts = {}) {
     streaming = on_;
     sendBtn.innerHTML = on_ ? icon('stop') : icon('send');
     sendBtn.classList.toggle('stopping', on_);
+    sendBtn.setAttribute('aria-label',on_?'Stop response':'Send message');
     sendBtn.title = on_ ? 'Stop generating' : 'Send';
     input.disabled = false;
   }
