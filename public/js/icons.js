@@ -36,6 +36,7 @@ const PATHS = {
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
   edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>',
+  chevronRight: '<path d="m9 5 7 7-7 7"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
   globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
   bolt: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
@@ -60,4 +61,15 @@ export const LOGO_SVG = `<svg viewBox="0 0 48 48" class="logo-svg" aria-hidden="
   <rect x="2" y="2" width="44" height="44" rx="12" fill="#10141f" stroke="#2a3350" stroke-width="1.5"/>
   <path d="M27 8 14 27h9l-2 13 13-19h-9l2-13z" fill="url(#lg-gold)"/>
   <circle cx="35" cy="13" r="3" fill="#3fd0ff"/>
+</svg>`;
+
+/** Geometric Ishtar Gate mark: self-contained vector, no external image/font. */
+export const ISHTAR_GATE_SVG = `<svg class="ishtar-gate-svg" viewBox="0 0 112 112" role="img" aria-label="Ishtar Gate — Abu Ali Studio" xmlns="http://www.w3.org/2000/svg">
+  <rect x="5" y="5" width="102" height="102" rx="26" fill="#0c1421" stroke="#b7833545"/>
+  <path d="M20 87V33h7v-9h8v9h8v-9h8v16h10V24h8v9h8v-9h8v9h7v54Z" fill="#172b40" stroke="#d5a34f" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M43 87V60c0-8 5-14 13-18 8 4 13 10 13 18v27" fill="#090f19" stroke="#e9bd6d" stroke-width="2"/>
+  <path d="M48 87V61c0-6 3-10 8-13 5 3 8 7 8 13v26" fill="#101a28" stroke="#8e6b35"/>
+  <path d="M20 41h23m26 0h23M20 77h23m26 0h23M16 88h80M28 95h56" fill="none" stroke="#d5a34f" stroke-width="1.5" stroke-linecap="round"/>
+  <g fill="#d6a74f"><path d="m31 48 3 4-3 4-3-4Zm50 0 3 4-3 4-3-4ZM31 64l3 4-3 4-3-4Zm50 0 3 4-3 4-3-4Z"/><path d="M26 39h10v2H26Zm50 0h10v2H76Z"/></g>
+  <path d="M23 59h17m32 0h17M23 82h17m32 0h17" stroke="#38506a" stroke-width="1"/>
 </svg>`;
