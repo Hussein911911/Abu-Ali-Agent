@@ -39,8 +39,15 @@ window.AbuAliOAuth = Object.freeze({
     emit('oauth-connectors');
     window.dispatchEvent(new CustomEvent('studio:connector-updated'));
   },
+  workspace() {const p=getRow('projects',state.ui.projectId)||[...state.projects].sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)))[0];const c=getRow('conversations',state.ui.conversationId);return {title:state.ui.tab==='builder'?(p?.name||'New project'):(c?.title||'New chat'),mode:state.ui.tab,projectId:p?.id,projects:state.projects.map(p=>({id:p.id,name:p.name}))};},
+  workspaceAction(action,value) {
+    if(action==='panel'){if(state.ui.tab!=='builder')window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'builder'}));window.dispatchEvent(new CustomEvent('studio:workspace-panel',{detail:value||'preview'}));return;}
+    const selectors={export:'.download-btn',delete:'.delete-project-btn',rename:'.rename-project-btn',new:'.new-project-btn',push:'.push-btn',external:'.open-btn',publish:'.pages-slot > :first-child',live:'.pages-slot a',repo:'.repo-chip-slot a'};
+    if(action==='switch'){const select=document.querySelector('#view .project-select');if(select&&[...select.options].some(o=>o.value===value)){select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));}return;}
+    if(Object.hasOwn(selectors,action))document.querySelector('#view '+selectors[action])?.click();
+  },
   history: () => state.conversations.filter(c=>c.mode==='chat').map(c=>({id:c.id,title:c.title,updated_at:c.updated_at,created_at:c.created_at})),
-  subscribeHistory(callback) {const offs=['conversations','session','ui'].map(event=>on(event,callback));return()=>offs.forEach(off=>off());},
+  subscribeHistory(callback) {const offs=['conversations','projects','session','ui'].map(event=>on(event,callback));return()=>offs.forEach(off=>off());},
   newChat() {setUI({conversationId:null});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));},
   openChat(id) {const row=getRow('conversations',id);if(!row||row.mode!=='chat')return;setUI({conversationId:id});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));},
   renameChat(id,title) {const row=getRow('conversations',id);if(row?.mode==='chat'&&title.trim())patchRow('conversations',id,{title:title.trim().slice(0,200)});},

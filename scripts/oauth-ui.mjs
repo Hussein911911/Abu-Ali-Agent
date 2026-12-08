@@ -4,13 +4,14 @@ import {JSDOM} from 'jsdom';
 const dom=new JSDOM('<header><div class="top-actions"></div></header><div id="modal-root"></div>',{url:'https://studio.test',runScripts:'outside-only',pretendToBeVisual:true});
 const w=dom.window;
 let ctx={signedIn:true,email:'owner@test.local',publicMode:true,epoch:1,conversationId:'conv-a'},connected=false,links=[],requests=[],subscribers=[],popup;
+let workspaceAction='',workspaceValue='';
 let blockPopup=false,projectLoads=0,openedChat='',renamedChat='',deletedChat='',newChats=0,historyUpdate;
 const today=new Date();today.setHours(12,0,0,0);const yesterday=new Date(today);yesterday.setDate(yesterday.getDate()-1);
 let historyRows=[{id:'today',title:'Today project',created_at:today.toISOString(),updated_at:today.toISOString()},{id:'yesterday',title:'Yesterday notes',created_at:yesterday.toISOString(),updated_at:yesterday.toISOString()},{id:'older',title:'Older <script> title',created_at:'2020-01-01',updated_at:'2020-01-01'}];
 w.prompt=()=> 'Renamed project';
 w.confirm=()=>true;
 w.open=()=>{if(blockPopup)return null;popup={closed:false,location:{href:''},close(){this.closed=true;}};return popup;};
-w.AbuAliOAuth={history:()=>historyRows,subscribeHistory:cb=>{historyUpdate=cb;return()=>{historyUpdate=null;};},newChat:()=>newChats++,openChat:id=>openedChat=id,renameChat:(id,title)=>{renamedChat=id;historyRows=historyRows.map(c=>c.id===id?{...c,title}:c);historyUpdate?.();},deleteChat:id=>{deletedChat=id;historyRows=historyRows.filter(c=>c.id!==id);historyUpdate?.();},context:()=>ctx,subscribe:cb=>{subscribers.push(cb);return()=>{subscribers=subscribers.filter(x=>x!==cb);};},logout:async()=>{},unlink:()=>{connected=false;},link:(...args)=>links.push(args),request:async(p,a,b)=>{
+w.AbuAliOAuth={workspace:()=>({title:'Active workspace',mode:'builder',projectId:'p1',projects:[{id:'p1',name:'Active workspace'}]}),workspaceAction:(action,value)=>{workspaceAction=action;workspaceValue=value;},history:()=>historyRows,subscribeHistory:cb=>{historyUpdate=cb;return()=>{historyUpdate=null;};},newChat:()=>newChats++,openChat:id=>openedChat=id,renameChat:(id,title)=>{renamedChat=id;historyRows=historyRows.map(c=>c.id===id?{...c,title}:c);historyUpdate?.();},deleteChat:id=>{deletedChat=id;historyRows=historyRows.filter(c=>c.id!==id);historyUpdate?.();},context:()=>ctx,subscribe:cb=>{subscribers.push(cb);return()=>{subscribers=subscribers.filter(x=>x!==cb);};},logout:async()=>{},unlink:()=>{connected=false;},link:(...args)=>links.push(args),request:async(p,a,b)=>{
  requests.push({p,a,b});
  if(a==='status')return{configured:true,connected,selected:null};
  if(a==='authorize')return{url:`https://studio.test/api/connectors/${p}/authorize?state=test`};
@@ -29,6 +30,12 @@ try{
  w.eval(fs.readFileSync('dist/assets/connector-ui.js','utf8'));
  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));await wait();await wait();
  check('React connector pills mount in workspace header',w.document.querySelectorAll('.oauth-pill').length===2);
+ check('single header contains active workspace title',w.document.querySelector('.workspace-title').textContent.includes('Active workspace')&&!w.document.querySelector('.oauth-modes'));
+ w.document.querySelector('.workspace-panel-toggle').click();await wait();check('workspace button opens existing panel through bridge',workspaceAction==='panel');
+ w.dispatchEvent(new w.CustomEvent('studio:mode',{detail:'builder'}));await wait();w.document.querySelector('.workspace-title').click();await wait();
+ check('project dropdown exposes export delete and switch actions',w.document.querySelector('[aria-label="Switch project"]')&&w.document.querySelector('.workspace-project-menu').textContent.includes('Delete project'));
+ click('Export index.html');await wait();check('project export delegates to existing action',workspaceAction==='export'&&!w.document.querySelector('.workspace-project-menu'));
+
  w.document.querySelector('.studio-menu-toggle').click();await wait();
  check('navigation drawer exposes images settings and conversation history',w.document.querySelector('.studio-nav-drawer')?.textContent.includes('Image Studio')&&!!w.document.querySelector('[aria-label="Conversation history"]'));
  check('drawer has a single primary New Chat action and no duplicate history card',w.document.querySelectorAll('.sidebar-new').length===1&&!w.document.querySelector('.studio-nav-drawer').textContent.includes('Conversation history /'));

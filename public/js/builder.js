@@ -193,6 +193,7 @@ export function renderBuilderView(root) {
           <section class="builder-chat"></section>
           <section class="builder-stage">
             <div class="stage-head">
+              <button class="workspace-panel-close icon-btn" aria-label="Close workspace panel">${icon('x')}</button>
               <div class="stage-tabs">
                 <button class="stage-tab ${state.ui.stagePane === 'preview' ? 'active' : ''}" data-pane="preview">${icon('eye')} Preview</button>
                 <button class="stage-tab ${state.ui.stagePane === 'code' ? 'active' : ''}" data-pane="code">${icon('code')} Code</button>
@@ -725,7 +726,11 @@ export function renderBuilderView(root) {
       if (pane === 'preview' && composedNow() !== lastComposed) refreshPreview();
       if (pane === 'chat') panel?.focus();
     }
-    root.querySelectorAll('.stage-tab').forEach((b) => b.addEventListener('click', () => setStagePane(b.dataset.pane)));
+    const workspacePanel=e=>{const pane=['code','preview','chat'].includes(e.detail)?e.detail:'preview';setStagePane(pane==='chat'?'preview':pane);setMobilePane(pane);builderEl.classList.toggle('workspace-panel-open',pane!=='chat');};
+    window.addEventListener('studio:workspace-panel',workspacePanel);offs.push(()=>window.removeEventListener('studio:workspace-panel',workspacePanel));
+    root.querySelector('.workspace-panel-close').addEventListener('click',()=>workspacePanel({detail:'chat'}));
+    const panelEscape=e=>{if(e.key==='Escape'&&builderEl.classList.contains('workspace-panel-open'))workspacePanel({detail:'chat'});};window.addEventListener('keydown',panelEscape);offs.push(()=>window.removeEventListener('keydown',panelEscape));
+    root.querySelectorAll('.stage-tab').forEach((b) => b.addEventListener('click', () => {setStagePane(b.dataset.pane);if(isMobileViewport())setMobilePane(b.dataset.pane);}));
     root.querySelectorAll('.bmt').forEach((b) => b.addEventListener('click', () => setMobilePane(b.dataset.pane)));
     root.querySelectorAll('.vp-btn').forEach((b) => b.addEventListener('click', () => {
       setUI({ viewport: b.dataset.vp });

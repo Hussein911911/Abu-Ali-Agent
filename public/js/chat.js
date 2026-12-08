@@ -153,12 +153,13 @@ export function renderChatPanel(root, opts = {}) {
         <button class="btn btn-ghost btn-sm conn-confirm-no">إلغاء</button>
       </div>
       <div class="composer">
+        <div class="composer-context" hidden aria-label="Active workspace connections"></div>
         <div class="attach-preview" hidden></div>
         <div class="composer-box">
           <button class="model-pill" title="Switch model">${icon('bolt')}<span class="model-pill-text"></span>${icon('chevronDown')}</button>
-          <button class="conn-btn icon-btn" title="الكونكترات — اربط خدماتك الخارجية بهذه المحادثة">${icon('plug')}<span class="conn-badge" hidden></span></button>
+          <button class="composer-add icon-btn" aria-label="Connectors and attachments" title="Connectors & attachments">＋</button><select class="composer-mode" aria-label="Workspace mode"><option value="chat" ${mode==='chat'?'selected':''}>Chat</option><option value="builder" ${mode==='build'?'selected':''}>Builder</option></select><button class="conn-btn icon-btn" title="الكونكترات — اربط خدماتك الخارجية بهذه المحادثة">${icon('plug')}<span class="conn-badge" hidden></span></button>
           <button class="attach-btn icon-btn" title="أرفق صورة — لقطة شاشة أو مخطط UI">${icon('image')}</button>
-          <input type="file" class="attach-input" accept="image/*" hidden>
+          <input type="file" class="attach-input" accept="image/*,.html,.css,.js,.ts,.tsx,.json,.md,.txt" hidden>
           <textarea class="composer-input" rows="1" dir="auto"
             placeholder="${mode === 'build' ? 'صف الموقع أو التعديل لأبو علي…' : 'اسأل أبو علي أي شيء…'}"></textarea>
           <button class="send-btn" title="Send">${icon('send')}</button>
@@ -191,7 +192,10 @@ export function renderChatPanel(root, opts = {}) {
   attachInput.addEventListener('change', () => {
     const file = attachInput.files?.[0];
     if (!file) return;
-    if (!/^image\//.test(file.type)) { toast('أرفق صورة فقط (PNG/JPG/WebP).', 'warn', 3000); return; }
+    if (!/^image\//.test(file.type)) {
+      if(!/\.(html|css|js|ts|tsx|json|md|txt)$/i.test(file.name)||file.size>128*1024){toast('اختر صورة أو ملف نصي/كود أقل من 128KB.','warn');return;}
+      const reader=new FileReader();reader.onload=()=>{if(destroyed)return;input.value += `\nFile: ${file.name}\n`+String(reader.result||'');input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();};reader.onerror=()=>toast('تعذّر قراءة الملف.','error');reader.readAsText(file);attachInput.value='';return;
+    }
     if (file.size > 6 * 1024 * 1024) { toast('الصورة كبيرة — الحد 6MB.', 'warn', 3000); return; }
     const reader = new FileReader();
     reader.onload = () => { attachment = String(reader.result || ''); renderAttachment(); };
@@ -200,10 +204,18 @@ export function renderChatPanel(root, opts = {}) {
   });
 
   /* ---------- connectors: per-conversation button + drawer ---------- */
+  root.querySelector('.composer-mode').addEventListener('change',e=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:e.target.value})));
+  root.querySelector('.composer-add').addEventListener('click',e=>{
+    const menu=document.createElement('div');menu.className='composer-quick-menu';
+    [['Connections / الربط',()=>root.querySelector('.conn-btn').click()],['Supabase',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:conv?.id}}))],['GitHub',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:conv?.id}}))],['Attach image or file / إرفاق ملف',()=>attachInput.click()],['ربط السياق',()=>root.querySelector('.handoff-btn').click()]].forEach(([label,run])=>{const button=document.createElement('button');button.textContent=label;button.onclick=()=>{closePopovers();run();};menu.append(button);});popover(e.currentTarget,menu,{width:240});
+  });
   const connBtn = root.querySelector('.conn-btn');
   const connBadge = root.querySelector('.conn-badge');
   function updateConnBadge() {
-    const n = conv ? activeProfiles(conv.id).length : 0;
+    const profiles=conv?activeProfiles(conv.id):[];
+    const n = profiles.length;
+    const context=root.querySelector('.composer-context');
+    context.replaceChildren();profiles.filter(p=>['github','supabase'].includes(p.type)).forEach(p=>{const badge=document.createElement('span');badge.textContent=(p.type==='github'?'⌘ ':'ϟ ')+(p.config.repo||p.config.projectRef||p.name);badge.title=p.name;context.append(badge);});const project=getRow('projects',opts.projectId||conv?.project_id);if(project?.github_repo&&!profiles.some(p=>p.config.repo===project.github_repo)){const badge=document.createElement('span');badge.textContent='⌘ '+project.github_repo;context.append(badge);}context.hidden=!context.children.length;
     connBadge.hidden = !n;
     connBadge.textContent = String(n);
     connBtn.classList.toggle('active', n > 0);

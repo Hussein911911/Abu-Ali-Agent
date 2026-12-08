@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import './connector-ui.css';
+import { WorkspaceHeader } from './workspace-header';
 import { SidebarDrawer } from './sidebar-drawer';
 
 type Provider = 'supabase' | 'github';
@@ -12,7 +13,7 @@ type Org={id:string;name:string;slug?:string};
 type Project={ref:string;name:string;organization_id:string};
 type Repo={id:number;name:string;private:boolean;default_branch:string};
 type Reply={url?:string;configured?:boolean;connected?:boolean;selected?:Selection;organizations?:Org[];projects?:Project[];repositories?:Repo[];nextPage?:number|null};
-declare global {interface Window {AbuAliOAuth?:{context:()=>Context;subscribe:(cb:()=>void)=>()=>void;request:(p:Provider,a:string,b?:unknown)=>Promise<Reply>;link:(p:Provider,s:Selection,scope:string|null)=>void;unlink:(p:Provider)=>void;logout:()=>Promise<void>;history?:()=>{id:string;title:string;created_at:string;updated_at:string}[];subscribeHistory?:(cb:()=>void)=>()=>void;newChat?:()=>void;openChat?:(id:string)=>void;renameChat?:(id:string,title:string)=>void;deleteChat?:(id:string)=>void;connectors?:()=>void}}}
+declare global {interface Window {AbuAliOAuth?:{context:()=>Context;subscribe:(cb:()=>void)=>()=>void;request:(p:Provider,a:string,b?:unknown)=>Promise<Reply>;link:(p:Provider,s:Selection,scope:string|null)=>void;unlink:(p:Provider)=>void;logout:()=>Promise<void>;workspace?:()=>{title:string;mode:string;projectId?:string;projects:{id:string;name:string}[]};workspaceAction?:(action:string,value?:string)=>void;history?:()=>{id:string;title:string;created_at:string;updated_at:string}[];subscribeHistory?:(cb:()=>void)=>()=>void;newChat?:()=>void;openChat?:(id:string)=>void;renameChat?:(id:string,title:string)=>void;deleteChat?:(id:string)=>void;connectors?:()=>void}}}
 const names={supabase:'Supabase',github:'GitHub'};
 const messages:Record<string,string>={CONNECTOR_OAUTH_NOT_CONFIGURED:'OAuth is not configured on Cloudflare yet. / الربط يحتاج إعدادات السيرفر.',CONNECTOR_SIGN_IN_REQUIRED:'Connect your account first. / اربط حسابك أولاً.',CONNECTOR_SESSION_EXPIRED:'Your connection expired. Reconnect securely.',CONNECTOR_EXCHANGE_FAILED:'Authorization could not complete. Please try again.',CONNECTOR_RATE_LIMITED:'Please wait a minute before trying again.',CONNECTOR_UNAVAILABLE:'Connection unavailable. Please retry.',CONNECTOR_API_FAILED:'Could not load your resources. Please retry.',SESSION_CHANGED:'Your session changed. Open the connector again.',POPUP_BLOCKED:'Popup blocked. Allow popups and choose Open window again.',PROJECT_PUBLIC_KEY_UNAVAILABLE:'No publishable/anon key is available for that project.',CONNECTOR_SESSION_TOO_LARGE:'This connection cannot fit a secure browser session. Contact the administrator.'};
 const friendly=(e:unknown)=>messages[e instanceof Error?e.message:''] || 'Could not complete the connection. / تعذّر الاتصال، حاول مجدداً.';
@@ -92,7 +93,7 @@ function App(){
  return <>
   <button className="studio-menu-toggle" aria-label="Open navigation" aria-expanded={navOpen} onClick={()=>setNavOpen(!navOpen)}>☰</button>
   {navOpen&&createPortal(<SidebarDrawer mode={mode} onClose={()=>setNavOpen(false)}/>,document.body)}
-  <div className="oauth-modes" aria-label="Workspace mode">{['chat','builder'].map(tab=><button key={tab} aria-pressed={mode===tab} className={mode===tab?'active':''} onClick={()=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:tab}))}>{tab==='chat'?'Chat':'Builder'}</button>)}</div>
+  <WorkspaceHeader mode={mode}/>
   <div className="oauth-header-tools" aria-label="Workspace connections">
    {(['supabase','github'] as Provider[]).map(p=><button key={p} className={`oauth-pill ${statuses[p]?.connected?'connected':''}`} onClick={()=>void open(p)} aria-label={`Connect ${names[p]}`} title={statuses[p]?.selected?.name||`Connect ${names[p]}`}><span className="oauth-dot"/><span className="connection-label">{names[p]}</span></button>)}
    <div className="oauth-profile-wrap"><button className="oauth-avatar" aria-label="Account menu" aria-expanded={profileMenu} onClick={()=>setProfileMenu(!profileMenu)}>{context?.signedIn?(context.email[0]||'A').toUpperCase():'⋯'}</button>{profileMenu&&<div className="oauth-profile-menu"><strong>{context?.email||'Sign in to Studio'}</strong><button onClick={()=>{window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'settings'}));setProfileMenu(false);}}>Account settings</button>{context?.signedIn&&<button onClick={()=>{void bridge().logout().catch(e=>setError(friendly(e)));}}>Sign out / خروج</button>}</div>}</div>

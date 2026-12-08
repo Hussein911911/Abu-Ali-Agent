@@ -324,6 +324,15 @@ check('builder data-mobile-pane updated', doc.querySelector('.builder').dataset.
 doc.querySelector('.bmt[data-pane="code"]').click();
 await wait(60);
 check('mobile Code pane activates', doc.querySelector('.builder').dataset.mobilePane === 'code');
+window.dispatchEvent(new window.CustomEvent('studio:workspace-panel',{detail:'preview'}));
+check('workspace drawer opens Preview through existing pane state',doc.querySelector('.builder').dataset.mobilePane==='preview'&&doc.querySelector('.builder').dataset.stagePane==='preview');
+doc.querySelector('.stage-tab[data-pane="code"]').click();
+check('drawer tabs keep Code and mobile pane synchronized',doc.querySelector('.builder').dataset.mobilePane==='code'&&doc.querySelector('.builder').dataset.stagePane==='code');
+doc.querySelector('.workspace-panel-close').click();
+check('workspace drawer close restores chat',doc.querySelector('.builder').dataset.mobilePane==='chat');
+window.dispatchEvent(new window.CustomEvent('studio:workspace-panel',{detail:'code'}));
+check('composer includes mode plus and existing model controls',doc.querySelector('.composer-box .composer-add')&&doc.querySelector('.composer-box .composer-mode')&&doc.querySelector('.composer-box .model-pill'));
+
 check('code toolbar reachable on mobile (copy + file switcher)', !!doc.querySelector('.stage-code .code-toolbar .copy-file-btn'));
 doc.querySelector('.bmt[data-pane="chat"]').click();
 await wait(40);
