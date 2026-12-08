@@ -8,7 +8,8 @@ import { safeError } from './store.js';
  */
 import { state, meta, on, setSettings, defaultSettings, replaceAll, clearLocalAccount } from './store.js';
 import { esc, timeAgo, downloadText, deepClone } from './util.js';
-import { icon } from './icons.js';
+import { icon, LOGO_SVG } from './icons.js';
+import { mountConnectionCards } from './connection-cards.js';
 import { toast, confirmModal } from './ui.js';
 import { PROVIDERS, modelsFor, testProvider } from './ai.js';
 import * as sb from './supabase.js';
@@ -74,7 +75,8 @@ export function renderSettingsView(root) {
         <p class="card-note">أبو علي يستخدم أدوات تلقائياً: تعديل موضعي للكود، إصلاح أخطاء المعاينة، قراءة الروابط، ذاكرة دائمة، GitHub، وتحويل الصور إلى واجهات — Groq يختار الأداة المناسبة.</p>
       </section>
 
-      <section class="card settings-card">
+      <section class="card settings-card auth-card">
+        <div class="auth-brand">${LOGO_SVG}<span>ABU ALI STUDIO</span></div><h1>أهلاً بيك، خلّ نبني شي مميز.</h1><p class="auth-subtitle">Your ideas. An intelligent workspace.<br>مساحتك الذكية للمحادثة والبناء</p>
         <h2>${icon('cloud')} Supabase Cloud Sync</h2>
         <p class="card-sub">${runtime.publicMode ? 'Cloudflare manages the project URL and public key. Saved device/account settings cannot override them. ' : ''}Your projects, chats, images and settings sync automatically to your own Supabase project (<code>hqrprutdylqjjhceprxk</code>). Sign in once — everything else is automatic.</p>
         <div class="settings-grid-2">
@@ -83,9 +85,9 @@ export function renderSettingsView(root) {
           <label class="field"><span class="field-label">Publishable / anon key</span>
             <input class="inp sb-key" value="${esc(maskKey(deployedSupabase.key))}" placeholder="sb_publishable_… or eyJ…" spellcheck="false"></label>
           <label class="field"><span class="field-label">Email</span>
-            <input class="inp sb-email" type="email" value="${esc(s.supabase.email)}" placeholder="you@example.com" autocomplete="username"></label>
+            <input class="inp sb-email" id="studio-email" name="email" inputmode="email" autocapitalize="none" spellcheck="false" type="email" value="${esc(s.supabase.email)}" placeholder="you@example.com" autocomplete="username"></label>
           <label class="field"><span class="field-label">Password</span>
-            <input class="inp sb-pass" type="password" placeholder="••••••••" autocomplete="current-password"></label>
+            <input class="inp sb-pass" id="studio-password" name="password" type="password" placeholder="••••••••" autocomplete="current-password" aria-describedby="auth-feedback"><button type="button" class="password-toggle" aria-controls="studio-password" aria-pressed="false">Show / إظهار</button></label>
         </div>
         <div class="settings-actions">
           <button class="btn btn-gold sb-signin">${icon('cloud')} Sign in</button>
@@ -93,7 +95,7 @@ export function renderSettingsView(root) {
           <button class="btn btn-ghost sb-sync">${icon('sync')} Sync now</button>
           <button class="btn btn-ghost sb-signout" ${sess ? '' : 'hidden'}>${icon('logout')} Sign out</button>
         </div>
-        <div class="sb-status settings-status"></div>
+        <div id="auth-feedback" class="auth-feedback" role="alert" aria-live="polite"></div><div class="sb-status settings-status"></div>
         <div class="settings-toggles">
           <label class="toggle-row"><span>Auto-sync changes</span><input type="checkbox" class="tg-sync" ${s.sync.enabled ? 'checked' : ''}><i class="switch"></i></label>
           <label class="toggle-row"><span>Sync API keys across my devices <small>(stored in your private, RLS-protected row)</small></span><input type="checkbox" class="tg-keys" ${s.sync.syncKeys ? 'checked' : ''}><i class="switch"></i></label>
@@ -161,6 +163,25 @@ export function renderSettingsView(root) {
       </section>
     </div>`;
 
+  const authCard=root.querySelector('.auth-card');
+  const settingsView=root.querySelector('.settings-view');
+  if (!sess) {settingsView.classList.add('signed-out');settingsView.prepend(authCard);}
+  const configFields=authCard.querySelector('.settings-grid-2');
+  const advanced=document.createElement('details');advanced.className='advanced-connection';advanced.innerHTML='<summary>الربط اليدوي المتقدم</summary>';
+  [...configFields.children].slice(0,2).forEach(el=>advanced.append(el));authCard.append(advanced);
+  const githubCard=root.querySelector('.gh-token').closest('section');
+  const ghAdvanced=document.createElement('details');ghAdvanced.className='advanced-connection';ghAdvanced.innerHTML='<summary>الربط اليدوي المتقدم</summary>';
+  githubCard.insertBefore(ghAdvanced,githubCard.querySelector('.settings-grid-2'));
+  ['.settings-grid-2','.settings-actions','.gh-status'].forEach(selector=>ghAdvanced.append(githubCard.querySelector(selector)));
+  const connections=document.createElement('section');connections.className='connection-cards';settingsView.insertBefore(connections,githubCard);
+  offs.push(mountConnectionCards(connections));
+  const loginForm=document.createElement('form');loginForm.className='studio-login-form';loginForm.noValidate=true;loginForm.autocomplete='on';
+  configFields.before(loginForm);loginForm.append(configFields,authCard.querySelector('.settings-actions'));
+  loginForm.querySelectorAll('button').forEach(button=>button.type='button');
+  loginForm.addEventListener('submit',e=>{e.preventDefault();void doAuth('signin');});
+  loginForm.querySelector('.sb-signin').type='submit';
+  const feedback=root.querySelector('.auth-feedback');
+  root.querySelector('.password-toggle').addEventListener('click',e=>{const input=root.querySelector('.sb-pass');const show=input.type==='password';input.type=show?'text':'password';e.currentTarget.textContent=show?'Hide / إخفاء':'Show / إظهار';e.currentTarget.setAttribute('aria-pressed',String(show));});
   offs.push(mountMigrationPanel(root.querySelector('.settings-view')));
 
   const updateProviderBadges = () => root.querySelectorAll('.provider-card').forEach(card => {
@@ -266,11 +287,12 @@ export function renderSettingsView(root) {
 
   async function doAuth(kind) {
     persistSbFields();
-    if (!runtime.publicMode && !sb.sbReady()) { toast('Enter the project URL and key first', 'error'); return; }
     const email = sbEmail.value.trim();
     const pass = sbPass.value;
-    if (!email || !pass) { toast('Enter email and password', 'error'); return; }
-    if (kind === 'signup' && pass.length < 6) { toast('Password must be at least 6 characters', 'error'); return; }
+    feedback.textContent='';sbEmail.removeAttribute('aria-invalid');sbPass.removeAttribute('aria-invalid');
+    if (!email || !sbEmail.validity.valid || !pass) { feedback.textContent='Enter a valid email and password. / أدخل بريد صحيح وكلمة المرور.';sbEmail.setAttribute('aria-invalid',String(!email||!sbEmail.validity.valid));sbPass.setAttribute('aria-invalid',String(!pass));return; }
+    if (kind === 'signup' && pass.length < 6) { feedback.textContent='Password must be at least 6 characters. / كلمة المرور 6 أحرف على الأقل.'; return; }
+    if (!runtime.publicMode && !sb.sbReady()) { toast('Enter the project URL and key first', 'error'); return; }
     const btn = root.querySelector(kind === 'signup' ? '.sb-signup' : '.sb-signin');
     btn.disabled = true;
     try {
@@ -280,12 +302,13 @@ export function renderSettingsView(root) {
       syncNow('signin');
     } catch (err) {
       const hint = /invalid login/i.test(err.message) ? ' — if this is your first time, tap “Create account”.' : '';
+      feedback.textContent=safeError(err)+hint;
       toast(err.message + hint, 'error', 6500);
     } finally { btn.disabled = false; }
   }
-  root.querySelector('.sb-signin').addEventListener('click', () => doAuth('signin'));
+  // Sign-in is handled through the form submit event for password managers.
   root.querySelector('.sb-signup').addEventListener('click', () => doAuth('signup'));
-  sbPass.addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth('signin'); });
+
   root.querySelector('.sb-sync').addEventListener('click', async () => {
     if (!state.session) { toast('Sign in first to sync', 'info'); return; }
     await syncNow('manual');
@@ -303,7 +326,7 @@ export function renderSettingsView(root) {
   if (runtime.githubOAuth) {
     const button = document.createElement('button');
     button.className = 'btn btn-blue'; button.textContent = 'Connect GitHub securely (OAuth)';
-    root.querySelector('.gh-token').parentElement.appendChild(button);
+    githubCard.insertBefore(button,ghAdvanced);
     button.addEventListener('click', () => {
       window.dispatchEvent(new CustomEvent('studio:oauth', { detail: { provider: 'github' } }));
     });
