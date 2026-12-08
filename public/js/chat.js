@@ -9,7 +9,7 @@ import { state, on, emit, setUI, createConversation, addMessage, patchRow, putRo
   messagesFor, deleteConversation, removeRow, sortedRows, createProject } from './store.js';
 import { esc, fmtClock, timeAgo, copyText, throttle, b64ToText, uuid, nowISO } from './util.js';
 import { extractCodeArtifacts, artifactsFromCodeBlock, splitCodeSegments } from './codeextract.js';
-import { icon, LOGO_SVG } from './icons.js';
+import { icon, ISHTAR_GATE_SVG } from './icons.js';
 import { toast, confirmModal, popover, closePopovers } from './ui.js';
 import { renderMarkdown, renderBuilderMessage } from './markdown.js';
 import { PROVIDERS, modelsFor, fetchModels, streamChat, CHAT_SYSTEM, BUILD_SYSTEM } from './ai.js';
@@ -118,6 +118,8 @@ export function renderChatPanel(root, opts = {}) {
       const c = getRow('conversations', state.ui.conversationId);
       if (c && c.mode === 'chat') return c;
     }
+    // An explicit empty selection is New Chat, not permission to reopen history.
+    if (state.ui.conversationId === null) return null;
     const latest = sortedRows('conversations').find((c) => c.mode === 'chat');
     return latest || null;
   }
@@ -395,6 +397,7 @@ export function renderChatPanel(root, opts = {}) {
   }
 
   function renderEmpty() {
+    messagesEl.classList.toggle('is-new-chat',mode==='chat');
     const hasKey = AI_PROVIDERS.some(providerAvailable);
     if (mode === 'build') {
       messagesEl.innerHTML = `
@@ -406,18 +409,21 @@ export function renderChatPanel(root, opts = {}) {
         </div>`;
     } else {
       messagesEl.innerHTML = `
-        <div class="chat-empty">
-          <div class="chat-empty-logo">${LOGO_SVG}</div>
-          <h3>أهلاً! أنا أبو علي.</h3>
-          <p>وكيلك الذكي الشخصي — اسألني بالعربي أو الإنجليزي. Groq محركي الأساسي، وأوزّع الشغل على الأدوات تلقائياً: مواقع، أكواد، وصور.</p>
-          ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} ${esc(providerSetupLabel())}</button>`}
-          <div class="suggestions">
-            ${SUGGESTIONS.map((s) => `<button class="suggestion" dir="auto">${esc(s)}</button>`).join('')}
+        <div class="chat-empty chat-empty-ishtar">
+          <div class="new-chat-welcome">
+            <div class="chat-empty-logo ishtar-brand">${ISHTAR_GATE_SVG}</div>
+            <span class="new-chat-eyebrow" dir="ltr">ABU ALI STUDIO</span>
+            <h3 dir="rtl">شنو فكرتك اليوم؟</h3>
+            <p dir="auto">مساحتك للأفكار والبناء.<br><span lang="en" dir="ltr">A clear space to think, create &amp; build.</span></p>
+            ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} ${esc(providerSetupLabel())}</button>`}
+          </div>
+          <div class="suggestions new-chat-prompts" aria-label="Quick prompts">
+            ${SUGGESTIONS.map((s,i) => `<button class="suggestion" data-prompt="${esc(s)}"><span class="prompt-row-icon" aria-hidden="true">${icon(['chat','edit','check','spark'][i])}</span><span class="prompt-row-label" dir="auto">${esc(s)}</span><span class="prompt-row-arrow" aria-hidden="true">${icon('chevronRight')}</span></button>`).join('')}
           </div>
         </div>`;
     }
     messagesEl.querySelectorAll('.suggestion').forEach((b) =>
-      b.addEventListener('click', () => send(b.textContent)));
+      b.addEventListener('click', () => send(b.dataset.prompt||b.textContent)));
     messagesEl.querySelector('.setup-keys-btn')?.addEventListener('click', () => {
       setUI({ tab: 'settings' });
       window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'settings' }));
@@ -428,6 +434,7 @@ export function renderChatPanel(root, opts = {}) {
     if (!conv) { renderEmpty(); return; }
     const msgs = messagesFor(conv.id);
     if (!msgs.length) { renderEmpty(); return; }
+    messagesEl.classList.remove('is-new-chat');
     messagesEl.innerHTML = msgs.map(messageHtml).join('');
     scrollBottom(true);
   }
@@ -924,7 +931,7 @@ export function renderChatView(root) {
     mainEl.innerHTML = '';
     panel = renderChatPanel(mainEl, {
       mode: 'chat',
-      onConversationChange: () => renderList(),
+      onConversationChange: conversation => {setUI({conversationId:conversation.id});renderList();},
       onUseHtml: (html) => {
         const name = (html.match(/<title>([^<]*)<\/title>/i)?.[1] || 'Imported site').trim().slice(0, 60);
         const project = createProject(name || 'Imported site', html);

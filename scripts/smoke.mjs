@@ -174,6 +174,22 @@ for (const tab of ['builder', 'images', 'settings', 'chat']) {
 console.log('— builder: END-TO-END auto-populate (the reported bug) —');
 const store = await import('../public/js/store.js');
 store.setSettings({ keys: { groq: 'gsk_smoke_key' }, provider: 'groq', model: 'openai/gpt-oss-120b' });
+const historyBeforeNew=store.createConversation({title:'Previous history — keep me'});
+store.addMessage(historyBeforeNew.id,'user','Existing conversation message');
+store.setUI({conversationId:historyBeforeNew.id});window.studio.switchTab('chat');
+check('existing history still opens when selected',doc.querySelector('.messages').textContent.includes('Existing conversation message'));
+const countBeforeNew=store.state.conversations.length;
+window.AbuAliOAuth.newChat();
+check('New Chat opens Ishtar Gate empty canvas instead of latest history',!!doc.querySelector('.ishtar-gate-svg')&&doc.querySelector('.messages').classList.contains('is-new-chat')&&!doc.querySelector('.messages').textContent.includes('Existing conversation message'));
+check('New Chat does not create a record or copy bindings',store.state.conversations.length===countBeforeNew&&store.state.ui.conversationId===null);
+check('Ishtar emblem is a self-contained accessible vector',doc.querySelector('.ishtar-gate-svg').getAttribute('viewBox')==='0 0 112 112'&&doc.querySelector('.ishtar-gate-svg').getAttribute('aria-label').includes('Ishtar Gate')&&!doc.querySelector('.ishtar-gate-svg image'));
+check('empty chat keeps four clear quick prompt rows and dock',doc.querySelectorAll('.new-chat-prompts .suggestion[data-prompt]').length===4&&doc.querySelector('.composer-mode')&&doc.querySelector('.composer-add')&&doc.querySelector('.model-pill')&&doc.querySelector('.send-btn'));
+doc.querySelector('.new-chat-btn').click();
+check('legacy New Chat action also stays empty with history present',!!doc.querySelector('.ishtar-gate-svg')&&store.state.ui.conversationId===null);
+store.setUI({conversationId:historyBeforeNew.id});window.studio.switchTab('chat');
+check('returning to history removes empty state and preserves messages',!doc.querySelector('.ishtar-gate-svg')&&doc.querySelector('.messages').textContent.includes('Existing conversation message'));
+store.deleteConversation(historyBeforeNew.id);store.setUI({conversationId:null});
+
 const project = store.createProject('E2E Site', '<!doctype html><html><head><title>starter</title></head><body>old</body></html>');
 store.setUI({ projectId: project.id, stagePane: 'preview', mobileBuilderPane: 'chat' });
 window.studio.switchTab('builder');
