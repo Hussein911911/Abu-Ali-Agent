@@ -1,3 +1,4 @@
+import { validImageData } from './image-input.js';
 import { providerAvailable, ensureProviderAccess, providerAccessError } from './provider-access.js';
 import { ensureFreshToken, refreshSession } from './supabase.js';
 import { runtime, scrub } from './security.js';
@@ -375,7 +376,10 @@ export async function testProvider(provider, key) {
  * tool. Supports Gemini (inline_data) and OpenAI-compatible vision (Groq /
  * OpenRouter image_url). Non-streaming; the caller enforces a strict timeout.
  */
+export const supportsVision=(provider,model)=>provider==='gemini'?/^gemini-/i.test(model):provider==='groq'?/llama-4|llama.*vision/i.test(model):provider==='openrouter'&&/gemini|gemma-4|gpt-4o|claude|vision|llama-4/i.test(model);
 export async function visionAnalyze({ provider, model, imageDataUrl, prompt, system, signal }) {
+  if(!validImageData(imageDataUrl))throw new Error('Invalid image or image exceeds vision payload limit.');
+  if(!supportsVision(provider,model))throw new Error('Selected model does not support vision. Choose Auto or a vision-capable Gemini/Llama model.');
   await ensureProviderAccess();
   const p = PROVIDERS[provider];
   if (!p) throw new Error(`Unknown provider: ${provider}`);

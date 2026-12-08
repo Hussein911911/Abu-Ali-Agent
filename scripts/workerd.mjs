@@ -6,6 +6,7 @@ const gateway = fs.readFileSync('functions/api/[[path]].js', 'utf8').replace("im
 const bindings = {
   SUPABASE_URL: 'https://auth.test', SUPABASE_ANON_KEY: 'sb_publishable_runtime-test',
   GROQ_API_KEY: 'test-runtime-server-secret', GEMINI_API_KEY: 'test-gemini-secret', OPENROUTER_API_KEY: 'test-router-secret',
+  POLLINATIONS_API_KEY:'test-image-server-key',
   ALLOW_MISSING_API_RATE_LIMITER: 'true',
 };
 let mode = 'ok', calls = [], checks = 0;
@@ -23,6 +24,7 @@ const mf = new Miniflare({
     if (request.url.endsWith('/auth/v1/user') && ['auth500','auth429'].includes(mode)) return Response.json({message:'private secret diagnostic'}, {status:mode==='auth500'?500:429});
     if (request.url.endsWith('/auth/v1/user')) return mode === 'expired' ? Response.json({error:'expired'}, {status:401}) : Response.json({id:'runtime-owner'});
     if (mode === 'provider-redirect') return new Response(null, {status:307,headers:{Location:'https://must-not-follow.test/stolen'}});
+    if(request.url.startsWith('https://gen.pollinations.ai/image/'))return new Response(Uint8Array.from([137,80,78,71,13,10,26,10]),{headers:{'Content-Type':'image/png'}});
     return new Response('data: {"choices":[{"delta":{"content":"Runtime works"}}]}\n\ndata: [DONE]\n\n', {headers:{'Content-Type':'text/event-stream'}});
   },
 });
@@ -39,6 +41,9 @@ try {
     const text=await response.text();
     check(`${provider} authenticated inference works in workerd without local key`,response.status===200 && text.includes('Runtime works') && !text.includes(bindings.GROQ_API_KEY));
   }
+  const image=await request('images/generate',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({prompt:'Golden gate',model:'flux'})});
+  check('actual workerd returns validated binary image',image.status===200&&image.headers.get('Content-Type')==='image/png'&&(await image.arrayBuffer()).byteLength===8);
+  check('image key only reaches pinned provider in workerd',calls.at(-1).url.startsWith('https://gen.pollinations.ai/image/')&&calls.at(-1).auth==='Bearer '+bindings.POLLINATIONS_API_KEY);
   mode='redirect';calls=[];
   const redirectedHealth=await (await request('health')).json();
   check('health rejects redirects without following destination',redirectedHealth.supabaseReachable===false && calls.length===1 && !calls.some(c=>c.url.includes('must-not-follow')));

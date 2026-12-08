@@ -351,7 +351,8 @@ export async function githubTool({ action, project, path, ref, signal, onStatus 
     const file = await readRepoFile({ repo, path: path || '', ref, signal: t.signal });
     return { ok: true, action: 'read', repo, file };
   } catch (e) {
-    if (signal?.aborted || e?.name === 'AbortError') throw e;
+    if (signal?.aborted) throw e;
+    if(t.signal.aborted)return {ok:false,error:'VISION_TIMEOUT',message:'Image analysis timed out. Try a smaller image. / انتهت مهلة تحليل الصورة.'};
     return { ok: false, error: e?.code || 'ERROR', message: e?.message };
   } finally { t.done(); }
 }
@@ -369,20 +370,20 @@ function visionEngines() {
 }
 export function visionEngine() { return visionEngines()[0] || null; }
 
-export async function visionToUiTool({ imageDataUrl, request, signal, onStatus }) {
+export async function visionToUiTool({ imageDataUrl, request, signal, onStatus, general=false, provider, model }) {
   await ensureProviderAccess();
-  const eng = visionEngine();
+  const eng = provider?{provider,model}:visionEngine();
   if (!eng) return { ok: false, error: 'NO_VISION', message: 'ماكو موديل رؤية متاح — أضف مفتاح Gemini أو Groq.' };
   if (!imageDataUrl) return { ok: false, error: 'NO_IMAGE' };
   onStatus?.('analyzing', 'Vision');
   const t = withTimeout(40_000, signal);
   try {
     let brief, lastError;
-    for (const candidate of visionEngines()) {
+    for (const candidate of (provider?[{provider,model}]:visionEngines())) {
       try {
         brief = await visionAnalyze({
-          ...candidate, imageDataUrl, system: VISION_SYSTEM, signal: t.signal,
-          prompt: `Analyze this UI image and describe it for recreation as a responsive website.${request ? ` User note: ${request}` : ''}`,
+          ...candidate, imageDataUrl, system: general?'Inspect the image carefully and answer the user accurately. State uncertainty; do not invent unseen details.':VISION_SYSTEM, signal: t.signal,
+          prompt: general?(request||'Describe this image.'):`Analyze this UI image and describe it for recreation as a responsive website.${request ? ` User note: ${request}` : ''}`,
         });
         Object.assign(eng, candidate);
         lastError = null;
@@ -398,7 +399,8 @@ export async function visionToUiTool({ imageDataUrl, request, signal, onStatus }
     if (!out) return { ok: false, error: 'EMPTY', message: 'ما كدرت أحلل الصورة.' };
     return { ok: true, brief: out, engine: eng };
   } catch (e) {
-    if (signal?.aborted || e?.name === 'AbortError') throw e;
+    if (signal?.aborted) throw e;
+    if(t.signal.aborted)return {ok:false,error:'VISION_TIMEOUT',message:'Image analysis timed out. Try a smaller image. / انتهت مهلة تحليل الصورة.'};
     return { ok: false, error: e?.code || 'ERROR', message: e?.message };
   } finally { t.done(); }
 }

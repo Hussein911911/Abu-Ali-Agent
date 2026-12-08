@@ -248,6 +248,31 @@ export async function onRequest({ request, env }) {
       if (!res.ok) return failure(res.status === 404 ? 404 : 502, 'GITHUB_REQUEST_FAILED');
       return new Response(res.body, { headers: { ...headers, 'Content-Type': 'application/json' } });
     }
+    if (path === '/api/images/generate' && request.method === 'POST') {
+      const b=await bodyJSON(request);
+      if(typeof b.prompt!=='string'||!b.prompt.trim()||b.prompt.length>4000||!(/^[a-z0-9-]{1,64}$/i.test(b.model||'flux')))return failure(400,'INVALID_IMAGE_REQUEST');
+      const key=String(request.headers.get('X-Image-Key')||env.POLLINATIONS_API_KEY||'').trim();
+      // Current generation API requires a configured provider credential. Never
+      // treat an HTML/free-service landing page as a successful image.
+      if(!key)return failure(503,'IMAGE_PROVIDER_NOT_CONFIGURED');
+      const target=new URL('https://gen.pollinations.ai/image/'+encodeURIComponent(b.prompt.trim()));
+      for(const field of ['width','height'])target.searchParams.set(field,String(Math.max(256,Math.min(Number(b[field])||1024,2048))));
+      target.searchParams.set('model',b.model||'flux');target.searchParams.set('nologo','true');
+      if(Number.isSafeInteger(b.seed))target.searchParams.set('seed',String(b.seed));
+      if(b.enhance)target.searchParams.set('enhance','true');
+      const result=await upstream(target.href,{headers:{Authorization:'Bearer '+key,Accept:'image/*'}},60000,'IMAGE');
+      if(!result.ok){await result.body?.cancel();return json({error:result.status===429||result.status===402?'IMAGE_RATE_LIMITED':'IMAGE_GENERATION_FAILED'},result.status===429||result.status===402?429:502);}
+      const type=(result.headers.get('Content-Type')||'').split(';')[0].toLowerCase();
+      if(!['image/png','image/jpeg','image/webp','image/gif'].includes(type)){await result.body?.cancel();return failure(502,'INVALID_IMAGE_RESPONSE');}
+      const reader=result.body?.getReader();if(!reader)return failure(502,'INVALID_IMAGE_RESPONSE');
+      let size=0,expired=false;const chunks=[];const timer=setTimeout(()=>{expired=true;void reader.cancel().catch(()=>{});},60000);
+      try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>8*1024*1024){await reader.cancel();return failure(502,'IMAGE_TOO_LARGE');}chunks.push(value);}}finally{clearTimeout(timer);}
+      if(expired)return failure(504,'IMAGE_TIMEOUT');
+      const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
+      const valid=type==='image/png'?bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71:type==='image/jpeg'?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:type==='image/gif'?String.fromCharCode(...bytes.slice(0,6)).match(/^GIF8[79]a$/):String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP';
+      if(!valid)return failure(502,'INVALID_IMAGE_RESPONSE');
+      return new Response(bytes,{headers:{...headers,'Content-Type':type}});
+    }
     const match = path.match(/^\/api\/ai\/(groq|gemini|openrouter)\/(.+)$/);
     if (!match) return failure(404, 'NOT_FOUND');
     const [, provider, route] = match;

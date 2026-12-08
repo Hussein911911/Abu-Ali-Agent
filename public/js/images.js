@@ -3,11 +3,11 @@ import { safeError } from './store.js';
  * Image Studio: text → image via Pollinations, instant gallery, download,
  * insert into any project, automatic Supabase Storage backup.
  */
-import { state, on, setUI, putRow, patchRow, getRow, removeRow, sortedRows, createProject } from './store.js';
+import { state, sessionEpoch, on, setUI, putRow, patchRow, getRow, removeRow, sortedRows, createProject } from './store.js';
 import { esc, uuid, nowISO, randomSeed, downloadBlob, slugify, copyText, timeAgo } from './util.js';
 import { icon } from './icons.js';
 import { toast, confirmModal, modal, spinner } from './ui.js';
-import { imageModels, fetchImageModels, buildImageUrl, generateImage } from './pollinations.js';
+import { imageModels, fetchImageModels, generateImage } from './pollinations.js';
 import { uploadImage, deleteStoredImage, signedImageUrl } from './supabase.js';
 
 const SIZE_PRESETS = [
@@ -25,6 +25,7 @@ const retryTimers = new Map(); // image id → timer
 export function renderImagesView(root) {
   let destroyed = false;
   const offs = [];
+  const viewEpoch=sessionEpoch,runningControllers=new Set();
   const cfg = state.settings.image;
 
   root.innerHTML = `
@@ -32,7 +33,7 @@ export function renderImagesView(root) {
       <div class="img-controls card">
         <div class="img-controls-head">
           <h2>${icon('image')} Image Studio</h2>
-          <span class="img-endpoint-note">${cfg.endpoint === 'classic' ? 'Classic free endpoint · ~1 image / 45s' : (cfg.key ? 'Pollinations · key active ⚡' : 'Pollinations free · add a key in Settings for no limits')}</span>
+          <span class="img-endpoint-note">Authenticated image generation · توليد صور</span>
         </div>
         <textarea class="inp img-prompt" rows="2" dir="auto" placeholder="Describe the image… e.g. A golden falcon over the Euphrates at sunset, cinematic lighting, ultra detailed"></textarea>
         <div class="img-options">
@@ -133,13 +134,13 @@ export function renderImagesView(root) {
   async function runGeneration(record) {
     patchRow('images', record.id, { status: 'loading', error: null });
     const controller = new AbortController();
-    record.__controller = controller;
+    record.__controller = controller;runningControllers.add(controller);
     try {
       const { url, blob } = await generateImage({
         prompt: record.prompt, model: record.model, width: record.width,
         height: record.height, seed: record.seed, enhance: record.enhance,
       }, { signal: controller.signal });
-      if (destroyed) return;
+      if (destroyed||viewEpoch!==sessionEpoch) return;
       if (blob) {
         blobCache.set(record.id, URL.createObjectURL(blob));
         patchRow('images', record.id, { status: 'ready', url });
@@ -149,7 +150,8 @@ export function renderImagesView(root) {
         patchRow('images', record.id, { status: 'loading-direct', url });
       }
     } catch (err) {
-      if (destroyed || err.name === 'AbortError') return;
+      if (destroyed) return;
+      if(err.name==='AbortError'){patchRow('images',record.id,{status:'error',error:'Image generation stopped.'});return;}
       if (err.code === 'RATE_LIMIT') {
         patchRow('images', record.id, { status: 'rate', error: safeError(err) });
         const secs = err.retryAfter || 45;
@@ -161,7 +163,7 @@ export function renderImagesView(root) {
       } else {
         patchRow('images', record.id, { status: 'error', error: safeError(err) });
       }
-    }
+    } finally {runningControllers.delete(controller);}
   }
 
   async function backupToCloud(id, blob) {
@@ -170,7 +172,7 @@ export function renderImagesView(root) {
       const ext = (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
       const path = `${state.session.user.id}/${id}.${ext}`;
       await uploadImage(path, blob);
-      patchRow('images', id, { storage_path: path });
+      if(!destroyed&&viewEpoch===sessionEpoch)patchRow('images', id, { storage_path: path });
     } catch (e) {
       console.warn('[images] cloud backup failed', '[details suppressed]');
     }
@@ -182,7 +184,7 @@ export function renderImagesView(root) {
     const record = putRow('images', {
       id: uuid(),
       prompt: opts.prompt,
-      url: buildImageUrl(opts),
+      url: '',
       storage_path: null,
       width: opts.width,
       height: opts.height,
@@ -230,7 +232,7 @@ export function renderImagesView(root) {
           </div>
           <div class="img-card-actions">
             <button class="btn btn-gold btn-sm img-insert" ${busy ? 'disabled' : ''}>${icon('insert')} Insert</button>
-            <button class="icon-btn img-download" title="Download" ${busy ? 'disabled' : ''}>${icon('download')}</button>
+            <button class="icon-btn img-open" title="Open image" ${busy ? 'disabled' : ''}>${icon('external')}</button><button class="icon-btn img-download" title="Download" ${busy ? 'disabled' : ''}>${icon('download')}</button>
             <button class="icon-btn img-copyurl" title="Copy image URL">${icon('link')}</button>
             <button class="icon-btn img-regen" title="Regenerate with a new seed">${icon('refresh')}</button>
             <button class="icon-btn danger img-delete" title="Delete">${icon('trash')}</button>
@@ -261,7 +263,7 @@ export function renderImagesView(root) {
       const card = grid.querySelector(`.img-card[data-id="${r.id}"]`);
       const img = card?.querySelector('.img-el');
       if (!img) continue;
-      if (r.status === 'ready') resolveDisplay(r, img);
+      if (r.status === 'ready') {img.addEventListener('error',()=>{if(!destroyed&&viewEpoch===sessionEpoch)patchRow('images',r.id,{status:'error',error:'Could not display this image. Retry generation.'});},{once:true});resolveDisplay(r, img);}
       else if (r.status === 'loading-direct') {
         img.addEventListener('load', () => patchRow('images', r.id, { status: 'ready' }), { once: true });
         img.addEventListener('error', () => patchRow('images', r.id, { status: 'error', error: 'The image endpoint did not return an image. Retry, or switch endpoint/model in Settings.' }), { once: true });
@@ -282,7 +284,7 @@ export function renderImagesView(root) {
           ...r, id: uuid(), seed: randomSeed(), storage_path: null, status: 'loading', error: null,
           created_at: nowISO(), updated_at: nowISO(),
         });
-        rec.url = buildImageUrl({ prompt: rec.prompt, model: rec.model, width: rec.width, height: rec.height, seed: rec.seed, enhance: rec.enhance });
+        rec.url = '';
         putRow('images', rec);
         runGeneration(rec);
       } else {
@@ -302,6 +304,7 @@ export function renderImagesView(root) {
       }
       return;
     }
+    if(e.target.closest('.img-open')){const tab=window.open('about:blank','_blank');if(tab){tab.opener=null;const image=tab.document.createElement('img');image.style.maxWidth='100%';tab.document.body.append(image);await resolveDisplay(r,image);}return;}
     if (e.target.closest('.img-copyurl')) {
       const ok = await copyText(r.url);
       toast(ok ? 'Image URL copied' : 'Copy failed', ok ? 'success' : 'error', 1800);
@@ -371,6 +374,8 @@ export function renderImagesView(root) {
 
   return () => {
     destroyed = true;
+    for(const controller of runningControllers)controller.abort();runningControllers.clear();
+    for(const url of blobCache.values())URL.revokeObjectURL(url);blobCache.clear();
     offs.forEach((off) => off());
     for (const t of retryTimers.values()) clearTimeout(t);
     retryTimers.clear();
