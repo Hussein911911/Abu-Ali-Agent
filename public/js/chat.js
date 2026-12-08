@@ -1,3 +1,4 @@
+import { openImageViewer, closeImageViewer, downloadImage, copyImagePrompt } from './image-actions.js';
 import { prepareImageAttachment, validImageData } from './image-input.js';
 import { visionToUiTool } from './tools.js';
 import { AI_PROVIDERS, providerAvailable, providerSetupLabel } from './provider-access.js';
@@ -108,7 +109,7 @@ export function renderChatPanel(root, opts = {}) {
   let streaming = false;
   let destroyed = false;
   const offs = [];
-  offs.push(on('session', () => { controller?.abort(); destroyed = true; root.replaceChildren(); }));
+  offs.push(on('session', () => { controller?.abort(); destroyed = true; closeImageViewer(); root.replaceChildren(); }));
 
   function resolveConversation() {
     if (mode === 'build') {
@@ -190,11 +191,22 @@ export function renderChatPanel(root, opts = {}) {
     }
     const fallback=document.createElement('span');fallback.className='image-render-error';fallback.setAttribute('role','alert');fallback.textContent=reason;image.replaceWith(fallback);message?.querySelector('.message-image-actions')?.remove();
   },true);
-  messagesEl.addEventListener('click',async event=>{
-    const button=event.target.closest('.generated-image-open,.generated-image-download');if(!button)return;
-    const image=button.closest('.msg').querySelector('.md-img');if(!image)return;
-    if(button.classList.contains('generated-image-open')){const tab=window.open('about:blank','_blank');if(tab){tab.opener=null;const preview=tab.document.createElement('img');preview.src=image.src;preview.style.maxWidth='100%';tab.document.body.append(preview);}return;}
-    try{const response=await fetch(image.src);if(!response.ok)throw new Error('Download failed');const blob=await response.blob();if(!blob.type.startsWith('image/'))throw new Error('Invalid image');const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='abu-ali-image.'+(blob.type.split('/')[1]||'png');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{toast('Could not download image. Use Open image to save.','error');}
+  function generatedPrompt(message) {
+    const row = getRow('messages', message.dataset.id);
+    const src = message.querySelector('.md-img')?.getAttribute('src');
+    return row?.image_prompt || state.images.find(r => r.url === src)?.prompt || row?.content.replace(/!\[[^\]]*\]\([^)]+\)/g, '').replace(/^.*?✨/s, '').replace(/^\s*\*|\*\s*$/g, '').trim() || 'Image';
+  }
+  messagesEl.addEventListener('click', event => {
+    const button = event.target.closest('.generated-image-open,.generated-image-download,.generated-image-copy,.generated-image-regen');
+    if (!button || destroyed) return;
+    const message = button.closest('.msg');
+    const image = message.querySelector('.md-img'); if (!image) return;
+    const prompt = generatedPrompt(message);
+    const options = { src: image.src, prompt, regenerate: () => { if (!destroyed) send(prompt, true); } };
+    if (button.classList.contains('generated-image-open')) openImageViewer(options);
+    if (button.classList.contains('generated-image-download')) downloadImage(options);
+    if (button.classList.contains('generated-image-copy')) copyImagePrompt(prompt);
+    if (button.classList.contains('generated-image-regen')) options.regenerate();
   });
 
   const actionCard=root.querySelector('.workspace-action-card');
@@ -412,7 +424,7 @@ export function renderChatPanel(root, opts = {}) {
         <div class="msg-avatar">${m.role === 'user' ? 'You' : icon('spark')}</div>
         <div class="msg-body">
           <div class="msg-content" dir="auto">${body}</div>
-          ${m.role==='assistant'&&/!\[[^\]]*\]\((?:data:image\/|https:\/\/)/.test(m.content)?'<div class="message-image-actions"><button type="button" class="generated-image-open">Open image</button><button type="button" class="generated-image-download">Download</button></div>':''}
+          ${m.role==='assistant'&&/!\[[^\]]*\]\((?:data:image\/|https:\/\/)/.test(m.content)?'<div class="message-image-actions"><button type="button" class="generated-image-open">Open image</button><button type="button" class="generated-image-download">Download</button><button type="button" class="generated-image-copy">Copy prompt</button><button type="button" class="generated-image-regen">Regenerate</button></div>':''}
           <div class="msg-meta">
             ${m.role === 'assistant' ? `<span class="msg-agent">${AGENT_NAME}</span>` : ''}
             <span class="msg-time">${fmtClock(m.created_at)}</span>
@@ -587,7 +599,7 @@ export function renderChatPanel(root, opts = {}) {
     input.disabled = false;
   }
 
-  async function send(rawText) {
+  async function send(rawText, forceImage = false) {
     if(attaching){showError('Wait for the image to attach. / انتظر تحميل الصورة.');return;}
     const text = (rawText ?? input.value).trim()||(attachment?'Describe this image. / صف هذه الصورة.':'');
     if (!text || streaming) return;
@@ -603,7 +615,7 @@ export function renderChatPanel(root, opts = {}) {
     autosize();
     hideError();
     hideWarn();
-    const sentImage=attachment;
+    const sentImage=forceImage?null:attachment;
     addMessage(conv.id, 'user', text+(sentImage?`\n\n![Attached image](${sentImage})`:''));
     const assistant = addMessage(conv.id, 'assistant', '');
     renderMessages();
@@ -611,7 +623,7 @@ export function renderChatPanel(root, opts = {}) {
 
     const { provider, model } = currentProviderModel();
     const isAuto = provider === AUTO;
-    const intent=routeRequest(text,mode);
+    const intent=forceImage?'image':routeRequest(text,mode);
     const route = intent==='image'?'image':sentImage?(mode==='build'?'code':'chat'):isAuto?intent:(mode==='build'?'code':'chat');
     if(route==='code')emitBuildStatus('streaming');
     else actionCard.hidden=true;
@@ -665,7 +677,7 @@ export function renderChatPanel(root, opts = {}) {
       if(visionResult&&route==='chat'){
         acc=visionResult.brief;patchRow('messages',assistant.id,{content:acc});
       } else if (route === 'image') {
-        await runImageTool(visionResult?`${text}\nReference image description: ${visionResult.brief}`:text, assistant);
+        await runImageTool(visionResult?`${text}\nReference image description: ${visionResult.brief}`:text, assistant, forceImage);
       } else {
         // Chat-mode code tool → create a project to build into, so Preview/Code
         // cards can open it in the Builder seamlessly.
@@ -831,10 +843,10 @@ export function renderChatPanel(root, opts = {}) {
 
   /** Image tool: Groq enhances the prompt, Pollinations paints it, the result
    *  is inserted into the chat and saved to the Images gallery. */
-  async function runImageTool(request, assistant) {
+  async function runImageTool(request, assistant, reusePrompt = false) {
     setAgentStatus('planning', 'Groq');
     let prompt = request;
-    const enhanced = await planAndEnhance({ kind: 'image', request, signal: controller.signal });
+    const enhanced = reusePrompt ? null : await planAndEnhance({ kind: 'image', request, signal: controller.signal });
     if (enhanced) prompt = enhanced;
     if (controller.signal.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; throw e; }
     setAgentStatus('working', 'Image');
@@ -857,8 +869,9 @@ export function renderChatPanel(root, opts = {}) {
       const { url, blob } = await generateImage(imgOpts, { signal: controller.signal });
       if(destroyed||controller.signal.aborted)throw new DOMException('Stopped','AbortError');
       patchRow('images', record.id, { status: 'ready', url });
-      const caption = (prompt.length > 160 ? prompt.slice(0, 160) + '…' : prompt).replace(/[[\]]/g, '');
+      const caption = prompt.replace(/[[\]*_`<>]/g, '');
       patchRow('messages', assistant.id, {
+        image_prompt: prompt,
         content: `أنا أبو علي — رسمت لك الصورة ✨\n\n![Generated image](${url})\n\n*${caption}*`,
       });
     } catch (err) {
@@ -891,7 +904,7 @@ export function renderChatPanel(root, opts = {}) {
 
   return {
     cleanup() {
-      destroyed = true;
+      destroyed = true; closeImageViewer();
       resolveConnectorConfirm(false);
       controller?.abort();
       offs.forEach((off) => off());

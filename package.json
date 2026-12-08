@@ -20,6 +20,7 @@
     "test:oauth-ui": "node scripts/oauth-ui.mjs",
     "test:connection-cards": "node scripts/connection-cards.mjs",
     "test:media": "node scripts/media.mjs",
+    "test:image-actions": "node scripts/image-actions.mjs",
     "test:image-rendering": "node scripts/image-rendering.mjs"
   },
   "engines": {
