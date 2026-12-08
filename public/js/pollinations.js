@@ -1,3 +1,4 @@
+import { imageBlobSource, verifyImageSource } from './image-rendering.js';
 /** Image generation: authenticated binary backend in public mode; direct BYOK
  * only for local development. Invalid/non-image responses never become success. */
 import { runtime } from './security.js';
@@ -63,19 +64,18 @@ export async function generateImage(opts, { signal } = {}) {
     } else res=await fetch(buildImageUrl(opts),{signal:combined,headers:state.settings.image?.key?{Authorization:`Bearer ${state.settings.image.key}`}:{}});
     if(!res.ok){
       const code=runtime.publicMode?(await res.json().catch(()=>({}))).error:'';
-      const error=new Error(code==='IMAGE_TIMEOUT'?'Image generation timed out. Please retry. / انتهت مهلة توليد الصورة.':code==='IMAGE_PROVIDER_NOT_CONFIGURED'?'Image generation is not configured. Ask the administrator to set POLLINATIONS_API_KEY. / توليد الصور يحتاج إعداد السيرفر.':res.status===401?'Sign in again before generating an image.':res.status===429||res.status===402?'Image provider limit reached. Please try later.':'Image generation failed. Check the provider/model and retry. / تعذّر توليد الصورة.');
+      const payloadErrors={INVALID_IMAGE_RESPONSE:'IMAGE_PAYLOAD_INVALID: Server rejected the image MIME or file signature.',IMAGE_PAYLOAD_EMPTY:'IMAGE_PAYLOAD_EMPTY: Provider returned no image bytes.',IMAGE_TOO_LARGE:'IMAGE_TOO_LARGE: Provider image exceeds 8 MiB.'};
+      const error=new Error(payloadErrors[code]|| (code==='IMAGE_TIMEOUT'?'Image generation timed out. Please retry. / انتهت مهلة توليد الصورة.':code==='IMAGE_PROVIDER_NOT_CONFIGURED'?'Image generation is not configured. Ask the administrator to set POLLINATIONS_API_KEY. / توليد الصور يحتاج إعداد السيرفر.':res.status===401?'Sign in again before generating an image.':res.status===429||res.status===402?'Image provider limit reached. Please try later.':'Image generation failed. Check the provider/model and retry. / تعذّر توليد الصورة.'));
       if(res.status===429||res.status===402){error.code='RATE_LIMIT';error.retryAfter=Math.min(Number(res.headers.get('Retry-After'))||45,180);}
       throw error;
     }
-    if(!/^image\/(png|jpeg|webp|gif)(?:;|$)/i.test(res.headers.get('Content-Type')||''))throw new Error('The provider did not return an image. / المزوّد ما رجّع صورة.');
+    if(!/^image\/(png|jpeg|webp|gif)(?:;|$)/i.test(res.headers.get('Content-Type')||''))throw new Error('IMAGE_MIME_INVALID: Expected PNG/JPEG/WebP/GIF image bytes, but received a non-image response. / المزوّد ما رجّع بيانات صورة.');
     if(epoch!==sessionEpoch)throw new Error('Session changed. Generate the image again after signing in.');
-    const blob=await res.blob();if(!blob.size||blob.size>8*1024*1024)throw new Error('Invalid or oversized generated image.');
-    // Stable local data URL: no credential-bearing provider URLs or expiring
-    // object URLs persisted in messages/gallery. Existing Storage backup remains.
-    if(typeof FileReader!=='undefined'){const url=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Could not read generated image.'));reader.readAsDataURL(blob);});if(epoch!==sessionEpoch)throw new Error('Session changed.');return {url,blob};}
-    let binary='';const bytes=new Uint8Array(await blob.arrayBuffer());for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    const blob=await res.blob();
+    const url=await imageBlobSource(blob,res.headers.get('Content-Type'));
+    await verifyImageSource(url,{signal:combined});
     if(epoch!==sessionEpoch)throw new Error('Session changed.');
-    return {url:`data:${blob.type};base64,${btoa(binary)}`,blob};
+    return {url,blob};
   } catch(error){
     if(signal?.aborted)throw error;
     if(timeout.aborted||error.name==='TimeoutError')throw new Error('Image generation timed out. Please retry. / انتهت مهلة توليد الصورة.');
