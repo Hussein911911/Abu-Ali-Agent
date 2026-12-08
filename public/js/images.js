@@ -1,10 +1,11 @@
+import { openImageViewer, closeImageViewer, downloadImage, copyImagePrompt } from './image-actions.js';
 import { safeError } from './store.js';
 /**
  * Image Studio: text → image via Pollinations, instant gallery, download,
  * insert into any project, automatic Supabase Storage backup.
  */
 import { state, sessionEpoch, on, setUI, putRow, patchRow, getRow, removeRow, sortedRows, createProject } from './store.js';
-import { esc, uuid, nowISO, randomSeed, downloadBlob, slugify, copyText, timeAgo } from './util.js';
+import { esc, uuid, nowISO, randomSeed, copyText, timeAgo } from './util.js';
 import { icon } from './icons.js';
 import { toast, confirmModal, modal, spinner } from './ui.js';
 import { imageModels, fetchImageModels, generateImage } from './pollinations.js';
@@ -233,7 +234,7 @@ export function renderImagesView(root) {
           <div class="img-card-actions">
             <button class="btn btn-gold btn-sm img-insert" ${busy ? 'disabled' : ''}>${icon('insert')} Insert</button>
             <button class="icon-btn img-open" title="Open image" ${busy ? 'disabled' : ''}>${icon('external')}</button><button class="icon-btn img-download" title="Download" ${busy ? 'disabled' : ''}>${icon('download')}</button>
-            <button class="icon-btn img-copyurl" title="Copy image URL">${icon('link')}</button>
+            <button class="icon-btn img-copyprompt" title="Copy prompt" aria-label="Copy prompt">${icon('copy')}</button><button class="icon-btn img-copyurl" title="Copy image URL">${icon('link')}</button>
             <button class="icon-btn img-regen" title="Regenerate with a new seed">${icon('refresh')}</button>
             <button class="icon-btn danger img-delete" title="Delete">${icon('trash')}</button>
           </div>
@@ -304,30 +305,15 @@ export function renderImagesView(root) {
       }
       return;
     }
-    if(e.target.closest('.img-open')){const tab=window.open('about:blank','_blank');if(tab){tab.opener=null;const image=tab.document.createElement('img');image.style.maxWidth='100%';tab.document.body.append(image);await resolveDisplay(r,image);}return;}
+    const imageOptions = () => ({ src: card.querySelector('.img-el')?.src || r.url, prompt: r.prompt, regenerate: () => { if (!destroyed && viewEpoch === sessionEpoch) grid.querySelector(`.img-card[data-id="${id}"] .img-regen`)?.click(); } });
+    if (e.target.closest('.img-open')) { openImageViewer(imageOptions()); return; }
+    if (e.target.closest('.img-copyprompt')) { copyImagePrompt(r.prompt); return; }
     if (e.target.closest('.img-copyurl')) {
       const ok = await copyText(r.url);
       toast(ok ? 'Image URL copied' : 'Copy failed', ok ? 'success' : 'error', 1800);
       return;
     }
-    if (e.target.closest('.img-download')) {
-      try {
-        let blob = null;
-        if (blobCache.has(id)) blob = await (await fetch(blobCache.get(id))).blob();
-        else {
-          const src = r.storage_path && state.session ? await signedImageUrl(r.storage_path).catch(() => r.url) : r.url;
-          const res = await fetch(src);
-          if (!res.ok) throw new Error(`Download failed (${res.status})`);
-          blob = await res.blob();
-        }
-        downloadBlob(blob, `${slugify(r.prompt.slice(0, 40), 'image')}-${r.seed || 0}.jpg`);
-        toast('Image downloaded', 'success', 1800);
-      } catch (err) {
-        window.open(r.url, '_blank');
-        toast('Opened image in a new tab — long-press / right-click to save', 'info', 4000);
-      }
-      return;
-    }
+    if (e.target.closest('.img-download')) { await downloadImage(imageOptions()); return; }
     if (e.target.closest('.img-insert')) {
       openInsertPicker(r);
     }
@@ -369,11 +355,12 @@ export function renderImagesView(root) {
     toast(`Inserted into “${project.name}” — preview updated`, 'success');
   }
 
+  offs.push(on('session', closeImageViewer));
   offs.push(on('images', renderGrid));
   renderGrid();
 
   return () => {
-    destroyed = true;
+    destroyed = true; closeImageViewer();
     for(const controller of runningControllers)controller.abort();runningControllers.clear();
     for(const url of blobCache.values())URL.revokeObjectURL(url);blobCache.clear();
     offs.forEach((off) => off());
