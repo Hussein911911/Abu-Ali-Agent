@@ -45,21 +45,21 @@ export function renderSettingsView(root) {
   const offs = [];
 
   root.innerHTML = `
-    <div class="settings-view">
+    <div class="settings-view concise-settings">
 
       <section class="card settings-card">
-        <h2>${icon('bolt')} AI Providers</h2>
-        <button class="btn btn-ghost btn-sm refresh-providers">Refresh Server Status</button>
+        <h2>${icon('bolt')} AI &amp; Builder</h2>
+        <button class="btn btn-ghost btn-sm refresh-providers" hidden>Refresh Server Status</button>
         <p class="card-sub">Use Cloudflare server providers without entering a browser key. A personal key is optional and overrides the server default for your requests. Personal keys are stored on this device${s.sync.syncKeys ? ' and synced to your private Supabase row' : ''}.</p>
-        <div class="providers-grid">${Object.keys(PROVIDERS).map(keyCard).join('')}</div>
+        <div class="providers-grid" hidden inert>${Object.keys(PROVIDERS).map(keyCard).join('')}</div>
         <div class="settings-row">
           <label class="field-label">Default provider &amp; model</label>
           <div class="settings-inline">
-            <select class="inp default-provider">
-              <option value="auto" ${s.provider === 'auto' ? 'selected' : ''}>⚡ أبو علي Auto — Groq Primary</option>
+            <select class="inp default-provider" aria-label="Default AI provider">
+              <option value="auto" ${s.provider === 'auto' ? 'selected' : ''}>Auto · أبو علي</option>
               ${Object.entries(PROVIDERS).map(([id, p]) => `<option value="${id}" ${id === s.provider ? 'selected' : ''}>${p.label}</option>`).join('')}
             </select>
-            <select class="inp default-model"></select>
+            <select class="inp default-model" aria-label="Default AI model"></select>
           </div>
         </div>
         <div class="settings-row">
@@ -70,14 +70,14 @@ export function renderSettingsView(root) {
           </div>
         </div>
         <div class="settings-toggles">
-          <label class="toggle-row"><span>أبو علي يصلح أخطاء المعاينة تلقائياً <small>(auto-fix preview runtime errors; otherwise one-tap)</small></span><input type="checkbox" class="tg-autofix" ${s.agent?.autoFixPreview ? 'checked' : ''}><i class="switch"></i></label>
+          <label class="toggle-row"><span>Auto-fix preview errors <small dir="rtl">إصلاح المعاينة تلقائياً</small></span><input type="checkbox" class="tg-autofix" ${s.agent?.autoFixPreview ? 'checked' : ''}><i class="switch"></i></label>
         </div>
         <p class="card-note">أبو علي يستخدم أدوات تلقائياً: تعديل موضعي للكود، إصلاح أخطاء المعاينة، قراءة الروابط، ذاكرة دائمة، GitHub، وتحويل الصور إلى واجهات — Groq يختار الأداة المناسبة.</p>
       </section>
 
       <section class="card settings-card auth-card">
         <div class="auth-brand">${LOGO_SVG}<span>ABU ALI STUDIO</span></div><h1>أهلاً بيك، خلّ نبني شي مميز.</h1><p class="auth-subtitle">Your ideas. An intelligent workspace.<br>مساحتك الذكية للمحادثة والبناء</p>
-        <h2>${icon('cloud')} Supabase Cloud Sync</h2>
+        <h2>${icon('cloud')} Account &amp; Sync</h2>
         <p class="card-sub">${runtime.publicMode ? 'Cloudflare manages the project URL and public key. Saved device/account settings cannot override them. ' : ''}Your projects, chats, images and settings sync automatically to your own Supabase project (<code>hqrprutdylqjjhceprxk</code>). Sign in once — everything else is automatic.</p>
         <div class="settings-grid-2">
           <label class="field"><span class="field-label">Project URL</span>
@@ -104,7 +104,7 @@ export function renderSettingsView(root) {
       </section>
 
       <section class="card settings-card">
-        <h2>${icon('github')} GitHub</h2>
+        <h2>${icon('github')} Repository preferences</h2>
         <p class="card-sub">Push generated sites to repos automatically. Create a token at <a class="mini-link" href="https://github.com/settings/tokens" target="_blank" rel="noopener">github.com/settings/tokens ↗</a> — classic token with <code>repo</code> scope (add <code>workflow</code>/<code>pages</code> if you like), or a fine-grained token with Contents + Pages + Administration read/write.</p>
         <div class="settings-grid-2">
           <label class="field"><span class="field-label">Personal access token</span>
@@ -117,13 +117,13 @@ export function renderSettingsView(root) {
         </div>
         <div class="gh-status settings-status"></div>
         <div class="settings-toggles">
-          <label class="toggle-row"><span>Auto-push projects on save <small>(~6s after you stop editing)</small></span><input type="checkbox" class="tg-autopush" ${s.github.autoPush ? 'checked' : ''}><i class="switch"></i></label>
+          <label class="toggle-row"><span>Auto-push on save</span><input type="checkbox" class="tg-autopush" ${s.github.autoPush ? 'checked' : ''}><i class="switch"></i></label>
           <label class="toggle-row"><span>Create new repos as private</span><input type="checkbox" class="tg-private" ${s.github.privateRepos ? 'checked' : ''}><i class="switch"></i></label>
         </div>
       </section>
 
       <section class="card settings-card">
-        <h2>${icon('image')} Image Studio</h2>
+        <h2>${icon('image')} Image Studio &amp; Backup</h2>
         <p class="card-sub">Powered by Pollinations. The free tier works with no key (about one image per 45 seconds); a free key from <a class="mini-link" href="https://enter.pollinations.ai" target="_blank" rel="noopener">enter.pollinations.ai ↗</a> removes limits and unlocks all models.</p>
         <div class="settings-grid-2">
           <label class="field"><span class="field-label">Endpoint</span>
@@ -182,7 +182,21 @@ export function renderSettingsView(root) {
   loginForm.querySelector('.sb-signin').type='submit';
   const feedback=root.querySelector('.auth-feedback');
   root.querySelector('.password-toggle').addEventListener('click',e=>{const input=root.querySelector('.sb-pass');const show=input.type==='password';input.type=show?'text':'password';e.currentTarget.textContent=show?'Hide / إخفاء':'Show / إظهار';e.currentTarget.setAttribute('aria-pressed',String(show));});
+  // Keep masked legacy provider controls inert for compatibility, without
+  // exposing developer setup in the user-facing Settings surface.
+  const customEditor=root.querySelector('.custom-model-input').closest('.settings-row');customEditor.hidden=true;customEditor.setAttribute('inert','');
+  root.querySelectorAll('.card-sub,.card-note,.auth-brand,.auth-card h1,.auth-subtitle').forEach(el=>el.remove());
+  root.querySelector('.about-card').insertAdjacentHTML('beforeend','<p class="about-summary"><bdi>Abu Ali Studio</bdi> · محادثة وبناء وصور بمساعدة الذكاء الاصطناعي.</p>');
+  advanced.append(root.querySelector('.tg-keys').closest('.toggle-row'));
   offs.push(mountMigrationPanel(root.querySelector('.settings-view')));
+  const connectorGroup=document.createElement('section');connectorGroup.className='card settings-card connector-group';
+  connectorGroup.innerHTML='<h2>Connectors <small dir="rtl">الربط</small></h2>';connections.before(connectorGroup);connectorGroup.append(connections,githubCard);
+  const imageCard=root.querySelector('.img-default-model').closest('section');
+  const imageAdvanced=document.createElement('details');imageAdvanced.className='advanced-connection';imageAdvanced.innerHTML='<summary>Advanced image options</summary>';
+  ['.img-endpoint','.img-key'].forEach(selector=>imageAdvanced.append(root.querySelector(selector).closest('.field')));imageCard.append(imageAdvanced);
+  const backupCard=root.querySelector('.data-export').closest('section');imageCard.append(backupCard.querySelector('.settings-actions'));backupCard.remove();
+  // No duplicate OAuth CTA: connection status cards own Connect/Switch actions.
+
 
   const updateProviderBadges = () => root.querySelectorAll('.provider-card').forEach(card => {
     const id = card.dataset.provider;
@@ -265,11 +279,13 @@ export function renderSettingsView(root) {
   function renderSbStatus(syncState) {
     const session = state.session;
     signoutBtn.hidden = !session;
+    [sbEmail.closest('.field'),sbPass.closest('.field'),root.querySelector('.sb-signin'),root.querySelector('.sb-signup')].forEach(el=>el.hidden=!!session);
+    root.querySelector('.sb-sync').hidden=!session;
     if (session) {
       const syncTxt = syncState?.status === 'syncing' ? 'syncing…'
         : syncState?.status === 'error' ? `sync error: ${esc(syncState.error || '')}`
         : meta.lastSyncAt ? `synced ${timeAgo(meta.lastSyncAt)}` : 'connected';
-      sbStatus.innerHTML = `<span class="ok-dot"></span> Signed in as <b>${esc(session.user?.email || '')}</b> · ${syncTxt}`;
+      sbStatus.innerHTML = `<span class="ok-dot"></span> Signed in as <bdi>${esc(session.user?.email || '')}</bdi> · ${syncTxt}`;
     } else if (sb.sbReady()) {
       sbStatus.innerHTML = '<span class="muted-dot"></span> Configured — sign in or create your account to start syncing.';
     } else {
@@ -325,7 +341,7 @@ export function renderSettingsView(root) {
   /* ---------- github ---------- */
   if (runtime.githubOAuth) {
     const button = document.createElement('button');
-    button.className = 'btn btn-blue'; button.textContent = 'Connect GitHub securely (OAuth)';
+    button.hidden = true; button.className = 'btn btn-blue'; button.textContent = 'Connect GitHub securely (OAuth)';
     githubCard.insertBefore(button,ghAdvanced);
     button.addEventListener('click', () => {
       window.dispatchEvent(new CustomEvent('studio:oauth', { detail: { provider: 'github' } }));
