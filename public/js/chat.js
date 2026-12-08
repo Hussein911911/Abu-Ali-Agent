@@ -156,9 +156,9 @@ export function renderChatPanel(root, opts = {}) {
         <button class="btn btn-gold btn-sm conn-confirm-yes">${icon('check')} تأكيد</button>
         <button class="btn btn-ghost btn-sm conn-confirm-no">إلغاء</button>
       </div>
-      <div class="workspace-action-card" hidden role="status" aria-live="polite">
+      <div class="workspace-action-card" dir="auto" hidden role="status" aria-live="polite">
         <span class="action-state-dot" aria-hidden="true"></span><span class="workspace-action-label"></span>
-        <div class="workspace-action-controls"><button type="button" data-inspect="preview">Preview</button><button type="button" data-inspect="code">Code</button></div>
+        <div class="workspace-action-controls" dir="ltr"><button type="button" data-inspect="preview">Preview</button><button type="button" data-inspect="code">Code</button></div>
       </div>
       <div class="composer">
         <div class="composer-context" hidden aria-label="Active workspace connections"></div>
@@ -313,12 +313,14 @@ export function renderChatPanel(root, opts = {}) {
 
   const warnBar = root.querySelector('.chat-warn');
   const warnText = root.querySelector('.chat-warn-text');
+  if(warnBar){actionCard.querySelector('.workspace-action-controls').prepend(warnBar);warnText.hidden=true;warnBar.querySelector('.chat-warn-continue').innerHTML='Continue';}
   function showWarn(msg) {
     if (!warnBar) return;
     warnText.textContent = msg;
     warnBar.hidden = false;
+    actionCard.hidden=false;actionCard.title=msg;actionCard.setAttribute('aria-label',msg);
   }
-  function hideWarn() { if (warnBar) warnBar.hidden = true; }
+  function hideWarn() { if (warnBar) warnBar.hidden = true;actionCard.removeAttribute('title');actionCard.removeAttribute('aria-label');if(actionCard.dataset.status==='truncated')actionCard.hidden=true; }
   warnBar?.querySelector('.chat-warn-x').addEventListener('click', hideWarn);
   warnBar?.querySelector('.chat-warn-continue').addEventListener('click', () => {
     hideWarn();
@@ -589,8 +591,6 @@ export function renderChatPanel(root, opts = {}) {
     autosize();
     hideError();
     hideWarn();
-    emitBuildStatus('streaming');
-
     const sentImage=attachment;
     addMessage(conv.id, 'user', text+(sentImage?`\n\n![Attached image](${sentImage})`:''));
     const assistant = addMessage(conv.id, 'assistant', '');
@@ -599,7 +599,10 @@ export function renderChatPanel(root, opts = {}) {
 
     const { provider, model } = currentProviderModel();
     const isAuto = provider === AUTO;
-    const route = sentImage?(mode==='build'?'code':'chat'):((isAuto||mode==='chat')&&routeRequest(text,mode)==='image'?'image':isAuto?routeRequest(text,mode):(mode==='build'?'code':'chat'));
+    const intent=routeRequest(text,mode);
+    const route = intent==='image'?'image':sentImage?(mode==='build'?'code':'chat'):isAuto?intent:(mode==='build'?'code':'chat');
+    if(route==='code')emitBuildStatus('streaming');
+    else actionCard.hidden=true;
     const renderAsBuild = route === 'code';
     let engineLabel = isAuto ? 'Groq' : (PROVIDERS[provider]?.label || provider);
 
@@ -650,7 +653,7 @@ export function renderChatPanel(root, opts = {}) {
       if(visionResult&&route==='chat'){
         acc=visionResult.brief;patchRow('messages',assistant.id,{content:acc});
       } else if (route === 'image') {
-        await runImageTool(text, assistant);
+        await runImageTool(visionResult?`${text}\nReference image description: ${visionResult.brief}`:text, assistant);
       } else {
         // Chat-mode code tool → create a project to build into, so Preview/Code
         // cards can open it in the Builder seamlessly.

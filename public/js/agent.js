@@ -67,12 +67,18 @@ const IMAGE_RE = /(ارسم|ارسم\s?لي|رسمة|صورة|صوره|صور\s?
 const CODE_RE = /(موقع|صفحة\s?(ويب|انترنت)|website|web\s?site|landing\s?page|web\s?app|html|css|javascript|dashboard|portfolio|تطبيق\s?ويب|صفحة\s?هبوط)/i;
 const BUILD_VERB_RE = /(build|make|create|design|develop|code|اصنع|ابني|بني|سوي|سوّي|صمم|أنشئ|انشئ|اكتب|طور|برمج)/i;
 
-/** Decide which tool handles a request. Builder mode is always code. */
+/** Explicit image creation beats workspace mode; image mentions alone do not. */
+export function isImageGenerationRequest(text) {
+  const t=String(text||'').normalize('NFKC').replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا');
+  return /(?:اصنع|انشئ|انشي|ولد|ولّد|ارسم|صمم|سوي|سوّي|اعمل)\s+(?:(?:لي|لنا)\s+)?(?:صوره|صورة|صور|رسمة|رسمه|شعار|لوغو|لوجو|بوستر)|(?:generate|create|make|render|draw|paint)\s+(?:(?:me|us)\s+)?(?:(?:an?|the)\s+)?(?:image|picture|photo|illustration|logo|poster|artwork)\b/i.test(t);
+}
+/** Decide tool before considering the selected workspace mode. */
 export function routeRequest(text, mode = 'chat') {
   const t = String(text || '');
+  if (isImageGenerationRequest(t)) return 'image';
   if (mode === 'build') return 'code';
-  if (IMAGE_RE.test(t)) return 'image';
   if (CODE_RE.test(t) && BUILD_VERB_RE.test(t)) return 'code';
+  if (IMAGE_RE.test(t)) return 'image';
   return 'chat';
 }
 

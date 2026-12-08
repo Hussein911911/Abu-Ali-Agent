@@ -291,6 +291,10 @@ await wait(500);
 check('partial code still saved to project', store.getRow('projects', project.id).html.includes('Partial'));
 const warnBar = doc.querySelector('.builder-chat .chat-warn');
 check('truncation warning visible with reason', !warnBar.hidden && warnBar.textContent.includes('token limit'));
+check('truncation notice and inspection controls share one status bar',doc.querySelector('.workspace-action-card').contains(warnBar)&&doc.querySelectorAll('.workspace-action-card').length===1&&warnBar.querySelector('.chat-warn-text').hidden);
+check('incomplete document shows navy placeholder instead of white iframe',!doc.querySelector('.preview-empty-state').hidden&&doc.querySelector('.device-frame').hidden&&doc.querySelector('.preview-iframe').srcdoc==='');
+check('preview header direction is stable and includes close reload tabs',doc.querySelector('.stage-head').getAttribute('dir')==='ltr'&&doc.querySelector('.stage-head .workspace-panel-close')&&doc.querySelector('.stage-head .refresh-preview-btn'));
+
 check('build status chip shows cut short', [...doc.querySelectorAll('.build-status')].some((el) => !el.hidden && el.className.includes('bs-warn')));
 check('artifact card flagged partial', !!doc.querySelector('.builder-chat .artifact-partial'));
 fetchHandler = async (u) => (u.includes('chat/completions')
@@ -299,6 +303,7 @@ fetchHandler = async (u) => (u.includes('chat/completions')
 warnBar.querySelector('.chat-warn-continue').click();
 await wait(500);
 check('Continue build finishes the site', store.getRow('projects', project.id).html.includes('<h1>Complete</h1>'));
+check('completed document restores real preview',doc.querySelector('.preview-empty-state').hidden&&!doc.querySelector('.device-frame').hidden&&doc.querySelector('.preview-iframe').srcdoc.includes('<h1>Complete</h1>'));
 check('warning cleared after continue', doc.querySelector('.builder-chat .chat-warn').hidden === true);
 check('status chip back to complete', [...doc.querySelectorAll('.build-status')].some((el) => !el.hidden && el.className.includes('bs-ok')));
 
@@ -499,6 +504,11 @@ check('route: Arabic website → code', agent.routeRequest('ابني موقع po
 check('route: English website → code', agent.routeRequest('build a landing page', 'chat') === 'code');
 check('route: plain question → chat', agent.routeRequest('اشرح لي كيف يشتغل الانترنت', 'chat') === 'chat');
 check('route: builder always code', agent.routeRequest('مرحبا', 'build') === 'code');
+for(const prompt of ['اصنع صوره لبوابة عشتار','أنشئ صورة لقطة','سوي لي صورة ذهبية','create an image of Babylon','generate a picture of a cat']){
+ check('explicit image intent beats Builder mode: '+prompt,agent.routeRequest(prompt,'build')==='image');
+}
+check('website request mentioning image stays code',agent.routeRequest('اصنع موقع يحتوي على صورة','chat')==='code'&&agent.routeRequest('build a website with an image','build')==='code');
+
 
 store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' }, provider: 'auto', model: 'auto' });
 check('chat chain leads with Groq', agent.engineChain('chat')[0].provider === 'groq');
