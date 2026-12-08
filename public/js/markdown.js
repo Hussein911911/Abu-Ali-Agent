@@ -100,7 +100,7 @@ function artifactCardHtml(seg, { streaming }) {
   const previewBtn = ext === 'html' ? `<button class="mini-btn artifact-preview" type="button">${icon('eye')} Preview</button>` : '';
   return `<div class="artifact-card artifact-${ext} ${seg.complete ? '' : 'artifact-partial'}" data-file="${esc(name)}" data-lang="${esc(seg.lang)}" data-code="${b64}">
     <span class="artifact-icon">${icon(ic)}</span>
-    <span class="artifact-info"><b>${esc(name)}</b><small>${status}</small></span>
+    <button type="button" class="artifact-info ${ext === 'html' ? 'artifact-preview' : 'artifact-code'}" title="Open ${esc(name)}"><b>${esc(name)}</b><small>${status}</small></button>
     <span class="artifact-actions">
       ${previewBtn}
       <button class="mini-btn artifact-code" type="button">${icon('code')} Code</button>
