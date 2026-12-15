@@ -89,3 +89,18 @@ body.has-oauth{background:#0b0f17;color:#dce3ee;--blue:#c5d2e5;--blue-deep:#b584
 .ic.ui-cue{width:12px;height:12px;display:inline-block;vertical-align:-.14em;margin-inline-end:.3em;pointer-events:none}
 .message-image-actions button .ui-cue,.image-viewer button .ui-cue{width:12px;height:12px}
 .image-size-cue{max-width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+
+/* Generated chat only: the image leads; the full prompt remains one tap away. */
+.msg-generated-image .generated-image-prompt{margin-top:8px;font:11px/1.6 system-ui}
+.msg-generated-image .generated-image-prompt summary{display:inline-flex;align-items:center;cursor:pointer;list-style:none;border:1px solid #304159;border-radius:8px;padding:4px 8px;color:inherit;min-height:32px}
+.generated-image-prompt summary::-webkit-details-marker{display:none}
+.generated-image-prompt summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.generated-image-prompt .prompt-chevron{margin-inline-end:0;margin-inline-start:4px}
+.generated-image-prompt[open] .prompt-chevron{transform:rotate(180deg)}
+.has-oauth .msg-generated-image .generated-image-prompt p,.msg-generated-image .generated-image-prompt p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;line-height:1.7;margin:8px 0 0}
+.msg-generated-image .message-image-actions button{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:40px;padding:7px 9px}
+.has-oauth .msg-generated-image .msg-meta,.msg-generated-image .msg-meta{gap:7px;align-items:center}
+.msg-generated-image .msg-meta .image-size-cue{font-size:9px;padding:2px 6px}
+.has-oauth .msg-generated-image .msg-copy,.msg-generated-image .msg-copy{display:inline-grid;place-items:center;min-width:32px;min-height:32px;padding:4px}
+.msg-generated-image .msg-agent .ui-cue{margin:0}
+@media(max-width:430px){.msg-generated-image .message-image-actions button{min-width:44px;min-height:44px;padding:9px}.msg-generated-image .message-image-actions button>span{display:none}.msg-generated-image .message-image-actions .ui-cue{width:15px;height:15px;margin:0}}

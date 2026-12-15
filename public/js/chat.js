@@ -1,4 +1,4 @@
-import { cueLabel, imageSizeBadge } from './media-cues.js';
+import { cueLabel, imageSizeBadge, generatedImageMessage } from './media-cues.js';
 import { openImageViewer, closeImageViewer, downloadImage, copyImagePrompt } from './image-actions.js';
 import { prepareImageAttachment, validImageData } from './image-input.js';
 import { visionToUiTool } from './tools.js';
@@ -194,8 +194,7 @@ export function renderChatPanel(root, opts = {}) {
   },true);
   function generatedPrompt(message) {
     const row = getRow('messages', message.dataset.id);
-    const src = message.querySelector('.md-img')?.getAttribute('src');
-    return row?.image_prompt || state.images.find(r => r.url === src)?.prompt || row?.content.replace(/!\[[^\]]*\]\([^)]+\)/g, '').replace(/^.*?✨/s, '').replace(/^\s*\*|\*\s*$/g, '').trim() || 'Image';
+    return row ? generatedImageMessage(row, state.images)?.prompt || row.content.replace(/!\[[^\]]*\]\([^)]+\)/g, '').trim() || 'Image' : 'Image';
   }
   messagesEl.addEventListener('click', event => {
     const button = event.target.closest('.generated-image-open,.generated-image-download,.generated-image-copy,.generated-image-regen');
@@ -415,24 +414,31 @@ export function renderChatPanel(root, opts = {}) {
   function messageHtml(m) {
     // Chat-mode code-tool conversations carry a project_id → render artifact cards.
     const buildRender = mode === 'build' || (conv?.project_id && m.role === 'assistant');
-    const imageSrc = m.role === 'assistant' ? m.content?.match(/!\[[^\]]*\]\((data:image\/[^)]+|https:\/\/[^)]+)\)/)?.[1] : null;
-    const imageRecord = imageSrc ? state.images.find(r => r.url === imageSrc && r.status === 'ready') : null;
+    const generated = generatedImageMessage(m, state.images);
+    const hasImage = m.role === 'assistant' && /!\[[^\]]*\]\((?:data:image\/|https:\/\/)/.test(m.content);
+    const imageRecord = generated?.record?.status === 'ready' ? generated.record : null;
+    const displayContent = generated?.displayContent || m.content;
     const body = m.role === 'assistant'
       ? (m.content
-        ? (buildRender ? renderBuilderMessage(m.content) : renderMarkdown(m.content, mdOpts))
+        ? (buildRender ? renderBuilderMessage(displayContent) : renderMarkdown(displayContent, mdOpts))
         : `<span class="typing-dots"><i></i><i></i><i></i></span>`)
       : (()=>{const match=m.content.match(/\n\n!\[Attached image\]\((data:image\/[^)]+)\)$/);const image=match&&validImageData(match[1])?match[1]:null;return esc(image?m.content.slice(0,match.index):m.content).replace(/\n/g,'<br>')+(image?`<img class="message-attachment" src="${image}" alt="Attached image" loading="lazy">`:'');})();
     return `
-      <div class="msg msg-${m.role}" data-id="${m.id}">
+      <div class="msg msg-${m.role}${generated ? ' msg-generated-image' : ''}" data-id="${m.id}">
         <div class="msg-avatar" role="img" aria-label="${m.role === 'user' ? 'You' : AGENT_NAME}">${icon(m.role === 'user' ? 'user' : 'spark')}</div>
         <div class="msg-body">
-          <div class="msg-content" dir="auto">${body}</div>
-          ${m.role==='assistant'&&/!\[[^\]]*\]\((?:data:image\/|https:\/\/)/.test(m.content)?`<div class="message-image-actions"><button type="button" class="generated-image-open">${cueLabel('external', 'Open image')}</button><button type="button" class="generated-image-download">${cueLabel('download', 'Download')}</button><button type="button" class="generated-image-copy">${cueLabel('copy', 'Copy prompt')}</button><button type="button" class="generated-image-regen">${cueLabel('refresh', 'Regenerate')}</button></div>`:''}
+          <div class="msg-content" dir="auto">${body}${generated ? `<details class="generated-image-prompt"><summary title="Show or hide image prompt" aria-label="Show or hide image prompt">${cueLabel('edit', 'Prompt')}${icon('chevronDown', 'ui-cue prompt-chevron')}</summary><p dir="auto">${esc(generated.prompt)}</p></details>` : ''}</div>
+          ${hasImage ? `<div class="message-image-actions" role="group" aria-label="Image actions">
+            <button type="button" class="generated-image-open" title="Open image" aria-label="Open image">${cueLabel('external', generated ? 'Open' : 'Open image')}</button>
+            <button type="button" class="generated-image-download" title="Download image" aria-label="Download image">${cueLabel('download', generated ? 'Save' : 'Download')}</button>
+            <button type="button" class="generated-image-copy" title="Copy prompt" aria-label="Copy prompt">${cueLabel('copy', generated ? 'Prompt' : 'Copy prompt')}</button>
+            <button type="button" class="generated-image-regen" title="Regenerate image" aria-label="Regenerate image">${cueLabel('refresh', generated ? 'Redraw' : 'Regenerate')}</button>
+          </div>` : ''}
           <div class="msg-meta">
-            ${m.role === 'assistant' ? `<span class="msg-agent">${icon('spark', 'ui-cue')}${AGENT_NAME}</span>` : ''}
-            <span class="msg-time">${icon('clock', 'ui-cue')}${fmtClock(m.created_at)}</span>
+            ${m.role === 'assistant' ? `<span class="msg-agent" ${generated ? 'role="img"' : ''} title="${AGENT_NAME}" aria-label="${AGENT_NAME}">${icon('spark', 'ui-cue')}${generated ? '' : AGENT_NAME}</span>` : ''}
+            <time class="msg-time" datetime="${esc(m.created_at)}" title="${esc(m.created_at)}">${icon('clock', 'ui-cue')}${fmtClock(m.created_at)}</time>
             ${imageRecord ? imageSizeBadge(imageRecord.width, imageRecord.height) : ''}
-            ${m.content ? `<button class="mini-btn msg-copy" type="button">${icon('copy')} Copy</button>` : ''}
+            ${m.content ? `<button class="mini-btn msg-copy" type="button" title="Copy message" aria-label="Copy message">${icon('copy')}${generated ? '' : ' Copy'}</button>` : ''}
           </div>
         </div>
       </div>`;
