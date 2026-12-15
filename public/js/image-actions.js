@@ -1,3 +1,4 @@
+import { cueLabel } from './media-cues.js';
 import { copyText } from './util.js';
 import { toast } from './ui.js';
 
@@ -52,7 +53,7 @@ export function openImageViewer({ src, prompt = '', regenerate, help = '' }) {
   const previous = document.activeElement;
   const dialog = document.createElement('dialog'); dialog.className = 'image-viewer';
   dialog.setAttribute('aria-label', 'Image viewer / عارض الصورة');
-  dialog.innerHTML = `<header><strong>أبو علي · Image</strong><button type="button" data-action="close">Close ×</button></header><div class="image-viewer-stage"><img alt="Generated image"></div><footer><p class="image-viewer-prompt" dir="auto"></p><p class="image-viewer-file" dir="auto"></p><p role="status" class="image-viewer-help"></p><div class="image-viewer-actions"><button type="button" data-action="zoom">Zoom 100%</button><button type="button" data-action="download">Download</button><button type="button" data-action="copy">Copy prompt</button><button type="button" data-action="regenerate">Regenerate</button></div></footer>`;
+  dialog.innerHTML = `<header><strong>${cueLabel('image', 'أبو علي · Image')}</strong><button type="button" data-action="close">${cueLabel('x', 'Close')}</button></header><div class="image-viewer-stage"><img alt="Generated image"></div><footer><p class="image-viewer-prompt" dir="auto"></p><p class="image-viewer-file" dir="auto"></p><p role="status" class="image-viewer-help"></p><div class="image-viewer-actions"><button type="button" data-action="zoom">${cueLabel('zoomIn', 'Zoom 100%')}</button><button type="button" data-action="download">${cueLabel('download', 'Download')}</button><button type="button" data-action="copy">${cueLabel('copy', 'Copy prompt')}</button><button type="button" data-action="regenerate">${cueLabel('refresh', 'Regenerate')}</button></div></footer>`;
   const image = dialog.querySelector('img'); image.src = src;
   dialog.querySelector('.image-viewer-prompt').textContent = prompt;
   const mime = /^data:([^;]+)/.exec(src)?.[1] || 'image/png';
@@ -66,7 +67,7 @@ export function openImageViewer({ src, prompt = '', regenerate, help = '' }) {
   dialog.addEventListener('click', event => {
     const action = event.target.closest('[data-action]')?.dataset.action;
     if (event.target === dialog || action === 'close') close();
-    if (action === 'zoom') { const zoomed = dialog.classList.toggle('is-zoomed'); event.target.textContent = zoomed ? 'Fit image' : 'Zoom 100%'; }
+    if (action === 'zoom') { const zoomed = dialog.classList.toggle('is-zoomed'); event.target.closest('button').innerHTML = zoomed ? cueLabel('frame', 'Fit image') : cueLabel('zoomIn', 'Zoom 100%'); }
     if (action === 'copy') copyImagePrompt(prompt);
     if (action === 'download') downloadImage({ src, prompt, regenerate }, false);
     if (action === 'regenerate' && regenerate) { close(); regenerate(); }

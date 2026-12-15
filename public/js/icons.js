@@ -1,5 +1,9 @@
 /** Inline SVG icon set (stroke-based, inherits currentColor). */
 const PATHS = {
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
+  frame: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h3M7 9v3M17 15h-3M17 15v-3"/>',
+  zoomIn: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5M7 10.5h7M10.5 7v7"/>',
+
   chat: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>',
   wand: '<path d="M15 4V2m0 20v-2m5-15 1.5-1.5M4 20 5.5 18.5M20 9h2M2 9h2m14.5 9.5L20 20M4 4l1.5 1.5"/><path d="m9 11 7.5-7.5L21 8l-7.5 7.5"/><path d="m9 11 4.5 4.5L6 23l-4.5-4.5L9 11z" transform="translate(0 -2) scale(.9)"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
