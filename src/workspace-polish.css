@@ -84,3 +84,8 @@ body.has-oauth{background:#0b0f17;color:#dce3ee;--blue:#c5d2e5;--blue-deep:#b584
 .image-viewer-file,.image-viewer-help{font:11px/1.5 system-ui;color:#a9b9d0;overflow-wrap:anywhere;margin:5px 0}
 @media(max-width:430px){.image-viewer{height:100dvh;border-radius:0;padding:10px}.image-viewer-actions{justify-content:flex-start}.image-viewer-actions button{flex:1 1 40%}}
 @media(prefers-reduced-motion:reduce){.image-viewer-stage img{transition:none}}
+
+/* Small, currentColor anchors only: retain existing padding, gaps and palette. */
+.ic.ui-cue{width:12px;height:12px;display:inline-block;vertical-align:-.14em;margin-inline-end:.3em;pointer-events:none}
+.message-image-actions button .ui-cue,.image-viewer button .ui-cue{width:12px;height:12px}
+.image-size-cue{max-width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}

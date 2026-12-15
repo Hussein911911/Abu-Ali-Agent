@@ -1,3 +1,4 @@
+import { cueLabel, imageSizeBadge } from './media-cues.js';
 import { openImageViewer, closeImageViewer, downloadImage, copyImagePrompt } from './image-actions.js';
 import { safeError } from './store.js';
 /**
@@ -39,39 +40,39 @@ export function renderImagesView(root) {
         <textarea class="inp img-prompt" rows="2" dir="auto" placeholder="Describe the image… e.g. A golden falcon over the Euphrates at sunset, cinematic lighting, ultra detailed"></textarea>
         <div class="img-options">
           <label class="img-opt">
-            <span>Model</span>
+            <span>${cueLabel('spark', 'Model')}</span>
             <div class="img-opt-row">
               <select class="inp img-model">${imageModels().map((m) => `<option value="${esc(m.id)}" ${m.id === cfg.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>
-              <button class="icon-btn img-model-refresh" title="Refresh model list">${icon('refresh')}</button>
+              <button class="icon-btn img-model-refresh" title="Refresh model list" aria-label="Refresh model list">${icon('refresh')}</button>
             </div>
           </label>
           <label class="img-opt">
-            <span>Size</span>
+            <span>${cueLabel('frame', 'Size')}</span>
             <select class="inp img-size">${SIZE_PRESETS.map((s) => `<option value="${s.id}" ${s.id === `${cfg.width}x${cfg.height}` ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
           </label>
           <label class="img-opt img-opt-custom" hidden>
-            <span>W × H</span>
+            <span>${cueLabel('frame', 'W × H')}</span>
             <div class="img-opt-row">
               <input class="inp img-w" type="number" min="64" max="2048" value="${cfg.width}">
               <input class="inp img-h" type="number" min="64" max="2048" value="${cfg.height}">
             </div>
           </label>
           <label class="img-opt">
-            <span>Seed</span>
+            <span>${cueLabel('dice', 'Seed')}</span>
             <div class="img-opt-row">
               <input class="inp img-seed" type="number" placeholder="random" min="0">
-              <button class="icon-btn img-seed-dice" title="Random seed">${icon('dice')}</button>
+              <button class="icon-btn img-seed-dice" title="Random seed" aria-label="Random seed">${icon('dice')}</button>
             </div>
           </label>
           <label class="img-opt img-opt-check">
-            <span>Enhance prompt</span>
+            <span>${cueLabel('wand', 'Enhance prompt')}</span>
             <input type="checkbox" class="img-enhance" ${cfg.enhance ? 'checked' : ''}>
           </label>
           <button class="btn btn-gold img-generate">${icon('spark')} Generate</button>
         </div>
       </div>
       <div class="img-gallery-head">
-        <h3>Gallery <span class="img-count"></span></h3>
+        <h3>${icon('image', 'ui-cue')}Gallery <span class="img-count"></span></h3>
         <div class="img-search-wrap">${icon('search')}<input class="inp img-search" placeholder="Search prompts…"></div>
       </div>
       <div class="img-grid"></div>
@@ -226,17 +227,17 @@ export function renderImagesView(root) {
         <div class="img-card-body">
           <div class="img-card-prompt" dir="auto" title="${esc(r.prompt)}">${esc(r.prompt)}</div>
           <div class="img-card-meta">
-            <span class="badge">${esc(r.model || 'flux')}</span>
-            <span class="badge">${r.width}×${r.height}</span>
+            <span class="badge">${cueLabel('spark', r.model || 'flux')}</span>
+            ${imageSizeBadge(r.width, r.height)}
             ${r.storage_path ? `<span class="badge badge-cloud" title="Backed up to your Supabase Storage">${icon('cloud')} cloud</span>` : ''}
-            <span class="img-card-time">${timeAgo(r.created_at)}</span>
+            <span class="img-card-time">${icon('clock', 'ui-cue')}${timeAgo(r.created_at)}</span>
           </div>
           <div class="img-card-actions">
             <button class="btn btn-gold btn-sm img-insert" ${busy ? 'disabled' : ''}>${icon('insert')} Insert</button>
-            <button class="icon-btn img-open" title="Open image" ${busy ? 'disabled' : ''}>${icon('external')}</button><button class="icon-btn img-download" title="Download" ${busy ? 'disabled' : ''}>${icon('download')}</button>
-            <button class="icon-btn img-copyprompt" title="Copy prompt" aria-label="Copy prompt">${icon('copy')}</button><button class="icon-btn img-copyurl" title="Copy image URL">${icon('link')}</button>
-            <button class="icon-btn img-regen" title="Regenerate with a new seed">${icon('refresh')}</button>
-            <button class="icon-btn danger img-delete" title="Delete">${icon('trash')}</button>
+            <button class="icon-btn img-open" title="Open image" aria-label="Open image" ${busy ? 'disabled' : ''}>${icon('external')}</button><button class="icon-btn img-download" title="Download" aria-label="Download" ${busy ? 'disabled' : ''}>${icon('download')}</button>
+            <button class="icon-btn img-copyprompt" title="Copy prompt" aria-label="Copy prompt">${icon('copy')}</button><button class="icon-btn img-copyurl" title="Copy image URL" aria-label="Copy image URL">${icon('link')}</button>
+            <button class="icon-btn img-regen" title="Regenerate with a new seed" aria-label="Regenerate with a new seed">${icon('refresh')}</button>
+            <button class="icon-btn danger img-delete" title="Delete" aria-label="Delete">${icon('trash')}</button>
           </div>
         </div>
       </div>`;

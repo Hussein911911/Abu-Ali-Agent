@@ -1,3 +1,4 @@
+import { cueLabel, imageSizeBadge } from './media-cues.js';
 import { openImageViewer, closeImageViewer, downloadImage, copyImagePrompt } from './image-actions.js';
 import { prepareImageAttachment, validImageData } from './image-input.js';
 import { visionToUiTool } from './tools.js';
@@ -131,8 +132,8 @@ export function renderChatPanel(root, opts = {}) {
     <div class="chat-panel ${compact ? 'compact' : ''}">
       <div class="chat-head">
         ${compact ? '' : `<button class="icon-btn conv-menu-btn" title="Conversations">${icon('menu')}</button>`}
-        <div class="chat-title" dir="auto">${esc(conv?.title || (mode === 'build' ? 'Build with AI' : 'New chat'))}</div>
-        <button class="btn btn-ghost btn-sm handoff-btn" title="ربط بمشروع/محادثة سابقة">ربط السياق</button>
+        <div class="chat-title" dir="auto">${icon(mode === 'build' ? 'code' : 'chat', 'ui-cue')}<span class="chat-title-text">${esc(conv?.title || (mode === 'build' ? 'Build with AI' : 'New chat'))}</span></div>
+        <button class="btn btn-ghost btn-sm handoff-btn" title="ربط بمشروع/محادثة سابقة">${cueLabel('link', 'ربط السياق')}</button>
 
       </div>
       <div class="messages" aria-live="polite"></div>
@@ -159,7 +160,7 @@ export function renderChatPanel(root, opts = {}) {
       </div>
       <div class="workspace-action-card" dir="auto" hidden role="status" aria-live="polite">
         <span class="action-state-dot" aria-hidden="true"></span><span class="workspace-action-label"></span>
-        <div class="workspace-action-controls" dir="ltr"><button type="button" data-inspect="preview">Preview</button><button type="button" data-inspect="code">Code</button></div>
+        <div class="workspace-action-controls" dir="ltr"><button type="button" data-inspect="preview">${cueLabel('eye', 'Preview')}</button><button type="button" data-inspect="code">${cueLabel('code', 'Code')}</button></div>
       </div>
       <div class="composer">
         <div class="composer-context" hidden aria-label="Active workspace connections"></div>
@@ -221,7 +222,7 @@ export function renderChatPanel(root, opts = {}) {
 
   const input = root.querySelector('.composer-input');
   const sendBtn = root.querySelector('.send-btn');
-  const titleEl = root.querySelector('.chat-title');
+  const titleEl = root.querySelector('.chat-title-text');
 
   /* ---------- image attachment (vision_to_ui) ---------- */
   let attachment = null; // bounded, resized data URL
@@ -325,7 +326,7 @@ export function renderChatPanel(root, opts = {}) {
     if (!stage) { statusEl.hidden = true; statusText.textContent = ''; statusEngine.textContent = ''; return; }
     statusEl.hidden = false;
     statusText.textContent = AGENT_STAGES[stage] || stage;
-    statusEngine.textContent = tag || '';
+    statusEngine.innerHTML = tag ? cueLabel('bolt', tag) : '';
   }
 
   function showError(msg) {
@@ -414,6 +415,8 @@ export function renderChatPanel(root, opts = {}) {
   function messageHtml(m) {
     // Chat-mode code-tool conversations carry a project_id → render artifact cards.
     const buildRender = mode === 'build' || (conv?.project_id && m.role === 'assistant');
+    const imageSrc = m.role === 'assistant' ? m.content?.match(/!\[[^\]]*\]\((data:image\/[^)]+|https:\/\/[^)]+)\)/)?.[1] : null;
+    const imageRecord = imageSrc ? state.images.find(r => r.url === imageSrc && r.status === 'ready') : null;
     const body = m.role === 'assistant'
       ? (m.content
         ? (buildRender ? renderBuilderMessage(m.content) : renderMarkdown(m.content, mdOpts))
@@ -421,13 +424,14 @@ export function renderChatPanel(root, opts = {}) {
       : (()=>{const match=m.content.match(/\n\n!\[Attached image\]\((data:image\/[^)]+)\)$/);const image=match&&validImageData(match[1])?match[1]:null;return esc(image?m.content.slice(0,match.index):m.content).replace(/\n/g,'<br>')+(image?`<img class="message-attachment" src="${image}" alt="Attached image" loading="lazy">`:'');})();
     return `
       <div class="msg msg-${m.role}" data-id="${m.id}">
-        <div class="msg-avatar">${m.role === 'user' ? 'You' : icon('spark')}</div>
+        <div class="msg-avatar" role="img" aria-label="${m.role === 'user' ? 'You' : AGENT_NAME}">${icon(m.role === 'user' ? 'user' : 'spark')}</div>
         <div class="msg-body">
           <div class="msg-content" dir="auto">${body}</div>
-          ${m.role==='assistant'&&/!\[[^\]]*\]\((?:data:image\/|https:\/\/)/.test(m.content)?'<div class="message-image-actions"><button type="button" class="generated-image-open">Open image</button><button type="button" class="generated-image-download">Download</button><button type="button" class="generated-image-copy">Copy prompt</button><button type="button" class="generated-image-regen">Regenerate</button></div>':''}
+          ${m.role==='assistant'&&/!\[[^\]]*\]\((?:data:image\/|https:\/\/)/.test(m.content)?`<div class="message-image-actions"><button type="button" class="generated-image-open">${cueLabel('external', 'Open image')}</button><button type="button" class="generated-image-download">${cueLabel('download', 'Download')}</button><button type="button" class="generated-image-copy">${cueLabel('copy', 'Copy prompt')}</button><button type="button" class="generated-image-regen">${cueLabel('refresh', 'Regenerate')}</button></div>`:''}
           <div class="msg-meta">
-            ${m.role === 'assistant' ? `<span class="msg-agent">${AGENT_NAME}</span>` : ''}
-            <span class="msg-time">${fmtClock(m.created_at)}</span>
+            ${m.role === 'assistant' ? `<span class="msg-agent">${icon('spark', 'ui-cue')}${AGENT_NAME}</span>` : ''}
+            <span class="msg-time">${icon('clock', 'ui-cue')}${fmtClock(m.created_at)}</span>
+            ${imageRecord ? imageSizeBadge(imageRecord.width, imageRecord.height) : ''}
             ${m.content ? `<button class="mini-btn msg-copy" type="button">${icon('copy')} Copy</button>` : ''}
           </div>
         </div>
