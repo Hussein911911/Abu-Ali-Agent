@@ -25,10 +25,12 @@ try{
   await page.goto(`http://localhost:${server.address().port}/cues-test`);
   await page.evaluate(async src=>{
    const store=await import('/js/store.js');const {renderChatPanel}=await import('/js/chat.js');
+   const {runtime}=await import('/js/security.js');runtime.publicMode=true;store.setSession({user:{id:'compact-test'},access_token:'fixture-token',expires_at:Date.now()+3600000});
    const conv=store.createConversation({mode:'chat'});store.setUI({conversationId:conv.id});
    store.addMessage(conv.id,'user','ارسم وردة / rose');
    store.addMessage(conv.id,'assistant',`أبو علي\n\n![Generated image](${src})\n\nA rose in moonlight`);
-   store.putRow('images',{id:'cue-image',prompt:'وردة في ضوء القمر / rose in moonlight',url:src,width:1024,height:1024,model:'flux',status:'ready',created_at:new Date().toISOString()});
+   window.expectedPrompt='A golden rose in moonlight, cinematic detailed petals. '.repeat(20)+'وصف عربي <script>not executable</script>';
+   store.putRow('images',{id:'cue-image',prompt:window.expectedPrompt,url:src,width:1024,height:1024,model:'flux',status:'ready',created_at:new Date().toISOString()});
    window.panel=renderChatPanel(document.querySelector('main'));
   },'data:image/png;base64,'+PNG_BASE64);
   await page.locator('img.md-img').evaluate(image=>image.decode());
@@ -36,6 +38,21 @@ try{
   assert.deepEqual(await overflow(),{page:false,controls:false,buttons:false});
   assert.equal(await page.locator('.message-image-actions button svg').count(),4);
   assert.equal(await page.locator('.image-size-cue').textContent(),'1024×1024');
+  assert.equal(await page.locator('.generated-image-prompt').getAttribute('open'),null);
+  assert.equal(await page.locator('.generated-image-prompt p').isVisible(),false);
+  assert.equal(await page.locator('.generated-image-prompt p').textContent(),await page.evaluate(()=>window.expectedPrompt));
+  assert.equal(await page.locator('.generated-image-prompt script').count(),0);
+  if(width<=430){
+   assert.equal(await page.locator('.message-image-actions button>span').first().isVisible(),false);
+   assert.ok(await page.locator('.message-image-actions button').evaluateAll(buttons=>buttons.every(b=>b.getBoundingClientRect().width>=44&&b.getBoundingClientRect().height>=44&&b.getAttribute('aria-label')&&b.title)));
+   assert.equal(await page.locator('.message-image-actions').evaluate(el=>new Set([...el.children].map(b=>Math.round(b.getBoundingClientRect().top))).size),1);
+  }
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedPrompt=text;}}}));
+  await page.locator('.generated-image-copy').click();assert.equal(await page.evaluate(()=>window.copiedPrompt),await page.evaluate(()=>window.expectedPrompt));
+  await page.locator('.generated-image-prompt summary').focus();await page.keyboard.press('Enter');
+  assert.equal(await page.locator('.generated-image-prompt p').isVisible(),true);
+  assert.deepEqual(await overflow(),{page:false,controls:false,buttons:false});
+  await page.locator('.generated-image-prompt summary').click();assert.equal(await page.locator('.generated-image-prompt p').isVisible(),false);
   // Decorative icon markup must not change the surrounding skin/spacing tokens.
   const skin=()=>page.evaluate(()=>[...document.querySelectorAll('.chat-head,.messages,.msg,.msg-content,.message-image-actions,.message-image-actions button,.msg-meta')].map(el=>{const s=getComputedStyle(el);return [s.color,s.backgroundColor,s.padding,s.margin,s.gap,s.borderRadius,s.fontSize];}));
   const before=await skin();
@@ -49,7 +66,13 @@ try{
   await page.locator('[data-action="zoom"] svg').dispatchEvent('click');assert.equal(await page.locator('[data-action="zoom"]').textContent(),'Zoom 100%');
   const downloadEvent=page.waitForEvent('download');await page.locator('[data-action="download"] svg').dispatchEvent('click');const download=await downloadEvent;assert.equal(await download.failure(),null);
   await page.locator('[data-action="close"] svg').dispatchEvent('click');await page.locator('dialog').waitFor({state:'detached'});
-  await page.evaluate(async()=>{window.panel.cleanup();const {renderImagesView}=await import('/js/images.js');window.cleanupGallery=renderImagesView(document.querySelector('main'));});
+  await page.route('**/api/images/generate',route=>route.fulfill({status:200,contentType:'image/png',body:Buffer.from(PNG_BASE64,'base64')}));
+  const regeneration=page.waitForRequest('**/api/images/generate');
+  await page.locator('.generated-image-regen').click();
+  const request=await regeneration;assert.equal(request.postDataJSON().prompt,await page.evaluate(()=>window.expectedPrompt));
+  await page.waitForFunction(()=>document.querySelectorAll('.msg-generated-image').length===2);
+  assert.ok(await page.locator('.generated-image-prompt').evaluateAll(items=>items.every(el=>!el.open)));
+  await page.evaluate(async()=>{window.panel.cleanup();const store=await import('/js/store.js');store.state.images=store.state.images.filter(image=>image.id==='cue-image');const {renderImagesView}=await import('/js/images.js');window.cleanupGallery=renderImagesView(document.querySelector('main'));});
   await page.locator('.img-el').evaluate(image=>image.decode());
   assert.deepEqual(await overflow(),{page:false,controls:false,buttons:false});
   assert.equal(await page.locator('.img-card').count(),1);
@@ -71,7 +94,7 @@ try{
   assert.equal(await page.locator('.studio-nav-drawer').evaluate(el=>el.scrollWidth>el.clientWidth),false);
   await page.locator('.sidebar-views button').filter({hasText:'Image Studio'}).locator('svg').dispatchEvent('click');
   assert.equal(await page.evaluate(()=>window.chromeNavigate),'images');await page.locator('.studio-nav-drawer').waitFor({state:'detached'});
-  console.log(`  ✓ Chromium ${width}px: real Chat/Gallery icons, compact badge, unchanged skin/spacing, no control overflow, nested clicks, viewer download, Escape and React navigation`);
+  console.log(`  ✓ Chromium ${width}px: real Chat/Gallery icons, compact badge, unchanged skin/spacing, no control overflow, nested clicks, collapsed/expanded prompt, exact prompt copy/regeneration, single-row mobile actions, viewer download and React navigation`);
   await page.close();
  }
  console.log('MEDIA CUES BROWSER PASSED: 4 viewport scenarios');
