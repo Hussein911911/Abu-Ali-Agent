@@ -28,6 +28,8 @@ try{
  check('launcher only reads authenticated scoped status',calls.length===1&&calls[0].url.includes('workspaceId=primary')&&calls[0].opts.headers.Authorization==='Bearer fixture-jwt'&&calls[0].opts.method==='GET');
  m.el.querySelector('.cf-continue').click();await wait();
  check('secondary continues directly into scoped target selector',m.el.querySelector('.cf-target option')?.textContent.includes('fixture-pages')&&!m.el.querySelector('.cf-token'));
+ check('selector has one primary bind and compact secondary actions',m.el.querySelector('.cf-select').classList.contains('oauth-primary')&&m.el.querySelector('.cf-secondary .cf-deployments')&&m.el.querySelector('.cf-secondary .cf-refresh'));
+ check('deployment and retry controls are tucked into closed advanced section',!m.el.querySelector('.cf-advanced').open&&m.el.querySelector('.cf-deploy').closest('.cf-advanced')&&m.el.querySelector('.cf-retry').closest('.cf-advanced'));
  const advanced=m.el.querySelector('.cf-personal-override');advanced.open=true;await wait();
  check('personal override is explicit opt-in with accurate security disclosure',!!m.el.querySelector('.cf-token')&&m.el.querySelector('.oauth-security').textContent.includes('sent once'));advanced.open=false;await wait();
  check('collapsing advanced clears personal input and restores server-only footer',!m.el.querySelector('.cf-token')&&m.el.querySelector('.oauth-security').textContent.includes('Tokens never'));

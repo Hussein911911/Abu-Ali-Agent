@@ -15,10 +15,25 @@ concurrently created workspaces. Existing row/settings sync retains its normal
 last-write-wins behavior. This is personal context separation, not team membership
 or a new account authorization boundary. Account RLS remains authoritative.
 
+The top bar displays the active workspace name on its own ellipsized line above
+the current chat/project title. Its menu also offers workspace switching; the
+sidebar remains the create/rename management surface. Long Arabic/English names
+stay bounded on mobile. The composer `+` menu lists Connections, Supabase,
+GitHub, Cloudflare, Attach image or file, and linked context together.
+
 Native connector selections become workspace defaults for new chats. Explicit
 per-chat toggles override defaults. Linked handoff chats inherit context but NOT
 connector authorization. GitHub/Supabase OAuth sessions have workspace-specific
 encrypted HttpOnly cookies (primary keeps backward-compatible cookie names).
+Binding a native connector to a chat now starts with its effective inherited
+profiles (rather than an empty list), replaces only the same native provider,
+and preserves other inherited connectors. Explicit per-chat opt-outs still win.
+GitHub profiles retain the verified default branch when supplied by OAuth;
+Cloudflare account identity stays server-side while profiles carry safe target
+name/kind only. Explicit Cloudflare target selection also binds the active chat
+when it already has per-chat overrides. Linked handoff context still does not
+automatically grant connector authorization.
+
 Approvals bind workspace as well as owner, provider session and selected target.
 On another device, reconnect OAuth if that device lacks its private session.
 
@@ -33,7 +48,11 @@ card vocabulary as GitHub/Supabase: Studio/Cloudflare badges, secure-connection
 heading, primary continue/check action, secondary **Already authorized? Continue**,
 and the server-backed security footer. Both actions recheck authenticated status
 before proceeding into account/Pages/Worker selection for the active workspace.
-**Refresh / Sync connection** refreshes the selector and safe metadata without
+The selector highlights the active workspace, a single **ربط الهدف بالمساحة**
+primary button and compact **النشرات / تحديث** secondary actions. Pagination,
+masked environment-name reads, guarded deploy/retry, disconnect, manual account
+ID and personal-token controls remain inside closed advanced sections.
+**تحديث** refreshes the selector and safe metadata without
 triggering a deployment. Existing deployment actions still require confirmation.
 
 **Open Cloudflare dashboard ↗** is a fixed external HTTPS link with
@@ -153,7 +172,7 @@ PostgreSQL migrations/RLS/default-privilege hardening, authenticated HTTP routes
 AES-GCM vault, permissions, safe response projection, HMAC/JTI guarded deployment,
 retry, replay and changed-target denial, environment fallback/precedence, account
 discovery, credential-free encrypted markers, token rotation, account changes and
-owner/workspace isolation (56 checks). Provider HTTP is mocked. Real workerd also
+owner/workspace isolation (59 checks). Provider HTTP is mocked. Real workerd also
 checks environment status/resources and upstream-only credential forwarding.
 
 `node scripts/workspaces-browser.mjs` covers real Chromium at 360/390/430/1440:

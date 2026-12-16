@@ -3,6 +3,7 @@ import { cueLabel, imageSizeBadge, generatedImageMessage } from './media-cues.js
 import { openImageViewer, closeImageViewer, downloadImage, copyImagePrompt } from './image-actions.js';
 import { prepareImageAttachment, validImageData } from './image-input.js';
 import { visionToUiTool } from './tools.js';
+import {openCloudflare} from './cloudflare-ui.js';
 import { AI_PROVIDERS, providerAvailable, providerSetupLabel } from './provider-access.js';
 import { safeError } from './store.js';
 /**
@@ -259,7 +260,7 @@ export function renderChatPanel(root, opts = {}) {
   root.querySelector('.composer-mode').addEventListener('change',e=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:e.target.value})));
   root.querySelector('.composer-add').addEventListener('click',e=>{
     const menu=document.createElement('div');menu.className='composer-quick-menu';
-    [['Connections / الربط',()=>root.querySelector('.conn-btn').click()],['Supabase',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:conv?.id}}))],['GitHub',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:conv?.id}}))],['Attach image or file / إرفاق ملف',()=>attachInput.click()],['ربط السياق',()=>root.querySelector('.handoff-btn').click()]].forEach(([label,run])=>{const button=document.createElement('button');button.textContent=label;button.onclick=()=>{closePopovers();run();};menu.append(button);});popover(e.currentTarget,menu,{width:240});
+    [['Connections / الربط',()=>root.querySelector('.conn-btn').click()],['Supabase',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:conv?.id}}))],['GitHub',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:conv?.id}}))],['Cloudflare',()=>openCloudflare()],['Attach image or file / إرفاق ملف',()=>attachInput.click()],['ربط السياق',()=>root.querySelector('.handoff-btn').click()]].forEach(([label,run])=>{const button=document.createElement('button');button.textContent=label;button.onclick=()=>{closePopovers();run();};menu.append(button);});popover(e.currentTarget,menu,{width:240});
   });
   const connBtn = root.querySelector('.conn-btn');
   const connBadge = root.querySelector('.conn-badge');

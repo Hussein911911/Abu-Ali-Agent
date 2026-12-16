@@ -127,3 +127,16 @@ body.has-oauth{background:#0b0f17;color:#dce3ee;--blue:#c5d2e5;--blue-deep:#b584
 @media(max-width:640px){.cf-connection-overlay{padding:14px}.cf-connection-dialog .cf-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.cf-connection-dialog .cf-actions button{width:100%;padding:10px 8px;font-size:12px}}
 /* Keep later confirmation modals above this card in the shared modal stack. */
 .cf-connection-overlay{z-index:150}
+
+/* Always show workspace identity, separately from the current chat/project. */
+.has-oauth .workspace-heading-lines{display:grid;gap:2px;min-width:0;text-align:center}
+.has-oauth .workspace-heading-lines>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.has-oauth .workspace-active-name{font-size:12px;font-weight:650;color:#edc67e;line-height:1.4}
+.has-oauth .workspace-chat-title{font-size:10px;font-weight:400;color:#8d9cb2;line-height:1.3}
+.cf-connection-dialog .cf-workspace-scope{font-size:12px;color:#edc67e;margin:0 0 12px;overflow-wrap:anywhere}
+.cf-connection-dialog .cf-feedback{font-size:12px;margin-bottom:12px}
+.cf-secondary{display:flex;gap:12px;justify-content:center}
+.cf-secondary .oauth-text{margin:4px 0;min-width:80px}
+.cf-connection-dialog details{margin-block:12px;padding:10px;border:1px solid #29384c;border-radius:10px;min-width:0;text-align:start}
+.cf-connection-dialog summary{font-size:12px;cursor:pointer;min-height:26px;line-height:26px;color:#98a8bf}
+.cf-connection-dialog .cf-output:empty{display:none}

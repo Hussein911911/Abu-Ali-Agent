@@ -11,7 +11,7 @@ let historyRows=[{id:'today',title:'Today project',created_at:today.toISOString(
 w.prompt=()=> 'Renamed project';
 w.confirm=()=>true;
 w.open=()=>{if(blockPopup)return null;popup={closed:false,location:{href:''},close(){this.closed=true;}};return popup;};
-w.AbuAliOAuth={workspace:()=>({title:'Active workspace',mode:'builder',projectId:'p1',projects:[{id:'p1',name:'Active workspace'}]}),workspaceAction:(action,value)=>{workspaceAction=action;workspaceValue=value;},history:()=>historyRows,subscribeHistory:cb=>{historyUpdate=cb;return()=>{historyUpdate=null;};},newChat:()=>newChats++,openChat:id=>openedChat=id,renameChat:(id,title)=>{renamedChat=id;historyRows=historyRows.map(c=>c.id===id?{...c,title}:c);historyUpdate?.();},deleteChat:id=>{deletedChat=id;historyRows=historyRows.filter(c=>c.id!==id);historyUpdate?.();},context:()=>ctx,subscribe:cb=>{subscribers.push(cb);return()=>{subscribers=subscribers.filter(x=>x!==cb);};},logout:async()=>{},unlink:()=>{connected=false;},link:(...args)=>links.push(args),request:async(p,a,b)=>{
+w.AbuAliOAuth={workspaces:()=>({items:[{id:'primary',name:'Design workspace'},{id:'other',name:'Other workspace'}],activeId:'primary'}),workspace:()=>({title:'Active workspace',mode:'builder',projectId:'p1',projects:[{id:'p1',name:'Active workspace'}]}),workspaceAction:(action,value)=>{workspaceAction=action;workspaceValue=value;},history:()=>historyRows,subscribeHistory:cb=>{historyUpdate=cb;return()=>{historyUpdate=null;};},newChat:()=>newChats++,openChat:id=>openedChat=id,renameChat:(id,title)=>{renamedChat=id;historyRows=historyRows.map(c=>c.id===id?{...c,title}:c);historyUpdate?.();},deleteChat:id=>{deletedChat=id;historyRows=historyRows.filter(c=>c.id!==id);historyUpdate?.();},context:()=>ctx,subscribe:cb=>{subscribers.push(cb);return()=>{subscribers=subscribers.filter(x=>x!==cb);};},logout:async()=>{},unlink:()=>{connected=false;},link:(...args)=>links.push(args),request:async(p,a,b)=>{
  requests.push({p,a,b});
  if(a==='status')return{configured:true,connected,selected:null};
  if(a==='authorize')return{url:`https://studio.test/api/connectors/${p}/authorize?state=test`};
@@ -30,6 +30,7 @@ try{
  w.eval(fs.readFileSync('dist/assets/connector-ui.js','utf8'));
  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));await wait();await wait();
  check('React connector pills mount in workspace header',w.document.querySelectorAll('.oauth-pill').length===2);
+ check('workspace identity is separate from chat/project title',w.document.querySelector('.workspace-active-name')?.textContent.includes('Design workspace')&&w.document.querySelector('.workspace-chat-title')?.textContent.includes('Active workspace'));
  check('single header contains active workspace title',w.document.querySelector('.workspace-title').textContent.includes('Active workspace')&&!w.document.querySelector('.oauth-modes'));
  w.document.querySelector('.workspace-panel-toggle').click();await wait();check('workspace button opens existing panel through bridge',workspaceAction==='panel');
  w.dispatchEvent(new w.CustomEvent('studio:mode',{detail:'builder'}));await wait();w.document.querySelector('.workspace-title').click();await wait();

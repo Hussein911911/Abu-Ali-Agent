@@ -51,12 +51,20 @@ try{
   const second=await page.evaluate(()=>window.AbuAliOAuth.workspaces().activeId);
   assert.deepEqual(await page.evaluate(()=>window.AbuAliOAuth.history()),[]);
   assert.equal(await page.evaluate(()=>window.studio.state.ui.projectId),null);
-  await page.evaluate(async()=>{const s=await import('/js/store.js');s.createConversation({title:'Secondary only'});s.createProject('Secondary project');});
+  await page.evaluate(async()=>{const s=await import('/js/store.js');const c=s.createConversation({title:'Secondary only'});s.setUI({conversationId:c.id});s.createProject('Secondary project');});
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();
   page.once('dialog',d=>d.accept('Renamed mobile workspace'));await page.locator('.workspace-selector button').nth(1).click();
   await page.getByRole('button',{name:'Collapse sidebar'}).click();
-  await page.evaluate(()=>window.AbuAliOAuth.connectors());
-  await page.locator('.conn-cloudflare').click();
+  assert.ok((await page.locator('.workspace-active-name').textContent()).includes('Renamed mobile workspace'));
+  await page.evaluate(()=>window.AbuAliOAuth.renameWorkspace(window.AbuAliOAuth.workspaces().activeId,'مساحة تصميم واجهة Front-end طويلة جداً لاختبار عرض اسم المساحة على الهاتف'));
+  await page.waitForFunction(()=>document.querySelector('.workspace-active-name')?.textContent.includes('Front-end'));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.evaluate(()=>window.AbuAliOAuth.renameWorkspace(window.AbuAliOAuth.workspaces().activeId,'Renamed mobile workspace'));
+  await page.waitForFunction(()=>document.querySelector('.workspace-active-name')?.textContent.includes('Renamed mobile workspace'));
+  await page.locator('.composer-add').click();
+  const menu=page.locator('.composer-quick-menu');assert.deepEqual(await menu.locator('button').allTextContents(),['Connections / الربط','Supabase','GitHub','Cloudflare','Attach image or file / إرفاق ملف','ربط السياق']);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await menu.getByRole('button',{name:'Cloudflare',exact:true}).click();
   await page.waitForSelector('.cf-connection-dialog .cf-primary:not(:disabled)');
   assert.ok((await page.locator('.oauth-eyebrow').textContent()).includes('ABU ALI STUDIO · SECURE CONNECTION'));
   assert.equal(await page.locator('.cf-connection-dialog .oauth-brands .oauth-mark.cloudflare').count(),1);
@@ -70,6 +78,7 @@ try{
   if(mode!=='personal')assert.ok((await page.locator('.cf-feedback').textContent()).includes('بيئة السيرفر'));
   await page.locator(width===390||mode==='server_env_account'?'.cf-continue':'.cf-primary').click();
   if(mode==='personal'){
+   await page.locator('.cf-manual summary').click();
    await page.waitForSelector('.cf-token');
    await page.locator('.cf-account').fill('a'.repeat(32));await page.locator('.cf-token').fill('CF_browser_fixture_secret_12345678901234567890');await page.locator('.cf-connect').click();
    await page.waitForSelector('.cf-target option',{state:'attached'});assert.ok(submittedToken.startsWith('CF_browser_'));
@@ -84,6 +93,11 @@ try{
    await page.waitForSelector('.cf-target option',{state:'attached'});assert.equal(submittedToken,'');
   }
   await page.locator('.cf-select').click();await page.waitForFunction(()=>document.querySelector('.cf-feedback')?.textContent.includes('mobile-pages'));
+  assert.ok((await page.locator('.cf-workspace-scope').textContent()).includes('Renamed mobile workspace'));
+  assert.equal(await page.locator('.cf-deploy').isVisible(),false);
+  await page.locator('.cf-advanced > summary').click();
+  assert.ok(await page.evaluate(async()=>{const c=await import('/js/connectors.js');return c.activeProfiles(window.studio.state.ui.conversationId).some(p=>p.type==='cloudflare');}));
+  await page.screenshot({path:`/tmp/workspace-target-${mode}-${width}.png`});
   await page.locator('.cf-env').click();await page.waitForFunction(()=>document.querySelector('.cf-output')?.textContent.includes('API_SECRET'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.locator('.cf-deploy').click();await page.getByRole('button',{name:'Cancel',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.modal-overlay').length===1);assert.equal(executions,0);
@@ -100,6 +114,7 @@ try{
   await page.evaluate(()=>window.studio.flushSave());await page.reload();await page.waitForFunction(()=>!!window.studio&&!!window.AbuAliOAuth);await page.waitForSelector('.oauth-toolbar-ready',{state:'attached'});await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   assert.equal(await page.evaluate(()=>window.studio.state.ui.conversationId),null);
   assert.equal(await page.evaluate(()=>window.AbuAliOAuth.workspaces().activeId),second);
+  assert.ok((await page.locator('.workspace-active-name').textContent()).includes('Renamed mobile workspace'));
   assert.ok((await page.evaluate(()=>window.AbuAliOAuth.workspaces().items)).some(w=>w.name==='Renamed mobile workspace'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   console.log(`  ✓ ${width}px ${mode} workspace create/rename/switch/reload/history/project isolation; Cloudflare secure form, target, masked names, cancel/confirmed deploy, no token persistence or overflow`);
