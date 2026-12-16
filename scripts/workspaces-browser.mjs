@@ -133,6 +133,37 @@ try{
   }
   if(width<640){await page.locator('.cf-select').click();await page.waitForSelector('.binding-chat-note');await page.waitForSelector('.cf-connection-overlay',{state:'detached'});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);}
   console.log(`  ✓ ${width}px ${mode} workspace create/rename/switch/reload/history/project isolation; Cloudflare secure form, target, masked names, cancel/confirmed deploy, no token persistence or overflow`);
+  if(width<640){
+  if(await page.locator('.cf-connection-overlay').count()){await page.keyboard.press('Escape');await page.waitForSelector('.cf-connection-overlay',{state:'detached'});}
+  // Unified shell: themes, continuation and sandboxed artifacts without mode navigation.
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'settings'})));
+  await page.locator('[data-theme-choice="light"]').click();
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.locator('.back-to-chat').click();
+  await page.evaluate(async()=>{const {openCloudflare}=await import('/js/cloudflare-ui.js');openCloudflare();});await page.waitForSelector('.cf-primary');
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.cf-connection-dialog')).backgroundImage),'none');
+  await page.keyboard.press('Escape');await page.waitForSelector('.cf-connection-overlay',{state:'detached'});
+  assert.equal(await page.locator('.composer-mode').count(),0);
+  const artifactId=await page.evaluate(async()=>{const s=await import('/js/store.js');return s.createProject('Unified continuation','<!doctype html><html><body>Unified preview content</body></html>').id;});
+  await page.evaluate(()=>window.AbuAliOAuth.workspaceAction('panel'));
+  await page.locator('.artifact-project').selectOption(artifactId);
+  assert.ok((await page.locator('.chat-artifact-panel iframe').getAttribute('srcdoc')).includes('Unified preview content'));
+  assert.equal(await page.locator('.chat-artifact-panel iframe').getAttribute('sandbox'),'allow-scripts');
+  assert.equal(await page.evaluate(()=>window.studio.state.ui.tab),'chat');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  if(mode==='server_env'&&width===390)await page.screenshot({path:'/tmp/unified-chat-light-preview.png',animations:'disabled'});
+  await page.locator('.artifact-continue').click();
+  assert.equal(await page.evaluate(()=>window.studio.state.conversations.find(c=>c.id===window.studio.state.ui.conversationId)?.project_id),artifactId);
+  if(width>=760)await page.locator('.artifact-close').click();
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'settings'})));
+  await page.locator('[data-theme-choice="dark"]').click();
+  await page.locator('.back-to-chat').click();
+  await page.reload();await page.waitForSelector('.composer-input');
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');
+  await page.getByRole('button',{name:'Open navigation',exact:true}).click();
+  const navText=await page.locator('.studio-nav-drawer').textContent();assert.ok(!navText.includes('Builder')&&!navText.includes('Image Studio')&&!navText.includes('البلد'));
+  }
   await page.close();
  }
  console.log(`WORKSPACES BROWSER PASSED: ${(process.env.CF_TEST_MODE?1:3)*(process.env.CF_TEST_WIDTH?1:4)} viewport/credential scenarios`);

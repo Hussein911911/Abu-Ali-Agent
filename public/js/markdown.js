@@ -56,7 +56,7 @@ function codeBlockHtml(lang, raw, opts = {}) {
   const isHtml = /^(html|htm|xhtml)$/.test(l) || /\.html?$/.test(l) || /^\s*(<!doctype html|<html)/i.test(raw);
   const isCssJs = /^(css|js|javascript|jsx|mjs)$/.test(l) || /\.(css|js|mjs|jsx)$/.test(l);
   const actionBtn = isHtml
-    ? `<button class="mini-btn use-in-builder" type="button">⚡ Open in Builder</button>`
+    ? `<button class="mini-btn use-in-builder" type="button">⚡ Preview in workspace</button>`
     : (isCssJs && opts.builderButtons
       ? `<button class="mini-btn use-in-builder" type="button">⚡ Add to project</button>`
       : '');

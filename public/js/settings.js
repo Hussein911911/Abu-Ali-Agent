@@ -1,3 +1,4 @@
+import {currentTheme,setTheme} from './theme.js';
 import { providerConfigured, providerStatusLabel, refreshProviderStatus } from './provider-access.js';
 import { mountMigrationPanel } from './migration-export.js';
 import { runtime, maskKey } from './security.js';
@@ -49,7 +50,7 @@ export function renderSettingsView(root) {
     <div class="settings-view concise-settings">
 
       <section class="card settings-card">
-        <h2>${icon('bolt')} AI &amp; Builder</h2>
+        <h2>${icon('bolt')} AI preferences</h2>
         <button class="btn btn-ghost btn-sm refresh-providers" hidden>Refresh Server Status</button>
         <p class="card-sub">Use Cloudflare server providers without entering a browser key. A personal key is optional and overrides the server default for your requests. Personal keys are stored on this device${s.sync.syncKeys ? ' and synced to your private Supabase row' : ''}.</p>
         <div class="providers-grid" hidden inert>${Object.keys(PROVIDERS).map(keyCard).join('')}</div>
@@ -124,7 +125,7 @@ export function renderSettingsView(root) {
       </section>
 
       <section class="card settings-card">
-        <h2>${icon('image')} Image Studio &amp; Backup</h2>
+        <h2>${icon('image')} Images &amp; Backup</h2>
         <p class="card-sub">Powered by Pollinations. The free tier works with no key (about one image per 45 seconds); a free key from <a class="mini-link" href="https://enter.pollinations.ai" target="_blank" rel="noopener">enter.pollinations.ai ↗</a> removes limits and unlocks all models.</p>
         <div class="settings-grid-2">
           <label class="field"><span class="field-label">Endpoint</span>
@@ -196,6 +197,15 @@ export function renderSettingsView(root) {
   const imageAdvanced=document.createElement('details');imageAdvanced.className='advanced-connection';imageAdvanced.innerHTML='<summary>Advanced image options</summary>';
   ['.img-endpoint','.img-key'].forEach(selector=>imageAdvanced.append(root.querySelector(selector).closest('.field')));imageCard.append(imageAdvanced);
   const backupCard=root.querySelector('.data-export').closest('section');imageCard.append(backupCard.querySelector('.settings-actions'));backupCard.remove();
+  const appearance=document.createElement('section');appearance.className='card settings-card appearance-card';
+  appearance.innerHTML='<h2>Appearance · المظهر</h2><div class="theme-choices" role="group" aria-label="Color theme"><button class="btn" data-theme-choice="dark">Dark · داكن</button><button class="btn" data-theme-choice="light">Light · فاتح</button></div><button class="btn back-to-chat">العودة للدردشة</button>';
+  settingsView.prepend(appearance);
+  const themeButtons=appearance.querySelectorAll('[data-theme-choice]');
+  const updateTheme=()=>themeButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.themeChoice===currentTheme())));
+  themeButtons.forEach(b=>b.onclick=()=>{setTheme(b.dataset.themeChoice);updateTheme();});updateTheme();
+  appearance.querySelector('.back-to-chat').onclick=()=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));
+  const extras=document.createElement('details');extras.className='settings-extras';extras.innerHTML='<summary>More preferences & backup · خيارات إضافية</summary>';
+  settingsView.append(extras);extras.append(githubCard,imageCard,root.querySelector('.about-card'));
   // No duplicate OAuth CTA: connection status cards own Connect/Switch actions.
 
 

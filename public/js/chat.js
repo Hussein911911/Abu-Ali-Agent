@@ -1,3 +1,4 @@
+import {mountChatPreview} from './chat-preview.js';
 import { conversationTurns, budgetTurns, currentProjectContext, quotedThread, clipContext, textContext } from './conversation-context.js';
 import { cueLabel, imageSizeBadge, generatedImageMessage } from './media-cues.js';
 import { openImageViewer, closeImageViewer, downloadImage, copyImagePrompt } from './image-actions.js';
@@ -122,11 +123,11 @@ export function renderChatPanel(root, opts = {}) {
     }
     if (state.ui.conversationId) {
       const c = getRow('conversations', state.ui.conversationId);
-      if (c && c.mode === 'chat') return c;
+      if (c) return c;
     }
     // An explicit empty selection is New Chat, not permission to reopen history.
     if (state.ui.conversationId === null) return null;
-    const latest = sortedRows('conversations').find((c) => c.mode === 'chat');
+    const latest = sortedRows('conversations')[0];
     return latest || null;
   }
 
@@ -169,7 +170,7 @@ export function renderChatPanel(root, opts = {}) {
         <div class="attach-preview" hidden></div>
         <div class="composer-box">
           <button class="model-pill" title="Switch model">${icon('bolt')}<span class="model-pill-text"></span>${icon('chevronDown')}</button>
-          <button class="composer-add icon-btn" aria-label="Connectors and attachments" title="Connectors & attachments">＋</button><select class="composer-mode" aria-label="Workspace mode"><option value="chat" ${mode==='chat'?'selected':''}>Chat</option><option value="builder" ${mode==='build'?'selected':''}>Builder</option></select><button class="conn-btn icon-btn" title="الكونكترات — اربط خدماتك الخارجية بهذه المحادثة">${icon('plug')}<span class="conn-badge" hidden></span></button>
+          <button class="composer-add icon-btn" aria-label="Connectors and attachments" title="Connectors & attachments">＋</button><button class="conn-btn icon-btn" title="الكونكترات — اربط خدماتك الخارجية بهذه المحادثة">${icon('plug')}<span class="conn-badge" hidden></span></button>
           <button class="attach-btn icon-btn" title="أرفق صورة — لقطة شاشة أو مخطط UI">${icon('image')}</button>
           <input type="file" class="attach-input" accept="image/*,.html,.css,.js,.ts,.tsx,.json,.md,.txt" hidden>
           <textarea class="composer-input" rows="1" dir="auto" aria-label="Prompt / رسالتك"
@@ -257,7 +258,7 @@ export function renderChatPanel(root, opts = {}) {
   });
 
   /* ---------- connectors: per-conversation button + drawer ---------- */
-  root.querySelector('.composer-mode').addEventListener('change',e=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:e.target.value})));
+
   root.querySelector('.composer-add').addEventListener('click',e=>{
     const menu=document.createElement('div');menu.className='composer-quick-menu';
     [['Connections / الربط',()=>root.querySelector('.conn-btn').click()],['Supabase',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:conv?.id}}))],['GitHub',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:conv?.id}}))],['Cloudflare',()=>openCloudflare()],['Attach image or file / إرفاق ملف',()=>attachInput.click()],['ربط السياق',()=>root.querySelector('.handoff-btn').click()]].forEach(([label,run])=>{const button=document.createElement('button');button.textContent=label;button.onclick=()=>{closePopovers();run();};menu.append(button);});popover(e.currentTarget,menu,{width:240});
@@ -547,7 +548,7 @@ export function renderChatPanel(root, opts = {}) {
       } else {
         const artifacts = artifactsFromCodeBlock(lang, code);
         if (artifacts.html) opts.onUseHtml?.(artifacts.html);
-        else toast('Open a project in the Builder tab to add CSS/JS files to it.', 'info', 3500);
+        else toast('اختر مشروعاً من لوحة المعاينة لإضافة ملفات CSS/JS.', 'info', 3500);
       }
       return;
     }
@@ -599,7 +600,7 @@ export function renderChatPanel(root, opts = {}) {
     const pid = conv?.project_id || opts.projectId;
     if (!pid) return;
     setUI({ projectId: pid, stagePane: pane, mobileBuilderPane: pane });
-    window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'builder' }));
+    window.dispatchEvent(new CustomEvent('studio:workspace-panel', { detail: state.ui.stagePane||'preview' }));
   }
 
   function setStreamingUI(on_) {
@@ -958,7 +959,7 @@ export function renderChatView(root) {
   }
 
   function renderList() {
-    const convs = sortedRows('conversations').filter((c) => c.mode === 'chat');
+    const convs = sortedRows('conversations');
     const activeId = panel?.getConversation()?.id;
     listEl.innerHTML = convs.length ? convs.map((c) => `
       <div class="conv-item ${c.id === activeId ? 'active' : ''}" data-id="${c.id}">
@@ -1004,8 +1005,9 @@ export function renderChatView(root) {
       onUseHtml: (html) => {
         const name = (html.match(/<title>([^<]*)<\/title>/i)?.[1] || 'Imported site').trim().slice(0, 60);
         const project = createProject(name || 'Imported site', html);
-        setUI({ projectId: project.id, tab: 'builder' });
-        window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'builder' }));
+        const current=panel?.getConversation();if(current)patchRow('conversations',current.id,{project_id:project.id});
+        setUI({ projectId: project.id });
+        window.dispatchEvent(new CustomEvent('studio:workspace-panel', { detail: state.ui.stagePane||'preview' }));
         toast(`Created project “${project.name}” from chat code`, 'success');
       },
     });
@@ -1025,6 +1027,7 @@ export function renderChatView(root) {
 
   offs.push(on('conversations', renderList));
   mountPanel();
+  offs.push(mountChatPreview(root.querySelector('.chat-layout'),{continueProject:mountPanel}));
 
   return () => {
     panel?.cleanup();
