@@ -162,6 +162,7 @@ export function retryableAutoError(error){
 async function apiError(res) {
   let msg = '', code = '', upstreamStatus;
   const explanations = {
+    RATE_LIMITED: 'أبو علي: طلبات كثيرة؛ انتظر قليلاً ثم حاول مجدداً.',
     AUTH_UNAVAILABLE: 'تعذّر التحقق من الجلسة لدى Supabase؛ راجع حالة طلب التحقق أدناه.',
     AUTH_RATE_LIMITED: 'Supabase حدّد طلبات التحقق؛ انتظر دقيقة ثم جرّب مجدداً.',
     AUTH_TIMEOUT: 'Authentication verification timed out. Retry shortly.',
@@ -189,8 +190,9 @@ async function apiError(res) {
     if (runtime.publicMode && j.service === 'supabase') msg += Number.isInteger(j.upstreamStatus) ? ` Supabase /auth/v1/user: HTTP ${j.upstreamStatus}.` : ' Supabase /auth/v1/user: no HTTP response.';
     if (runtime.publicMode && j.error === 'PROVIDER_REQUEST_FAILED') msg = `${j.provider}: upstream returned HTTP ${j.upstreamStatus}.`;
   } catch { msg = await res.text().catch(() => ''); }
+  if(code==='RATE_LIMITED'){const seconds=Math.max(1,Math.min(3600,Number(res.headers.get('Retry-After'))||60));msg='أبو علي: طلبات كثيرة؛ حاول مجدداً بعد '+seconds+' ثانية.';}
   if (res.status === 401 || res.status === 403) msg = runtime.publicMode ? `Session or provider authorization failed. ${msg}` : `Invalid or unauthorized API key. ${msg}`;
-  if (res.status === 429) msg = `Rate limit reached — wait a moment and retry. ${msg}`;
+  if (res.status === 429 && code!=='RATE_LIMITED') msg = `Rate limit reached — wait a moment and retry. ${msg}`;
   if (res.status === 404) msg = `Model not found — pick another model or refresh the model list. ${msg}`;
   const err = new Error(scrub(msg || `Request failed (${res.status})`, Object.values(state.settings.keys)));
   err.status = res.status;

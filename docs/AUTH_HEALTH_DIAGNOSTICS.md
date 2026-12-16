@@ -22,7 +22,7 @@ Fields:
 - `supabaseCheck`: `OK`, `AUTH_HEALTH_FAILED`, or a bounded safe configuration/transport code.
 - `providers`: boolean env-presence flags for groq, gemini and openrouter, as requested. These do not test quota or model access. Inference still requires nonblank keys.
 - `githubOAuthConfigured`: presence of client ID and secret; not a full OAuth/session-secret probe.
-- `rateLimiterMode`: `binding` or `bypass`. `rateLimiterReady` distinguishes a configured mode from a missing required binding. Existing bindings are never bypassed, and are not actively consumed by health checks.
+- `rateLimiterMode`: `native`, `service`, `bounded-local`, or `unavailable`. The old `bypass` mode has been removed. `rateLimiterReady` indicates a usable limiter implementation, not a distributed quota guarantee; `bounded-local` is per-isolate best effort. Existing bindings are never bypassed, and are not actively consumed by health checks.
 - `ok`: auth health successful and a binding or explicit missing-binding bypass configured. Does not promise that every external feature works.
 
 Health returns HTTP 200 for a diagnostic report even when a component is unhealthy. Inspect the fields, not just the endpoint's HTTP status. Provider availability is deliberately public on this diagnostic route at the owner's request; `/api/providers/status` and inference remain authenticated.

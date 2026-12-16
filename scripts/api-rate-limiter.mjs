@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {createApiRateLimiter,rateTier,limiterMode} from '../lib/api-rate-limiter.js';
+import {onRequest} from '../functions/api/[[path]].js';
+let count=0;const check=(name,ok)=>{assert.ok(ok,name);count++;console.log(' ✓ '+name);};
+let now=1000;const limit=createApiRateLimiter({clock:()=>now,maxEntries:10});const env={SESSION_SECRET:'fixture-secret-not-production'};
+for(let i=0;i<12;i++)assert.equal((await limit(env,{subject:'user-a',scope:'user',tier:'ai'})).allowed,true);
+let result=await limit(env,{subject:'user-a',scope:'user',tier:'ai'});check('inference quota rejects request thirteen with retry seconds',!result.allowed&&result.retryAfter===60);
+check('read quotas are independent and more permissive',(await limit(env,{subject:'user-a',scope:'user',tier:'read'})).allowed);
+check('separate user is not blocked',(await limit(env,{subject:'user-b',scope:'user',tier:'ai'})).allowed);
+now+=31000;check('retry-after counts down within same window',(await limit(env,{subject:'user-a',scope:'user',tier:'ai'})).retryAfter===29);
+now+=29000;check('quota resets at window expiry',(await limit(env,{subject:'user-a',scope:'user',tier:'ai'})).allowed);
+let keys=[];await limit({SESSION_SECRET:'fixture-secret',API_RATE_LIMITER:{limit:async({key})=>{keys.push(key);return {success:true};}}},{subject:'192.0.2.1',scope:'user',tier:'ai'});
+check('native binding receives opaque hashes with inference weight',keys.length===3&&keys.every(k=>/^[a-f0-9]{64}$/.test(k)&&!k.includes('192.0.2.1')));
+await assert.rejects(limit({API_RATE_LIMITER:{fetch:async()=>new Response(null,{status:503})}},{subject:'a'}),/LIMITER_UNAVAILABLE/);check('existing binding failure never silently falls back',true);
+await assert.rejects(limit({API_RATE_LIMITER:{limit:async()=>({})}},{subject:'invalid'}),/LIMITER_UNAVAILABLE/);check('malformed binding response fails closed as unavailable',true);
+check('route classification covers inference images reads and confirmations',rateTier('/api/ai/groq/chat/completions','POST')==='ai'&&rateTier('/api/ai/gemini/models/x:streamGenerateContent','POST')==='ai'&&rateTier('/api/images/generate','POST')==='ai'&&rateTier('/api/connectors/cloudflare/resources','GET')==='read'&&rateTier('/api/connectors/cloudflare/execute','POST')==='write');
+const small=createApiRateLimiter({clock:()=>now,maxEntries:2});await small({}, {subject:'one'});await small({}, {subject:'two'});check('saturated fallback does not evict active quotas or grow memory',!(await small({}, {subject:'three'})).allowed);
+now+=60000;check('expired capacity is reclaimed',(await small({}, {subject:'three'})).allowed);
+check('legacy bypass flag no longer changes mode',limiterMode({ALLOW_MISSING_API_RATE_LIMITER:'true'})==='bounded-local');
+const original=globalThis.fetch;let upstream=0;
+globalThis.fetch=async(url)=>{upstream++;if(String(url).endsWith('/auth/v1/user'))return Response.json({id:'rate-integration-user'});if(String(url).endsWith('/auth/v1/health'))return Response.json({ok:true});return Response.json({choices:[]});};
+try{
+ const deployment={SUPABASE_URL:'https://auth.test',SUPABASE_ANON_KEY:'sb_publishable_fixture',SESSION_SECRET:'integration-fixture-secret',GROQ_API_KEY:'fixture-provider-value'};
+ const request=(ip,path='ai/groq/chat/completions')=>onRequest({env:deployment,request:new Request('https://studio.test/api/'+path,{method:'POST',headers:{Authorization:'Bearer fixture-jwt','Content-Type':'application/json','CF-Connecting-IP':ip},body:'{"model":"test","messages":[]}'})});
+ for(let i=0;i<12;i++)assert.equal((await request('192.0.2.4')).status,200);
+ const before=upstream;const blocked=await request('192.0.2.5');const detail=await blocked.json();check('verified user quota cannot be bypassed by changing IP',blocked.status===429&&Number(blocked.headers.get('Retry-After'))>0&&detail.error==='RATE_LIMITED');
+ check('blocked user request never reaches inference provider',upstream===before+1);
+ check('429 JSON contains no IP token key or stack',!JSON.stringify(detail).match(/192\.0\.2|fixture-|stack/));
+ const healthy=await onRequest({env:deployment,request:new Request('https://studio.test/api/health')});check('monitoring stays available and reports bounded enforcement',healthy.status===200&&(await healthy.json()).rateLimiterMode==='bounded-local');
+}finally{globalThis.fetch=original;}
+console.log(`API RATE LIMITER PASSED: ${count} checks`);

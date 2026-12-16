@@ -31,7 +31,8 @@
     "test:markdown-layout": "node scripts/markdown-layout.mjs",
     "test:cloudflare-ui": "node scripts/cloudflare-ui.mjs",
     "test:workspace-rules": "node scripts/workspace-rules.mjs",
-    "test:quick-commands": "node scripts/quick-commands.mjs"
+    "test:quick-commands": "node scripts/quick-commands.mjs",
+    "test:api-rate-limiter": "node scripts/api-rate-limiter.mjs"
   },
   "engines": {
     "node": ">=18"
