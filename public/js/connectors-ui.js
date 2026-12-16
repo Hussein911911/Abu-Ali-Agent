@@ -74,7 +74,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
     if(type==='supabase'&&status.selected?.selected_project_ref!==bound[0].config.projectRef)return target+' — اختر هذا المشروع في OAuth قبل الكتابة.';
     if(type==='supabase'&&status.selected?.status!=='ACTIVE_HEALTHY')return target+' — حالة المشروع غير نشطة أو غير متحققة؛ فعّله أو أعد اختيار المشروع.';
     if(type==='github'&&!status.repositories?.includes(bound[0].config.repo))return target+' — أعد اختيار المستودع للسماح بالوصول.';
-    return target+(status.guardReady?' — متصل؛ الكتابة بعد تأكيد محدد.':' — متصل؛ القراءة متاحة. الكتابة تحتاج إعداد CONNECTOR_GUARD في Cloudflare.');
+    return target+(status.guardReady?' — متصل؛ الكتابة بعد تأكيد محدد.':' — متصل؛ القراءة متاحة. الكتابة تحتاج تهيئة سجل التأكيد في قاعدة Studio أو استعادة اتصالها.');
   }
   function cardHtml(type) {
     const cat = CONNECTOR_CATALOG[type];

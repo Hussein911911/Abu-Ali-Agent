@@ -8,6 +8,7 @@ const bindings = {
   GROQ_API_KEY: 'test-runtime-server-secret', GEMINI_API_KEY: 'test-gemini-secret', OPENROUTER_API_KEY: 'test-router-secret',
   POLLINATIONS_API_KEY:'test-image-server-key',
   ALLOW_MISSING_API_RATE_LIMITER: 'true',
+  SESSION_SECRET: 'runtime-confirmation-secret-more-than-32-characters',
 };
 let mode = 'ok', calls = [], checks = 0;
 const check = (name, value) => { assert.ok(value, name); checks++; console.log(`  ✓ ${name}`); };
@@ -15,7 +16,7 @@ const mf = new Miniflare({
   // npm's workerd currently supports dates through 2026-08-06. Keep the
   // redirect-error opt-in absent, as in the production wrangler.toml.
   compatibilityDate: '2026-08-06',
-  modules: [{type:'ESModule',path:'gateway.js',contents:`${gateway}\nexport default { fetch(request, env) { return onRequest({request, env}); } };`},{type:'ESModule',path:'connector-oauth.js',contents:fs.readFileSync('lib/connector-oauth.js','utf8')},{type:'ESModule',path:'connector-operations.js',contents:fs.readFileSync('lib/connector-operations.js','utf8')}],
+  modules: [{type:'ESModule',path:'gateway.js',contents:`${gateway}\nimport {issueConfirmation,verifyConfirmation} from './connector-confirmations.js';\nexport default { async fetch(request, env) { if(new URL(request.url).pathname==='/api/__hmac_test'){const prepared=await issueConfirmation(env,'runtime-owner',{op:{action:'create_branch',branch:'abu-ali/runtime'},binding:'runtime'});const claims=await verifyConfirmation(env,'runtime-owner',prepared.id);const confirmed=await issueConfirmation(env,'runtime-owner',claims.record,claims);const checked=await verifyConfirmation(env,'runtime-owner',confirmed.id);return Response.json({valid:checked.stage==='confirmed'&&claims.jti===checked.jti&&claims.exp===checked.exp});} return onRequest({request, env}); } };`},{type:'ESModule',path:'connector-oauth.js',contents:fs.readFileSync('lib/connector-oauth.js','utf8')},{type:'ESModule',path:'connector-operations.js',contents:fs.readFileSync('lib/connector-operations.js','utf8')},{type:'ESModule',path:'connector-confirmations.js',contents:fs.readFileSync('lib/connector-confirmations.js','utf8')}],
   bindings,
   outboundService: async request => {
     calls.push({url: request.url, apikey: request.headers.get('apikey'), auth: request.headers.get('Authorization')});
@@ -31,6 +32,7 @@ const mf = new Miniflare({
 const request = (path, options = {}) => mf.dispatchFetch(`https://studio.test/api/${path}`, options);
 const auth = {Authorization:'Bearer runtime-user-jwt'};
 try {
+  check('Pages HMAC signing/verifying and confirmed-stage transition work in actual workerd',(await (await request('__hmac_test')).json()).valid===true);
   const health = await (await request('health')).json();
   check('actual workerd health reaches Supabase without redirect-error opt-in',health.supabaseReachable===true && health.supabaseStatus===200);
   check('health sends only configured apikey, not a user/provider token',calls[0].apikey===bindings.SUPABASE_ANON_KEY && calls[0].auth===null);
