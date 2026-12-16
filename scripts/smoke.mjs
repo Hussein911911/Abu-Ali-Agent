@@ -160,16 +160,20 @@ console.log('— app boot —');
 await import('../public/js/app.js');
 await wait(250);
 const doc = window.document;
-check('tabs rendered', doc.querySelectorAll('#tabs .tab-btn').length === 4);
-check('bottom nav rendered', doc.querySelectorAll('#bottom-nav .bottom-btn').length === 4);
+check('tabs rendered', doc.querySelectorAll('#tabs .tab-btn').length === 2);
+check('bottom nav rendered', doc.querySelectorAll('#bottom-nav .bottom-btn').length === 2);
 check('chat view mounted', !!doc.querySelector('.chat-panel'));
 check('studio handle exposed', !!window.studio);
+const appearance=await import('../public/js/theme.js');appearance.setTheme('light');
+check('theme updates root and persists device preference',doc.documentElement.dataset.theme==='light'&&localStorage.getItem('abu-ali-studio:appearance')==='light');
+appearance.setTheme('dark');appearance.initTheme();check('theme survives reinitialization',doc.documentElement.dataset.theme==='dark');
+
 
 console.log('— tab switching —');
 for (const tab of ['builder', 'images', 'settings', 'chat']) {
   window.studio.switchTab(tab);
   await wait(60);
-  const markers = { builder: '.builder-empty, .builder', images: '.images-view', settings: '.settings-view', chat: '.chat-panel' };
+  const markers = { builder: '.chat-panel', images: '.chat-panel', settings: '.settings-view', chat: '.chat-panel' };
   check(`${tab} view renders`, !!doc.querySelector(markers[tab]));
 }
 
@@ -185,16 +189,21 @@ window.AbuAliOAuth.newChat();
 check('New Chat opens Ishtar Gate empty canvas instead of latest history',!!doc.querySelector('.ishtar-gate-svg')&&doc.querySelector('.messages').classList.contains('is-new-chat')&&!doc.querySelector('.messages').textContent.includes('Existing conversation message'));
 check('New Chat does not create a record or copy bindings',store.state.conversations.length===countBeforeNew&&store.state.ui.conversationId===null);
 check('Ishtar emblem is a self-contained accessible vector',doc.querySelector('.ishtar-gate-svg').getAttribute('viewBox')==='0 0 112 112'&&doc.querySelector('.ishtar-gate-svg').getAttribute('aria-label').includes('Ishtar Gate')&&!doc.querySelector('.ishtar-gate-svg image'));
-check('empty chat keeps four clear quick prompt rows and dock',doc.querySelectorAll('.new-chat-prompts .suggestion[data-prompt]').length===4&&doc.querySelector('.composer-mode')&&doc.querySelector('.composer-add')&&doc.querySelector('.model-pill')&&doc.querySelector('.send-btn'));
+check('empty chat keeps four clear quick prompt rows and dock',doc.querySelectorAll('.new-chat-prompts .suggestion[data-prompt]').length===4&&!doc.querySelector('.composer-mode')&&doc.querySelector('.composer-add')&&doc.querySelector('.model-pill')&&doc.querySelector('.send-btn'));
 doc.querySelector('.new-chat-btn').click();
 check('legacy New Chat action also stays empty with history present',!!doc.querySelector('.ishtar-gate-svg')&&store.state.ui.conversationId===null);
 store.setUI({conversationId:historyBeforeNew.id});window.studio.switchTab('chat');
 check('returning to history removes empty state and preserves messages',!doc.querySelector('.ishtar-gate-svg')&&doc.querySelector('.messages').textContent.includes('Existing conversation message'));
 store.deleteConversation(historyBeforeNew.id);store.setUI({conversationId:null});
 
+// Keep legacy engine/editor regression coverage independent of product navigation.
+// The app itself exposes only Chat + Settings; building routes through Chat.
+const {renderBuilderView}=await import('../public/js/builder.js');
+let legacyCleanup;
+function mountLegacyBuilder(){legacyCleanup?.();window.studio.switchTab('chat');legacyCleanup=renderBuilderView(doc.querySelector('#view'));}
 const project = store.createProject('E2E Site', '<!doctype html><html><head><title>starter</title></head><body>old</body></html>');
 store.setUI({ projectId: project.id, stagePane: 'preview', mobileBuilderPane: 'chat' });
-window.studio.switchTab('builder');
+mountLegacyBuilder();
 await wait(80);
 check('builder mounts with project', !!doc.querySelector('.builder .preview-iframe'));
 
@@ -339,7 +348,7 @@ fetchHandler = null;
 console.log('— builder: mobile layout behavior —');
 mobileMock = true;
 store.setUI({ mobileBuilderPane: 'chat' });
-window.studio.switchTab('builder');
+mountLegacyBuilder();
 await wait(80);
 check('mobile builder tabs rendered (Chat/Preview/Code)', doc.querySelectorAll('.builder-mobile-tabs .bmt').length === 3);
 fetchHandler = async (u) => (u.includes('chat/completions')
@@ -362,7 +371,7 @@ check('drawer tabs keep Code and mobile pane synchronized',doc.querySelector('.b
 doc.querySelector('.workspace-panel-close').click();
 check('workspace drawer close restores chat',doc.querySelector('.builder').dataset.mobilePane==='chat');
 window.dispatchEvent(new window.CustomEvent('studio:workspace-panel',{detail:'code'}));
-check('composer includes mode plus and existing model controls',doc.querySelector('.composer-box .composer-add')&&doc.querySelector('.composer-box .composer-mode')&&doc.querySelector('.composer-box .model-pill'));
+check('composer includes mode plus and existing model controls',doc.querySelector('.composer-box .composer-add')&&!doc.querySelector('.composer-box .composer-mode')&&doc.querySelector('.composer-box .model-pill'));
 
 check('code toolbar reachable on mobile (copy + file switcher)', !!doc.querySelector('.stage-code .code-toolbar .copy-file-btn'));
 doc.querySelector('.bmt[data-pane="chat"]').click();
@@ -373,13 +382,13 @@ await wait(60);
 check('mobile artifact Code action switches to code pane', store.state.ui.mobileBuilderPane === 'code');
 mobileMock = false;
 fetchHandler = null;
-window.studio.switchTab('builder');
+mountLegacyBuilder();
 await wait(60);
 
 console.log('— code tab: visible files & crash-proof editor —');
 const singleProj = store.createProject('Single file', '<!doctype html><html><body><h1>Solo</h1></body></html>');
 store.setUI({ projectId: singleProj.id, stagePane: 'code', mobileBuilderPane: 'chat' });
-window.studio.switchTab('builder');
+mountLegacyBuilder();
 await wait(100);
 check('file switcher visible even with one file', doc.querySelector('.file-select').hidden === false && doc.querySelector('.file-select').options.length === 1);
 check('editor shows the single file source', (doc.querySelector('.code-fallback')?.value || '').includes('<h1>Solo</h1>'));
@@ -389,7 +398,7 @@ check('fallback editor has empty-state placeholder', (doc.querySelector('.code-f
 // never an empty dark box. ResizeObserver stub exercises the sizing path.
 globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb; } observe() {} unobserve() {} disconnect() {} };
 window.CodeMirror = () => { throw new Error('CM init boom'); };
-window.studio.switchTab('builder');
+mountLegacyBuilder();
 await wait(120);
 doc.querySelector('.stage-tab[data-pane="code"]').click();
 await wait(120);
@@ -477,7 +486,7 @@ check('real localStorage persisted after recovery', (realLS.getItem('abu-ali-stu
 
 console.log('— images + settings regression —');
 store.putRow('images', { id: 'img-test-1', prompt: 'golden falcon', url: 'https://example.com/x.jpg', width: 1024, height: 1024, model: 'flux', seed: 7, status: 'ready', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
-window.studio.switchTab('images');
+window.studio.switchTab('chat');(await import('../public/js/images.js')).renderImagesView(doc.querySelector('#view'));
 await wait(60);
 check('image card renders', !!doc.querySelector('.img-card[data-id="img-test-1"]'));
 check('image insert button present', !!doc.querySelector('.img-insert'));
@@ -632,15 +641,15 @@ check('chat code tool renders artifact card', !!doc.querySelector('.chat-main .a
 const previewCardBtn = doc.querySelector('.chat-main .artifact-card[data-file="index.html"] .artifact-preview');
 if (previewCardBtn) previewCardBtn.click();
 await wait(100);
-check('card Preview opens Builder with the project', store.state.ui.tab === 'builder' && store.state.ui.projectId === codeConv.project_id);
+check('card Preview opens Builder with the project', store.state.ui.tab === 'chat' && store.state.ui.projectId === codeConv.project_id&&!doc.querySelector('.chat-artifact-panel').hidden);
 
 // Builder in Auto mode uses the code chain (Gemini) and still auto-populates.
 store.setUI({ stagePane: 'preview', mobileBuilderPane: 'chat' });
-window.studio.switchTab('builder');
+mountLegacyBuilder();
 await wait(80);
 const bConv = store.state.conversations.find((c) => c.mode === 'build' && c.project_id === store.state.ui.projectId);
 if (bConv) store.patchRow('conversations', bConv.id, { provider: 'auto', model: 'auto' });
-window.studio.switchTab('builder');
+mountLegacyBuilder();
 await wait(80);
 fetchHandler = async (u) => {
   if (u.includes('api.groq.com') && u.includes('chat/completions')) return sseResponse(['enhanced build brief']);
@@ -786,11 +795,11 @@ store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' }
 // Full Builder integration: localized edit in Auto mode → surgical patch (no rewrite).
 const patchProj = store.createProject('Patch Site', '<html><body><h1 style="color:red">Title</h1><p>keep me</p></body></html>');
 store.setUI({ projectId: patchProj.id, stagePane: 'preview', mobileBuilderPane: 'chat' });
-window.studio.switchTab('builder');
+mountLegacyBuilder();
 await wait(60);
 const pbConv = store.state.conversations.find((c) => c.mode === 'build' && c.project_id === patchProj.id);
 store.patchRow('conversations', pbConv.id, { provider: 'auto', model: 'auto' });
-window.studio.switchTab('builder');
+mountLegacyBuilder();
 await wait(60);
 fetchHandler = async (u) => {
   if (u.includes('api.groq.com')) return sseResponse([JSON.stringify({ tools: ['patch_code', 'memory_store'], patch: true, github_action: null })]);
@@ -810,7 +819,7 @@ check('patch confirmation message in chat', store.state.messages.some((m) => m.c
 // Builder preview error capture + one-tap repair.
 const repairProj = store.createProject('Repair Site', '<html><body><script>brokenFn()</script></body></html>');
 store.setUI({ projectId: repairProj.id, stagePane: 'preview', mobileBuilderPane: 'preview' });
-window.studio.switchTab('builder');
+mountLegacyBuilder();
 await wait(80);
 const bif = doc.querySelector('.preview-iframe');
 const evt = new window.MessageEvent('message', { data: { __abuAliPreview: 'error', message: 'brokenFn is not defined', source: 'index.html', lineno: 1, colno: 1, stack: '' }, source: bif.contentWindow });
@@ -1197,7 +1206,7 @@ check('eye button only displays last four characters', securedProvider.querySele
 check('provider setup is hidden and inert in concise settings',settingsSecurityRoot.querySelector('.providers-grid').hidden&&settingsSecurityRoot.querySelector('.providers-grid').hasAttribute('inert')&&settingsSecurityRoot.querySelector('.refresh-providers').hidden);
 check('custom model editor is hidden',settingsSecurityRoot.querySelector('.custom-model-input').closest('.settings-row').hidden);
 check('settings has no hero or verbose setup paragraphs',!settingsSecurityRoot.querySelector('.auth-brand,.auth-card h1,.auth-subtitle,.card-sub,.card-note'));
-check('settings uses compact essential groups',settingsSecurityRoot.querySelectorAll('.concise-settings > .settings-card:not(.migration-panel)').length===5&&settingsSecurityRoot.querySelector('.connector-group .gh-token')&&settingsSecurityRoot.querySelector('.img-default-model').closest('section').contains(settingsSecurityRoot.querySelector('.data-export')));
+check('settings uses compact essential groups',settingsSecurityRoot.querySelector('.appearance-card')&&settingsSecurityRoot.querySelector('.settings-extras')&&settingsSecurityRoot.querySelector('.settings-extras .gh-token')&&settingsSecurityRoot.querySelector('.img-default-model').closest('section').contains(settingsSecurityRoot.querySelector('.data-export')));
 check('advanced image settings and sync-key toggle remain collapsed',!settingsSecurityRoot.querySelector('.img-key').closest('details').open&&!settingsSecurityRoot.querySelector('.tg-keys').closest('details').open);
 check('about summary stays concise',settingsSecurityRoot.querySelector('.about-summary').textContent.length<180);
 check('login form supports password-manager autofill',settingsSecurityRoot.querySelector('form .sb-email').name==='email'&&settingsSecurityRoot.querySelector('form .sb-pass').autocomplete==='current-password');

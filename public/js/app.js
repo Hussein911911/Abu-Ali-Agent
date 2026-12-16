@@ -11,21 +11,17 @@ import { icon, LOGO_SVG } from './icons.js';
 import { toast } from './ui.js';
 import * as sync from './sync.js';
 import { renderChatView } from './chat.js';
-import { renderBuilderView } from './builder.js';
-import { renderImagesView } from './images.js';
+import {initTheme} from './theme.js';
+
 import { renderSettingsView } from './settings.js';
 
 const TABS = [
   { id: 'chat', label: 'Chat', icon: 'chat' },
-  { id: 'builder', label: 'Builder', icon: 'wand' },
-  { id: 'images', label: 'Images', icon: 'image' },
   { id: 'settings', label: 'Settings', icon: 'gear' },
 ];
 
 const VIEWS = {
   chat: renderChatView,
-  builder: renderBuilderView,
-  images: renderImagesView,
   settings: renderSettingsView,
 };
 
@@ -44,6 +40,7 @@ function renderNav() {
 }
 
 export function switchTab(tab) {
+  if(tab==='builder'||tab==='images'){const artifact=tab==='builder';if(currentTab==='chat'){if(artifact)window.dispatchEvent(new CustomEvent('studio:workspace-panel',{detail:state.ui.stagePane||'preview'}));return;}tab='chat';}
   if (!VIEWS[tab]) tab = 'chat';
   currentCleanup?.();
   currentCleanup = null;
@@ -108,6 +105,7 @@ async function applyServerConfig() {
 }
 
 async function boot() {
+  initTheme();
   load();
   await applyServerConfig();
   if (runtime.publicMode && !state.session) setSession(null, true);

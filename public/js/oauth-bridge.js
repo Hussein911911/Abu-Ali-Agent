@@ -44,17 +44,17 @@ window.AbuAliOAuth = Object.freeze({
   createWorkspace,renameWorkspace,switchWorkspace,
   workspace() {const p=getRow('projects',state.ui.projectId)||[...workspaceRows('projects')].sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)))[0];const c=getRow('conversations',state.ui.conversationId);return {title:state.ui.tab==='builder'?(p?.name||'New project'):(c?.title||'New chat'),mode:state.ui.tab,projectId:p?.id,projects:workspaceRows('projects').map(p=>({id:p.id,name:p.name}))};},
   workspaceAction(action,value) {
-    if(action==='panel'){if(state.ui.tab!=='builder')window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'builder'}));window.dispatchEvent(new CustomEvent('studio:workspace-panel',{detail:value||'preview'}));return;}
+    if(action==='panel'){if(state.ui.tab==='settings')window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));window.dispatchEvent(new CustomEvent('studio:workspace-panel',{detail:value||'preview'}));return;}
     const selectors={export:'.download-btn',delete:'.delete-project-btn',rename:'.rename-project-btn',new:'.new-project-btn',push:'.push-btn',external:'.open-btn',publish:'.pages-slot > :first-child',live:'.pages-slot a',repo:'.repo-chip-slot a'};
     if(action==='switch'){const select=document.querySelector('#view .project-select');if(select&&[...select.options].some(o=>o.value===value)){select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));}return;}
     if(Object.hasOwn(selectors,action))document.querySelector('#view '+selectors[action])?.click();
   },
-  history: () => workspaceRows('conversations').filter(c=>c.mode==='chat').map(c=>({id:c.id,title:c.title,updated_at:c.updated_at,created_at:c.created_at})),
+  history: () => workspaceRows('conversations').map(c=>({id:c.id,title:c.title,updated_at:c.updated_at,created_at:c.created_at})),
   subscribeHistory(callback) {const offs=['conversations','projects','session','ui','settings'].map(event=>on(event,callback));return()=>offs.forEach(off=>off());},
   newChat() {setUI({conversationId:null});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));},
-  openChat(id) {const row=getRow('conversations',id);if(!row||row.mode!=='chat')return;setUI({conversationId:id});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));},
-  renameChat(id,title) {const row=getRow('conversations',id);if(row?.mode==='chat'&&title.trim())patchRow('conversations',id,{title:title.trim().slice(0,200)});},
-  deleteChat(id) {const row=getRow('conversations',id);if(!row||row.mode!=='chat')return;const selected=state.ui.conversationId===id;deleteConversation(id);if(selected){setUI({conversationId:null});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));}},
+  openChat(id) {const row=getRow('conversations',id);if(!row)return;setUI({conversationId:id});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));},
+  renameChat(id,title) {const row=getRow('conversations',id);if(row&&title.trim())patchRow('conversations',id,{title:title.trim().slice(0,200)});},
+  deleteChat(id) {const row=getRow('conversations',id);if(!row)return;const selected=state.ui.conversationId===id;deleteConversation(id);if(selected){setUI({conversationId:null});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));}},
   connectors() {let id=state.ui.conversationId;if(!id){id=createConversation({title:'Connected workspace'}).id;setUI({conversationId:id});}openConnectorsDrawer({conversationId:id,conversationTitle:getRow('conversations',id)?.title});},
   async logout() { await signOut(); },
 });
