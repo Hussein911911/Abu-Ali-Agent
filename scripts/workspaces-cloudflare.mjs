@@ -11,9 +11,17 @@ let checks=0;const check=(label,ok)=>{assert.ok(ok,label);checks++;console.log('
 const A='11111111-1111-4111-8111-111111111111',B='22222222-2222-4222-8222-222222222222';
 store.setSession({user:{id:A},access_token:'fixture-a',expires_at:Date.now()+3600000});
 const old=store.createConversation({title:'Primary chat'}),project=store.createProject('Primary project');
-const profile=connectors.saveProfile({type:'github',name:'Primary repo',config:{oauth:true,authMode:'oauth',repo:'owner/primary'}}).profile;
+const profile=connectors.saveProfile({type:'github',name:'Primary repo',config:{oauth:true,authMode:'oauth',repo:'owner/primary',branch:'production'}}).profile;
 check('primary workspace retains existing history/projects',store.sortedRows('conversations')[0].id===old.id&&store.getRow('projects',project.id));
 check('workspace native target inherited by new chat',connectors.activeProfiles(store.createConversation().id).some(p=>p.id===profile.id));
+const sbProfile=connectors.saveProfile({type:'supabase',name:'Primary DB',config:{oauth:true,url:'https://fixture.supabase.co',projectRef:'fixture'},secrets:{anonKey:'sb_publishable_fixture'}}).profile;
+const cfProfile=connectors.saveProfile({type:'cloudflare',name:'Primary Pages',config:{serverSide:true,kind:'pages',project:'fixture-pages'}}).profile;
+const inheritedChat=store.createConversation();const inherited=connectors.activeProfiles(inheritedChat.id);
+check('ordinary chats inherit all three workspace connectors and safe target metadata',inherited.length===3&&inherited.find(p=>p.type==='github').config.branch==='production'&&inherited.some(p=>p.id===sbProfile.id)&&inherited.some(p=>p.id===cfProfile.id));
+const linkedProfile=connectors.saveProfile({type:'github',name:'Updated repo',config:{oauth:true,authMode:'oauth',repo:'owner/updated',branch:'main'},bindTo:inheritedChat.id});
+check('linking a connector retains other inherited workspace defaults',connectors.activeProfiles(inheritedChat.id).filter(p=>p.type==='github').length===1&&connectors.activeProfiles(inheritedChat.id).some(p=>p.id===sbProfile.id)&&connectors.activeProfiles(inheritedChat.id).some(p=>p.id===cfProfile.id));
+connectors.setBinding(inheritedChat.id,sbProfile.id,false);
+check('explicit chat opt-out stays respected',!connectors.activeProfiles(inheritedChat.id).some(p=>p.id===sbProfile.id));
 const child=store.createConversation();store.setSettings({handoffs:{[child.id]:{linkedChatId:old.id}}});
 check('linked chats inherit no authorization',connectors.activeProfiles(child.id).length===0);
 const second=store.createWorkspace('Second workspace');

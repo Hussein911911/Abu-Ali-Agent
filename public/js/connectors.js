@@ -281,7 +281,7 @@ export function saveProfile({ id, type, name, config = {}, secrets = {}, bindTo 
   const patch = { connectors: { profiles } };
   if (bindTo && !existing) {
     const bindings = { ...(connState().bindings || {}) };
-    bindings[bindTo] = [...new Set([...(bindings[bindTo] || []), profile.id])];
+    bindings[bindTo] = [...new Set([...bindingsFor(bindTo).filter(pid=>!(config.oauth||config.serverSide)||getProfile(pid)?.type!==type), profile.id])];
     patch.connectors.bindings = bindings;
   }
   if(config.oauth||config.serverSide){patch.connectors.workspaceBindings={...(connState().workspaceBindings||{}),[activeWorkspaceId()]:[...new Set([...(connState().workspaceBindings?.[activeWorkspaceId()]||[]).filter(pid=>getProfile(pid)?.type!==type),profile.id])]};}
