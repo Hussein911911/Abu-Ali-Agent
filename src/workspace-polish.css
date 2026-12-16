@@ -197,3 +197,4 @@ html[data-theme=light] .has-oauth :is(.studio-menu-toggle,.workspace-panel-toggl
 .has-oauth .composer-box .model-pill { grid-column:2; }
 .has-oauth .composer-box .send-btn { grid-column:3; }
 @media(max-width:759px) { .chat-artifact-panel { top:var(--topbar-h,52px); } }
+.response-provider { font-size:10px; color:var(--muted); overflow-wrap:anywhere; max-width:100%; }

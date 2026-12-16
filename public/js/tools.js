@@ -15,7 +15,7 @@ import { runtime } from './security.js';
  * exported separately so they can be unit-tested without network access.
  */
 import { state, setSettings } from './store.js';
-import { streamChat, visionAnalyze, modelsFor, taskModelFor, PROVIDERS, isGatewayAccessError } from './ai.js';
+import { streamChat, visionAnalyze, modelsFor, taskModelFor, PROVIDERS, isGatewayAccessError, retryableAutoError } from './ai.js';
 import { pushProject, readRepoFile, listRepoTree } from './github.js';
 import { uuid, nowISO } from './util.js';
 
@@ -50,9 +50,9 @@ function withTimeout(ms, external) {
   return { signal: combinedSignal(external, ctl.signal), done: () => clearTimeout(timer) };
 }
 
-/** Pick a code engine for tool-internal generation (Gemini → NVIDIA Qwen → OpenRouter → Groq). */
+/** Pick a code engine for tool-internal generation (NVIDIA Qwen → Gemini → OpenRouter → Groq). */
 export function codeEngine() {
-  for (const p of providerOrder(['gemini', 'nvidia', 'openrouter', 'groq'])) {
+  for (const p of providerOrder(['nvidia', 'gemini', 'openrouter', 'groq'])) {
     if (hasKey(p)) { const m = taskModelFor(p,'code'); if (m) return { provider: p, model: m }; }
   }
   return null;
@@ -60,19 +60,21 @@ export function codeEngine() {
 
 // Tool-internal streams are buffered, so retry only before any token arrives.
 async function streamToolCode(options, preferred) {
-  const candidates = [preferred, ...providerOrder(['gemini', 'nvidia', 'openrouter', 'groq'])
+  const candidates = [preferred, ...providerOrder(['nvidia', 'gemini', 'openrouter', 'groq'])
     .filter(p => p !== preferred.provider).map(provider => ({ provider, model: taskModelFor(provider,'code') }))];
   let lastError;
   for (const engine of candidates.filter(e => e.model)) {
     let started = false;
+    const attempt=withTimeout(20_000,options.signal);
     try {
-      const result = await streamChat({ ...options, ...engine, onToken: () => { started = true; } });
+      const result = await streamChat({ ...options, ...engine, signal:attempt.signal, onToken: () => { started = true; } });
       Object.assign(preferred, engine);
       return result;
     } catch (error) {
-      if (options.signal?.aborted || error?.name === 'AbortError' || started || isGatewayAccessError(error)) throw error;
-      lastError = error;
-    }
+      const failure=attempt.signal.aborted&&!options.signal?.aborted?Object.assign(new Error('Code provider timed out.'),{code:'TIMEOUT'}):error;
+      if (options.signal?.aborted || started || !retryableAutoError(failure)) throw failure;
+      lastError = failure;
+    } finally {attempt.done();}
   }
   throw lastError || new Error('No code engine available');
 }
@@ -143,7 +145,7 @@ export async function patchCodeTool({ request, files, engine, signal, onStatus }
   const eng = engine || codeEngine();
   if (!eng) return { ok: false, fallback: true, reason: 'NO_ENGINE', files };
   onStatus?.('editing', 'Patch');
-  const t = withTimeout(45_000, signal);
+  const t = withTimeout(95_000, signal);
   try {
     const { text } = await streamToolCode({
       provider: eng.provider, model: eng.model, system: PATCH_SYSTEM,
@@ -188,7 +190,7 @@ export async function fixPreviewErrorTool({ error, files, engine, signal, onStat
   const err = normalizePreviewError(error);
   if (!eng) return { ok: false, fallback: true, reason: 'NO_ENGINE', files, error: err };
   onStatus?.('inspecting', 'Fix');
-  const t = withTimeout(45_000, signal);
+  const t = withTimeout(95_000, signal);
   try {
     const { text } = await streamToolCode({
       provider: eng.provider, model: eng.model, system: FIX_SYSTEM,
@@ -377,25 +379,27 @@ export async function visionToUiTool({ imageDataUrl, request, signal, onStatus, 
   if (!eng) return { ok: false, error: 'NO_VISION', message: 'ماكو موديل رؤية متاح — أضف مفتاح Gemini أو Groq.' };
   if (!imageDataUrl) return { ok: false, error: 'NO_IMAGE' };
   onStatus?.('analyzing', 'Vision');
-  const t = withTimeout(40_000, signal);
+  const t = withTimeout(125_000, signal);
   try {
     let brief, lastError;
     for (const candidate of (provider?[{provider,model}]:visionEngines())) {
+      const attempt=withTimeout(40_000,t.signal);
       try {
         brief = await visionAnalyze({
           ...candidate, imageDataUrl, history: budgetTurns(history,{maxChars:16000,maxTurnChars:4000,maxTurns:20}), system: general?`Inspect the image carefully and answer the user accurately. State uncertainty; do not invent unseen details.
 ${RESPONSE_STYLE}
 ${CONTINUITY_INSTRUCTIONS}`:`${VISION_SYSTEM}
-${CONTINUITY_INSTRUCTIONS}`, signal: t.signal,
+${CONTINUITY_INSTRUCTIONS}`, signal: attempt.signal,
           prompt: general?clipContext(textContext(request||'Describe this image.'),8000):`Analyze this UI image and describe it for recreation as a responsive website.${request ? ` User note: ${clipContext(textContext(request),8000)}` : ''}`,
         });
         Object.assign(eng, candidate);
         lastError = null;
         break;
       } catch (error) {
-        if (t.signal.aborted || error?.name === 'AbortError' || isGatewayAccessError(error)) throw error;
-        lastError = error;
-      }
+        const failure=attempt.signal.aborted&&!t.signal.aborted?Object.assign(new Error('Vision provider timed out.'),{code:'TIMEOUT'}):error;
+        if (t.signal.aborted || !retryableAutoError(failure)) throw failure;
+        lastError = failure;
+      } finally {attempt.done();}
     }
     if (lastError) throw lastError;
     onStatus?.('working', 'Vision');

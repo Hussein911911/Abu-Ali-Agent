@@ -102,7 +102,7 @@ resolveStatus(Response.json({groq:true,gemini:false,openrouter:false}));await di
 check('send continues after authenticated discovery without local key',(await sending).text==='Server response');
 unavailableProvider='groq';access.resetProviderStatus();
 const fallback=await agent.agentStream({kind:'chat',system:'test',messages:[],onToken(){}});
-check('gateway missing-key error falls through to next server engine',fallback.engine.provider==='openrouter');
+check('gateway missing-key error falls through to next server engine',fallback.engine.provider==='gemini');
 unavailableProvider='gemini';
 const visionFallback=await tools.visionToUiTool({imageDataUrl:'data:image/png;base64,AAAA',request:'inspect'});
 check('vision tool retries next server provider with no discovery',visionFallback.ok && visionFallback.engine.provider==='groq');
@@ -217,16 +217,39 @@ globalThis.fetch=savedFetch;
 mode='ok';flags={groq:true,gemini:true,openrouter:true,nvidia:true};
 await access.refreshProviderStatus();
 check('NIM configured solely via ephemeral authenticated server metadata',access.serverProviderAvailable('nvidia')&&!store.state.settings.keys.nvidia);
-check('NIM coding is high priority fallback without replacing Gemini',agent.engineChain('code').map(e=>e.provider).join(',')==='gemini,nvidia,openrouter,groq'&&agent.engineChain('code')[1].model==='qwen/qwen2.5-coder-32b-instruct');
+check('NIM coder leads code with Gemini then OpenRouter fallback',agent.engineChain('code').map(e=>e.provider).join(',')==='nvidia,gemini,openrouter,groq'&&agent.engineChain('code')[0].model==='qwen/qwen2.5-coder-32b-instruct');
 check('NIM planning uses R1 and general uses Nemotron',agent.engineChain('plan')[0].model==='deepseek-ai/deepseek-r1'&&agent.engineChain('chat').find(e=>e.provider==='nvidia').model==='nvidia/llama-3.1-nemotron-70b-instruct');
 await ai.streamChat({provider:'nvidia',model:ai.taskModelFor('nvidia','code'),system:'test',messages:[{role:'user',content:'code'}],onToken(){}});
 check('NIM uses same-origin authenticated OpenAI stream without browser provider key',seenURL==='/api/ai/nvidia/chat/completions'&&!seenOptions.headers.has('X-Provider-Key')&&JSON.parse(seenOptions.body).stream===true);
 const reasoning=await agent.agentStream({kind:'chat',system:'test',messages:[{role:'user',content:'reason carefully step by step'}],onToken(){}});
 check('explicit complex reasoning routes automatically to NIM R1',reasoning.engine.provider==='nvidia'&&reasoning.engine.model==='deepseek-ai/deepseek-r1');
-unavailableProvider='gemini';const codeFallback=await agent.agentStream({kind:'code',system:'test',messages:[],onToken(){}});unavailableProvider='';
-check('Gemini outage falls back to NIM coder',codeFallback.engine.provider==='nvidia'&&codeFallback.engine.model.includes('coder'));
+unavailableProvider='nvidia';const codeFallback=await agent.agentStream({kind:'code',system:'test',messages:[],onToken(){}});unavailableProvider='';
+check('NIM outage falls back to Gemini coder',codeFallback.engine.provider==='gemini');
 unavailableProvider='nvidia';const reasonFallback=await agent.agentStream({kind:'reason',system:'test',messages:[],onToken(){}});unavailableProvider='';
-check('NIM outage falls back to existing providers',reasonFallback.engine.provider==='groq');
+check('NIM outage falls back to existing providers',reasonFallback.engine.provider==='gemini');
+check('task-aware chains honor requested ordering',agent.engineChain('chat').map(e=>e.provider).join(',')==='groq,gemini,openrouter,nvidia'&&agent.engineChain('reason').map(e=>e.provider).join(',')==='nvidia,gemini,openrouter,groq'&&agent.engineChain('context')[0].provider==='gemini');
+check('task classifier covers repo work architecture files and long context',agent.classifyTask({messages:[{role:'user',content:'Review this repo diff'}]})==='code'&&agent.classifyTask({messages:[{role:'user',content:'Plan the architecture'}]})==='reason'&&agent.classifyTask({messages:[{role:'user',content:'Analyze this file'}]})==='context'&&agent.classifyTask({messages:[{role:'user',content:'Summarize\nFile: notes.txt\nShort notes'}]})==='context'&&agent.classifyTask({messages:[{role:'user',content:'x'.repeat(25000)}]})==='context');
+const matrixFetch=globalThis.fetch;
+for(const kind of ['chat','code','reason','context'])for(const failure of [429,500,502,503,504,'TIMEOUT','NETWORK']){
+ const primary=agent.engineChain(kind)[0].provider;let attempts=[];
+ globalThis.fetch=async(url,options)=>{
+  if(!String(url).includes('/api/ai/'))return matrixFetch(url,options);
+  attempts.push(String(url));
+  if(String(url).includes('/api/ai/'+primary+'/')){
+   if(typeof failure==='string')throw Object.assign(new Error('private error must not surface'),{code:failure});
+   return Response.json({error:'PROVIDER_REQUEST_FAILED',upstreamStatus:failure},{status:failure===429?429:502});
+  }
+  return matrixFetch(url,options);
+ };
+ const response=await agent.agentStream({kind,system:'test',messages:[{role:'user',content:'hello'}],onToken(){}});
+ check(`${kind} ${failure} retries next eligible provider without duplicate answer`,response.text==='Server response'&&response.engine.fallback&&response.engine.provider===agent.engineChain(kind)[1].provider&&attempts.length===2);
+}
+globalThis.fetch=matrixFetch;
+check('daily chat uses requested fast Groq preset',agent.engineChain('chat')[0].model==='llama-3.3-70b-versatile');
+let manualAttempts=0;globalThis.fetch=async(url,options)=>{if(!String(url).includes('/api/ai/'))return matrixFetch(url,options);manualAttempts++;return Response.json({error:'PROVIDER_REQUEST_FAILED',upstreamStatus:429},{status:429});};
+await assert.rejects(ai.streamChat({provider:'groq',model:'llama-3.3-70b-versatile',system:'test',messages:[],onToken(){}}),e=>e.status===429);
+check('explicit manual provider is not silently rerouted',manualAttempts===1);globalThis.fetch=matrixFetch;
+check('non-transient payload errors and shared auth gates are not retryable',!agent.retryableAutoError({status:400})&&!agent.retryableAutoError({status:429,code:'AUTH_RATE_LIMITED'})&&!agent.retryableAutoError({status:503,code:'LIMITER_UNAVAILABLE'}));
 const nimSettingsCleanup=renderSettingsView(root);
 check('no NVIDIA browser key entry field',!root.querySelector('[data-provider="nvidia"] .provider-key'));
 nimSettingsCleanup();root.replaceChildren();

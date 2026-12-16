@@ -161,6 +161,18 @@ try{
   await page.locator('.back-to-chat').click();
   await page.reload();await page.waitForSelector('.composer-input');
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');
+  let autoRequests=[];
+  await page.route('**/api/ai/**',r=>{
+   autoRequests.push(r.request().url());assert.ok(!r.request().headers()['x-provider-key']);
+   if(r.request().url().includes('/ai/groq/'))return r.fulfill({status:429,json:{error:'PROVIDER_REQUEST_FAILED',upstreamStatus:429}});
+   return r.fulfill({contentType:'text/event-stream',body:'data: '+JSON.stringify({candidates:[{content:{parts:[{text:'Fallback fulfilled safely.'}]},finishReason:'STOP'}]})+'\n\n'});
+  });
+  await page.evaluate(async()=>{const s=await import('/js/store.js');s.setSettings({provider:'auto',model:'auto'});});
+  await page.locator('.composer-input').fill('Hello, how are you today?');await page.locator('.send-btn').click();
+  await page.waitForSelector('.response-provider');
+  assert.ok((await page.locator('.response-provider').last().textContent()).includes('Gemini'));
+  assert.ok(autoRequests.some(u=>u.includes('/ai/groq/'))&&autoRequests.some(u=>u.includes('/ai/gemini/')));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();
   const navText=await page.locator('.studio-nav-drawer').textContent();assert.ok(!navText.includes('Builder')&&!navText.includes('Image Studio')&&!navText.includes('البلد'));
   }

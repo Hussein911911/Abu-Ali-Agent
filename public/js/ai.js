@@ -151,8 +151,15 @@ export async function fetchModels(provider) {
 export function isGatewayAccessError(error) {
   return /^(?:AUTH_|SESSION_EXPIRED$|SIGN_IN_REQUIRED$|RATE_LIMITER_|LIMITER_)/.test(error?.code || '') || error?.code === 'RATE_LIMITED';
 }
+export function retryableAutoError(error){
+ if(isGatewayAccessError(error))return false;
+ const status=error?.upstreamStatus||error?.status;
+ if(status)return [401,403,404,408,429,500,502,503,504].includes(status);
+ return ['TIMEOUT','NETWORK','NO_KEY','PROVIDER_UNAVAILABLE'].includes(error?.code)||!error?.code;
+}
+
 async function apiError(res) {
-  let msg = '', code = '';
+  let msg = '', code = '', upstreamStatus;
   const explanations = {
     AUTH_UNAVAILABLE: 'تعذّر التحقق من الجلسة لدى Supabase؛ راجع حالة طلب التحقق أدناه.',
     AUTH_RATE_LIMITED: 'Supabase حدّد طلبات التحقق؛ انتظر دقيقة ثم جرّب مجدداً.',
@@ -176,6 +183,7 @@ async function apiError(res) {
   try {
     const j = await res.json();
     code = typeof j.error === 'string' ? j.error : '';
+    if(Number.isInteger(j.upstreamStatus))upstreamStatus=j.upstreamStatus;
     msg = (runtime.publicMode && Object.hasOwn(explanations, code) ? `${code}: ${explanations[code]}` : '') || (typeof j.error === 'string' ? j.error : j.error?.message) || j.error?.metadata?.raw || j.message || j.error_description || JSON.stringify(j);
     if (runtime.publicMode && j.service === 'supabase') msg += Number.isInteger(j.upstreamStatus) ? ` Supabase /auth/v1/user: HTTP ${j.upstreamStatus}.` : ' Supabase /auth/v1/user: no HTTP response.';
     if (runtime.publicMode && j.error === 'PROVIDER_REQUEST_FAILED') msg = `${j.provider}: upstream returned HTTP ${j.upstreamStatus}.`;
@@ -186,6 +194,7 @@ async function apiError(res) {
   const err = new Error(scrub(msg || `Request failed (${res.status})`, Object.values(state.settings.keys)));
   err.status = res.status;
   err.code = code;
+  if(upstreamStatus)err.upstreamStatus=upstreamStatus;
   return err;
 }
 
@@ -331,11 +340,16 @@ async function streamGemini({ key, model, system, messages, signal, onToken }) {
   const url = `${PROVIDERS.gemini.base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
   const contents = [];
   for (const m of messages) {
-    if (!m.content || !m.content.trim()) continue;
-    const role = m.role === 'assistant' ? 'model' : 'user';
-    const last = contents[contents.length - 1];
-    if (last && last.role === role) last.parts[0].text += `\n\n${m.content}`;
-    else contents.push({ role, parts: [{ text: m.content }] });
+    const parts=Array.isArray(m.content)?m.content.map(part=>{
+      if(part.type==='text')return {text:String(part.text||'')};
+      const data=part.image_url?.url;
+      if(part.type!=='image_url'||!validImageData(data))throw Object.assign(new Error('Invalid multimodal input.'),{code:'INVALID_PAYLOAD',status:400});
+      const comma=data.indexOf(',');return {inline_data:{mime_type:data.slice(5,comma).split(';')[0],data:data.slice(comma+1)}};
+    }):[{text:String(m.content||'')}];
+    if(!parts.length||parts.every(p=>p.text===''))continue;
+    const role=m.role==='assistant'?'model':'user';
+    const last=contents.at(-1);
+    if(last?.role===role)last.parts.push(...parts);else contents.push({role,parts});
   }
   // Gemini requires the conversation to start with a user turn.
   while (contents.length && contents[0].role !== 'user') contents.shift();

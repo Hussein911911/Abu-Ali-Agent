@@ -5,7 +5,7 @@ import { runtime } from './security.js';
  *
  * Groq is the PRIMARY engine / orchestrator: it plans, enhances prompts and
  * answers fast chat directly. Specialized work is delegated behind the scenes:
- *   • Web Builder / complex code  → Gemini, then OpenRouter, then Groq
+ *   • Coding / repo diffs          → NIM Qwen, Gemini, OpenRouter, Groq
  *   • Image generation            → the built-in Pollinations image tool
  * Every chain only contains providers the user has actually configured, and
  * falls back automatically on rate limits / missing keys / network errors so
@@ -13,7 +13,7 @@ import { runtime } from './security.js';
  */
 import { getHandoff } from './handoff.js';
 import { state, sessionEpoch } from './store.js';
-import { PROVIDERS, modelsFor, taskModelFor, streamChat, isGatewayAccessError } from './ai.js';
+import { PROVIDERS, modelsFor, taskModelFor, streamChat, isGatewayAccessError, retryableAutoError } from './ai.js';
 import {
   TOOLS, extractUrls, detectGithubAction, memoryTool, readUrlTool,
   visionToUiTool, githubTool, patchCodeTool,
@@ -46,6 +46,9 @@ export const configuredProviders = () => ['groq', 'gemini', 'openrouter', 'nvidi
 
 function pickModel(provider, kind) {
   if(provider==='nvidia')return taskModelFor(provider,kind);
+  if(kind==='vision'&&provider==='groq')return 'meta-llama/llama-4-scout-17b-16e-instruct';
+  if(kind==='vision'&&provider==='openrouter')return 'google/gemma-4-31b-it:free';
+  if(provider==='groq'&&kind==='chat')return 'llama-3.3-70b-versatile';
   const list = modelsFor(provider);
   if (kind === 'plan' && provider === 'groq') {
     return (list.find((m) => /20b/i.test(m.id)) || list[0])?.id;
@@ -55,11 +58,11 @@ function pickModel(provider, kind) {
 
 /**
  * Ordered engine chain for a task kind ('chat' | 'code' | 'plan').
- * Groq leads chat; Gemini leads code with NIM Qwen fallback. NIM R1
- * leads explicit deep reasoning/planning; existing engines remain fallbacks.
+ * Groq leads chat; NIM Qwen leads code with Gemini fallback. NIM R1
+ * leads deep reasoning, with Gemini/OpenRouter fallback. Gemini leads long context.
  */
 export function engineChain(kind = 'chat') {
-  const pref = kind === 'code' ? ['gemini', 'nvidia', 'openrouter', 'groq'] : (kind==='plan'||kind==='reason') ? ['nvidia','groq','openrouter','gemini'] : ['groq', 'openrouter', 'nvidia', 'gemini'];
+  const pref = kind === 'code' ? ['nvidia','gemini','openrouter','groq'] : (kind==='plan'||kind==='reason') ? ['nvidia','gemini','openrouter','groq'] : kind==='context'||kind==='vision' ? ['gemini','groq','openrouter'] : ['groq','gemini','openrouter','nvidia'];
   return providerOrder(pref).map((p) => ({ provider: p, model: pickModel(p, kind) })).filter((e) => e.model);
 }
 
@@ -135,6 +138,21 @@ export async function planAndEnhance({ kind, request, signal }) {
   }
 }
 
+export {retryableAutoError} from './ai.js';
+
+/** Task classification affects inference only, never connector authorization. */
+export function classifyTask({kind='chat',messages=[]}={}){
+ if(kind!=='chat')return kind;
+ const latest=messages.filter(m=>m.role==='user').at(-1)?.content;
+ if(messages.some(m=>Array.isArray(m.content)))return 'vision';
+ const text=typeof latest==='string'?latest:'';
+ if(/(?:^|\n)File:\s*\S/i.test(text))return 'context';
+ if(/(?:repo(?:sitory)?|pull request|diff|debug|refactor|patch|bug|code review|\b(?:coding|python|javascript|typescript|sql|function|unit tests?)\b|برمج|كود|مستودع|اصلح الكود|أصلح الكود)/i.test(text))return 'code';
+ if(/(?:deep reasoning|reason carefully|complex reasoning|step.by.step|prove\b|mathematical proof|architecture|architectural|planning|تفكير عميق|تحليل معمق|خطوة بخطوة|برهن|خطة مفصلة|معمارية|تخطيط)/i.test(text))return 'reason';
+ if(messages.reduce((n,m)=>n+(typeof m.content==='string'?m.content.length:0),0)>=24000||/(?:attached file|file content|document analysis|analy[sz]e (?:this |the )?(?:file|document|pdf)|حلل الملف|تحليل الملف|محتوى الملف)/i.test(text))return 'context';
+ return 'chat';
+}
+
 /* ---------------- streaming with automatic engine fallback ---------------- */
 
 /**
@@ -145,12 +163,13 @@ export async function planAndEnhance({ kind, request, signal }) {
  */
 export async function agentStream({ kind = 'chat', system, messages, signal, onStatus, onToken, onEngine }) {
   await ensureProviderAccess();
-  const latest=messages?.filter(m=>m.role==='user').at(-1)?.content;
-  if(kind==='chat'&&typeof latest==='string'&&/(deep reasoning|reason carefully|complex reasoning|step.by.step|prove\b|mathematical proof|تحليل معمق|تفكير عميق|خطوة بخطوة|برهن|خطة مفصلة)/i.test(latest))kind='reason';
+  kind=classifyTask({kind,messages});
   const chain = engineChain(kind);
   if (!chain.length) throw providerAccessError();
+  const epoch=sessionEpoch;
   let lastErr = null;
   for (let i = 0; i < chain.length; i++) {
+    if(epoch!==sessionEpoch||signal?.aborted)throw new DOMException('Stopped','AbortError');
     const { provider, model } = chain[i];
     let gotTokens = false;
     try {
@@ -160,11 +179,12 @@ export async function agentStream({ kind = 'chat', system, messages, signal, onS
         provider, model, system, messages, signal,
         onToken: (t) => { gotTokens = true; onToken?.(t); },
       });
-      return { ...res, engine: { provider, model } };
+      if(!res.text?.trim())throw new Error('Provider returned no answer.');
+      return { ...res, engine: { provider, model, fallback:i>0 } };
     } catch (err) {
       lastErr = err;
       // User abort, or text already streamed → do not retry (would duplicate).
-      if (signal?.aborted || err?.name === 'AbortError' || gotTokens || isGatewayAccessError(err)) throw err;
+      if (epoch!==sessionEpoch || signal?.aborted || err?.name === 'AbortError' || gotTokens || !retryableAutoError(err)) throw err;
       if (i < chain.length - 1) {
         onStatus?.('planning', 'Fallback');
         continue;
