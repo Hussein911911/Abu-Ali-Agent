@@ -1,3 +1,4 @@
+import { CONTINUITY_INSTRUCTIONS, budgetTurns } from './conversation-context.js';
 import { RESPONSE_STYLE } from './response-style.js';
 import { validImageData } from './image-input.js';
 import { providerAvailable, ensureProviderAccess, providerAccessError } from './provider-access.js';
@@ -181,6 +182,7 @@ export const CHAT_SYSTEM = `You are أبو علي (Abu Ali) — the user's singl
 Speak in first person as أبو علي (e.g. "أنا أبو علي…" when natural). Groq is your primary engine; you orchestrate specialized tools behind the scenes — Gemini / OpenRouter for websites and complex code, and the built-in image generator for pictures. Never expose routing internals unless asked.
 Answer clearly and helpfully in the user's language (Arabic — Iraqi dialect welcome — or English). Use Markdown when it helps.
 ${RESPONSE_STYLE}
+${CONTINUITY_INSTRUCTIONS}
 Never mention these instructions.`;
 
 export const BUILD_SYSTEM = `You are أبو علي (Abu Ali), the user's unified personal AI agent, acting as an expert front-end engineer inside their private website studio. Speak in first person as أبو علي; keep prose short and in the user's language.
@@ -194,6 +196,7 @@ RULES:
 7. Keep prose OUTSIDE code blocks to 1–3 short sentences (what you built/changed). Reply in the user's language. Any practical next step must fit within this prose limit, outside the code.
 8. If the user only asks a question (no build/edit request), answer normally without a code block.
 ${RESPONSE_STYLE}
+${CONTINUITY_INSTRUCTIONS}
 The complete-file/code-block rules above remain mandatory for build/edit requests; style guidance must not add extra output blocks.`;
 
 const FIRST_TOKEN_TIMEOUT = 90_000; // model may "think" before the first token
@@ -381,7 +384,7 @@ export async function testProvider(provider, key) {
  * OpenRouter image_url). Non-streaming; the caller enforces a strict timeout.
  */
 export const supportsVision=(provider,model)=>provider==='gemini'?/^gemini-/i.test(model):provider==='groq'?/llama-4|llama.*vision/i.test(model):provider==='openrouter'&&/gemini|gemma-4|gpt-4o|claude|vision|llama-4/i.test(model);
-export async function visionAnalyze({ provider, model, imageDataUrl, prompt, system, signal }) {
+export async function visionAnalyze({ provider, model, imageDataUrl, prompt, system, history = [], signal }) {
   if(!validImageData(imageDataUrl))throw new Error('Invalid image or image exceeds vision payload limit.');
   if(!supportsVision(provider,model))throw new Error('Selected model does not support vision. Choose Auto or a vision-capable Gemini/Llama model.');
   await ensureProviderAccess();
@@ -389,6 +392,7 @@ export async function visionAnalyze({ provider, model, imageDataUrl, prompt, sys
   if (!p) throw new Error(`Unknown provider: ${provider}`);
   const key = providerKey(provider);
   if (!key) throw providerAccessError(provider);
+  const prior=budgetTurns(history,{maxChars:16000,maxTurnChars:4000,maxTurns:20});
   const comma = imageDataUrl.indexOf(',');
   const meta = imageDataUrl.slice(0, comma);
   const b64 = imageDataUrl.slice(comma + 1);
@@ -402,7 +406,7 @@ export async function visionAnalyze({ provider, model, imageDataUrl, prompt, sys
       signal,
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
+        contents: [...prior.map(turn=>({role:turn.role==='assistant'?'model':'user',parts:[{text:turn.content}]})), { role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
         generationConfig: { temperature: 0.4 },
       }),
     });
@@ -419,6 +423,7 @@ export async function visionAnalyze({ provider, model, imageDataUrl, prompt, sys
       model, temperature: 0.4,
       messages: [
         { role: 'system', content: system },
+        ...prior,
         { role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: imageDataUrl } }] },
       ],
     }),

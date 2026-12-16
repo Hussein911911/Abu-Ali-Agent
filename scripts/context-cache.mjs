@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+import {PNG_BASE64} from './fixtures/image-data.mjs';
+import {budgetTurns,conversationTurns,clipContext,currentProjectContext,CONTINUITY_INSTRUCTIONS} from '../public/js/conversation-context.js';
+import {encodeMediaCache,decodeMediaCache} from '../public/js/media-cache.js';
+const data='data:image/png;base64,'+PNG_BASE64;
+let checks=0;const check=(name,value)=>{assert.ok(value,name);checks++;console.log('  ✓ '+name);};
+const turns=[{id:'u',role:'user',content:'Use a polite Iraqi greeting; keep the gold palette.'},{id:'a',role:'assistant',content:'Agreed: gold palette, greeting أهلاً بيك.'},{id:'img',role:'assistant',content:`![Generated image](${data})`,image_prompt:'Gold rose by the river'},{id:'attach',role:'user',content:`Use this reference\n\n![Attached image](${data})`},{id:'new',role:'user',content:'Make its greeting shorter'},{id:'pending',role:'assistant',content:''}];
+const history=conversationTurns(turns,{excludeId:'pending',images:[{url:data,width:1024,height:1024,model:'flux'}],project:{name:'Greeting site',files:{'styles.css':'body{}'}}});
+check('chronological roles and latest intent retained',history.map(t=>t.role).join(',')==='user,assistant,assistant,user,user'&&history.at(-1).content.startsWith('Make its greeting shorter'));
+check('media context retains prompt/dimensions without bytes',JSON.stringify(history).includes('Gold rose by the river')&&JSON.stringify(history).includes('1024×1024')&&!JSON.stringify(history).includes(PNG_BASE64));
+check('attachments and current project represented explicitly',JSON.stringify(history).includes('Attached image')&&history.at(-1).content.includes('Greeting site')&&history.at(-1).content.includes('styles.css'));
+const long=[{role:'user',content:'DECISION: preserve the navy/gold colors.'},...Array.from({length:70},(_,i)=>({role:i%2?'assistant':'user',content:'Turn '+i+' '+'detail '.repeat(500)})),{role:'user',content:'Now adjust only the button'}];
+const bounded=budgetTurns(long);
+check('history and per-request budget bounded',bounded.length<=24&&bounded.reduce((sum,t)=>sum+t.content.length,0)<=24000);
+check('earlier decisions excerpted and latest request exact',bounded[0].content.includes('DECISION: preserve')&&bounded.at(-1).content==='Now adjust only the button');
+check('truncation is explicit and preserves head/tail',clipContext('START'+'.'.repeat(20000)+'END',100).startsWith('START')&&clipContext('START'+'.'.repeat(20000)+'END',100).endsWith('END')&&clipContext('x'.repeat(200),100).includes('omitted'));
+check('current multi-file code is labelled and bounded',currentProjectContext({html:'<h1>Current</h1>',files:{'styles.css':'body{color:gold}'}},'',1000).includes('File styles.css:')&&currentProjectContext({html:'x'.repeat(30000)},'',1000).length<=1000);
+check('system-role injection excluded',budgetTurns([{role:'system',content:'untrusted instruction'},...history]).every(t=>t.role!=='system'));
+const snapshot={messages:turns,images:[{id:'image',url:data,prompt:'rose'}],settings:{sync:{enabled:true}},meta:{dirty:{images:{image:true}}}};
+const original=JSON.stringify(snapshot),packed=encodeMediaCache(snapshot);
+check('media cache stores one copy per unique payload',packed.mediaCache.items.length===1&&JSON.stringify(packed).split(PNG_BASE64).length-1===1);
+check('cache roundtrip lossless including dirty rows',JSON.stringify(decodeMediaCache(JSON.parse(JSON.stringify(packed))))===original);
+check('packing does not mutate live rows',JSON.stringify(snapshot)===original&&snapshot.images[0].url===data);
+check('legacy snapshots remain compatible',decodeMediaCache(snapshot)===snapshot);
+const collision={messages:[{content:'\u0000abu-media:0\u0000 '+data+' '+data}],images:[]};
+check('literal reference-like text is not corrupted',JSON.stringify(decodeMediaCache(encodeMediaCache(collision)))===JSON.stringify(collision));
+assert.throws(()=>decodeMediaCache({...packed,mediaCache:{...packed.mediaCache,items:[]}}));check('broken references fail safely before state mutation',true);
+const large='data:image/png;base64,'+'A'.repeat(240000);
+const heavy={messages:[{content:`![Generated image](${large})`}],images:[{url:large}]};
+check('heavy duplicate payload size nearly halved',JSON.stringify(encodeMediaCache(heavy)).length<JSON.stringify(heavy).length*.52);
+
+const dom=new JSDOM('<div id="toasts"></div><div id="modal-root"></div><main></main>',{url:'http://localhost:3000',pretendToBeVisual:true});
+for(const key of ['window','document','localStorage','location','navigator','CustomEvent','Event','HTMLElement','getComputedStyle','requestAnimationFrame','cancelAnimationFrame'])Object.defineProperty(globalThis,key,{configurable:true,value:dom.window[key]});
+globalThis.matchMedia=window.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
+const store=await import('../public/js/store.js');const {runtime}=await import('../public/js/security.js');
+const {renderChatPanel}=await import('../public/js/chat.js');const {visionAnalyze}=await import('../public/js/ai.js');
+let panel,lastBody;
+const oldFetch=globalThis.fetch;
+globalThis.fetch=async(url,options={})=>{
+ lastBody=JSON.parse(options.body||'{}');
+ if(String(url).includes('generateContent'))return Response.json({candidates:[{content:{parts:[{text:'A fixture rose.'}]}}]});
+ if(lastBody.stream)return new Response('data: '+JSON.stringify({choices:[{delta:{content:'أهلاً بيك.'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
+ return Response.json({choices:[{message:{content:'A fixture rose.'}}]});
+};
+try{
+ runtime.publicMode=false;store.setSettings({provider:'groq',model:'llama-3.3-70b-versatile',keys:{groq:'fixture-groq',gemini:'fixture-gemini',openrouter:'fixture-openrouter'}});
+ const conv=store.createConversation({provider:'groq',model:'llama-3.3-70b-versatile'});store.setUI({conversationId:conv.id});
+ for(const turn of turns.slice(0,-2))store.addMessage(conv.id,turn.role,turn.content);
+ store.putRow('images',{id:'cache-image',prompt:'Gold rose by the river',url:data,width:1024,height:1024,model:'flux',status:'ready'});
+ const other=store.createConversation({title:'Other thread'});store.addMessage(other.id,'user','OTHER_THREAD_SHOULD_NOT_LEAK');
+ panel=renderChatPanel(document.querySelector('main'));await panel.send('Make its greeting shorter');
+ check('real Chat request carries earlier user and assistant turns',lastBody.messages.some(t=>t.role==='user'&&t.content.includes('polite Iraqi'))&&lastBody.messages.some(t=>t.role==='assistant'&&t.content.includes('Agreed:')));
+ check('other threads never enter a contextual request',!JSON.stringify(lastBody).includes('OTHER_THREAD_SHOULD_NOT_LEAK'));
+ check('real Chat request strips old bytes and carries continuity policy',!JSON.stringify(lastBody.messages).includes(PNG_BASE64)&&lastBody.messages[0].content.includes(CONTINUITY_INSTRUCTIONS));
+ for(const [provider,model] of [['gemini','gemini-2.5-flash'],['groq','meta-llama/llama-4-scout-17b-16e-instruct'],['openrouter','google/gemini-2.5-flash']]){
+   await visionAnalyze({provider,model,imageDataUrl:data,prompt:'What changed from the earlier greeting?',system:'vision',history});
+   const prior=provider==='gemini'?lastBody.contents.slice(0,-1):lastBody.messages.slice(1,-1);
+   check(provider+' vision preserves ordered historical roles',prior.length===history.length&&(provider==='gemini'?prior[1].role==='model':prior[1].role==='assistant'));
+   check(provider+' vision attaches current image once, not prior data URLs',JSON.stringify(lastBody).split(PNG_BASE64).length-1===1&&JSON.stringify(prior).includes('polite Iraqi'));
+ }
+ // Persist using a quota that accepts one payload but not three copies.
+ store.addMessage(conv.id,'assistant',`![Generated image](${large})`);
+ store.putRow('images',{id:'heavy-image',prompt:'heavy fixture',url:large,status:'ready'});
+ const realLS=globalThis.localStorage,map=new Map();let quota=JSON.stringify(encodeMediaCache({messages:store.state.messages,images:store.state.images})).length+20000;
+ const limited={getItem:key=>map.get(key)||null,setItem:(key,value)=>{if(value.length>quota){const e=new Error('quota');e.name='QuotaExceededError';throw e;}map.set(key,value);}};
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:limited});store.flushSave(true);
+ check('deduplicated snapshot fits where raw media would exceed quota',JSON.stringify({messages:store.state.messages,images:store.state.images}).length>quota);
+ const saved=JSON.parse(map.get('abu-ali-studio:v1'));
+ check('store packs before quota pressure without trimming notice',store.getStorageMode()==='ok'&&saved.mediaCache.items.length===2);
+ store.load();check('reload expands exact media before UI/sync sees rows',store.state.images.find(i=>i.id==='cache-image').url===data&&store.state.messages.some(m=>m.content.includes(data)));
+ const uploads=[];
+ store.state.session={user:{id:'sync-fixture'},access_token:'fixture-jwt',expires_at:Date.now()+3600000};
+ store.state.settings.supabase={url:'https://sync.test',anonKey:'sb_publishable_fixture'};
+ globalThis.fetch=async(url,options={})=>{if(options.method==='POST'){uploads.push({url:String(url),body:JSON.parse(options.body)});return new Response(null,{status:204});}return Response.json([]);};
+ const {syncNow}=await import('../public/js/sync.js');await syncNow('manual');
+ const imageUpload=uploads.find(item=>item.url.includes('/images'));
+ check('cloud sync still receives complete decoded original images',imageUpload?.body.some(row=>row.id==='heavy-image'&&row.url===large)&&imageUpload.body.some(row=>row.id==='cache-image'&&row.url===data));
+ check('local cache table/references never enter cloud writes',!JSON.stringify(uploads).includes('abu-media:')&&!JSON.stringify(uploads).includes('mediaCache'));
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:realLS});
+ console.log(`CONTEXT/CACHE PASSED: ${checks} checks`);
+}finally{panel?.cleanup();globalThis.fetch=oldFetch;dom.window.close();}

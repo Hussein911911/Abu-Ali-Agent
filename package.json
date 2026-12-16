@@ -20,6 +20,7 @@
     "test:oauth-ui": "node scripts/oauth-ui.mjs",
     "test:connection-cards": "node scripts/connection-cards.mjs",
     "test:media": "node scripts/media.mjs",
+    "test:context-cache": "node scripts/context-cache.mjs",
     "test:fresh-start": "node scripts/fresh-start.mjs",
     "test:media-cues": "node scripts/media-cues.mjs",
     "test:image-actions": "node scripts/image-actions.mjs",

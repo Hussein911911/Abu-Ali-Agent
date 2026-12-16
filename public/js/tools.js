@@ -1,3 +1,4 @@
+import { CONTINUITY_INSTRUCTIONS, budgetTurns, clipContext, textContext } from './conversation-context.js';
 import { RESPONSE_STYLE } from './response-style.js';
 import { providerAvailable, providerOrder, ensureProviderAccess } from './provider-access.js';
 import { runtime } from './security.js';
@@ -371,7 +372,7 @@ function visionEngines() {
 }
 export function visionEngine() { return visionEngines()[0] || null; }
 
-export async function visionToUiTool({ imageDataUrl, request, signal, onStatus, general=false, provider, model }) {
+export async function visionToUiTool({ imageDataUrl, request, signal, onStatus, general=false,history=[], provider, model }) {
   await ensureProviderAccess();
   const eng = provider?{provider,model}:visionEngine();
   if (!eng) return { ok: false, error: 'NO_VISION', message: 'ماكو موديل رؤية متاح — أضف مفتاح Gemini أو Groq.' };
@@ -383,9 +384,11 @@ export async function visionToUiTool({ imageDataUrl, request, signal, onStatus, 
     for (const candidate of (provider?[{provider,model}]:visionEngines())) {
       try {
         brief = await visionAnalyze({
-          ...candidate, imageDataUrl, system: general?`Inspect the image carefully and answer the user accurately. State uncertainty; do not invent unseen details.
-${RESPONSE_STYLE}`:VISION_SYSTEM, signal: t.signal,
-          prompt: general?(request||'Describe this image.'):`Analyze this UI image and describe it for recreation as a responsive website.${request ? ` User note: ${request}` : ''}`,
+          ...candidate, imageDataUrl, history: budgetTurns(history,{maxChars:16000,maxTurnChars:4000,maxTurns:20}), system: general?`Inspect the image carefully and answer the user accurately. State uncertainty; do not invent unseen details.
+${RESPONSE_STYLE}
+${CONTINUITY_INSTRUCTIONS}`:`${VISION_SYSTEM}
+${CONTINUITY_INSTRUCTIONS}`, signal: t.signal,
+          prompt: general?clipContext(textContext(request||'Describe this image.'),8000):`Analyze this UI image and describe it for recreation as a responsive website.${request ? ` User note: ${clipContext(textContext(request),8000)}` : ''}`,
         });
         Object.assign(eng, candidate);
         lastError = null;
