@@ -30,7 +30,8 @@
     "test:nvidia": "node scripts/nvidia.mjs",
     "test:markdown-layout": "node scripts/markdown-layout.mjs",
     "test:cloudflare-ui": "node scripts/cloudflare-ui.mjs",
-    "test:workspace-rules": "node scripts/workspace-rules.mjs"
+    "test:workspace-rules": "node scripts/workspace-rules.mjs",
+    "test:quick-commands": "node scripts/quick-commands.mjs"
   },
   "engines": {
     "node": ">=18"
