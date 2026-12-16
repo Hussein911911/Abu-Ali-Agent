@@ -46,7 +46,7 @@ const env={SUPABASE_URL:'https://auth.test',SUPABASE_ANON_KEY:'sb_publishable_st
 const serverToken='CF_server_environment_fixture_12345678901234567890',rotatedToken='CF_rotated_environment_fixture_12345678901234567890';
 const token='CF_fixture_very_scoped_token_12345678901234567890';
 const accountId='a'.repeat(32),deploymentId='33333333-3333-4333-8333-333333333333';
-let uid=A,calls=[],cfFail=false;const originalFetch=globalThis.fetch;
+let uid=A,calls=[],cfFail=false,cfFailures={};const originalFetch=globalThis.fetch;
 const response=result=>Response.json({success:true,result});
 globalThis.fetch=async(input,options={})=>{
  const url=new URL(input);calls.push({url:url.href,method:options.method||'GET',auth:options.headers?.Authorization,body:options.body});
@@ -66,6 +66,12 @@ globalThis.fetch=async(input,options={})=>{
  }
  if(url.origin==='https://api.cloudflare.com'){
   assert.ok([token,serverToken,rotatedToken].some(value=>options.headers.Authorization==='Bearer '+value));
+  const failure=cfFailures[url.pathname.endsWith('/pages/projects')?'pages':url.pathname.endsWith('/workers/scripts')?'workers':''];
+  if(failure==='network')throw new TypeError(token);
+  if(failure==='timeout')throw Object.assign(new Error(token),{name:'TimeoutError'});
+  if(failure==='shape')return response({unexpected:token});
+  if(failure==='invalid')return new Response('not-json '+token);
+  if(typeof failure==='number')return Response.json({errors:[{message:token}]},{status:failure});
   if(cfFail)return Response.json({success:false,errors:[{message:token}]},{status:403});
   if(url.pathname.endsWith('/accounts'))return response([{id:accountId,name:'Fixture account'}]);
   if(url.pathname.endsWith('/tokens/verify'))return response({status:'active'});
@@ -144,6 +150,16 @@ try{
  check('account can be selected with environment token and no client token',(await request('connect',{accountId})).ok);
  await request('select',{kind:'worker',name:'studio-worker'});
  check('environment Worker selection stays read-only',(await request('prepare',{action:'trigger_deployment',params:{project:'studio-worker'}})).status===403);
+ cfFailures={pages:500};let diagnosticResponse=await request('resources');let diagnostics=await diagnosticResponse.json();
+ check('partial upstream 500 is not mislabeled as permission failure',diagnosticResponse.ok&&diagnostics.resourceErrors[0].code==='CLOUDFLARE_API_FAILED'&&diagnostics.resourceErrors[0].upstreamStatus===500&&!JSON.stringify(diagnostics).includes(token));
+ cfFailures={pages:403,workers:500};diagnosticResponse=await request('resources');diagnostics=await diagnosticResponse.json();
+ check('mixed total failure retains per-resource permission and service status',diagnosticResponse.status===502&&diagnostics.resourceErrors[0].upstreamStatus===403&&diagnostics.resourceErrors[1].upstreamStatus===500);
+ cfFailures={pages:429,workers:429};diagnosticResponse=await request('resources');diagnostics=await diagnosticResponse.json();
+ check('throttling remains 429 with safe reason',diagnosticResponse.status===429&&diagnostics.resourceErrors.every(e=>e.code==='CLOUDFLARE_RATE_LIMITED'&&e.upstreamStatus===429));
+ cfFailures={pages:'timeout',workers:'network'};diagnosticResponse=await request('resources');diagnostics=await diagnosticResponse.json();
+ check('network/timeout do not invent upstream HTTP status or expose exception',diagnosticResponse.status===502&&diagnostics.resourceErrors[0].code==='CLOUDFLARE_TIMEOUT'&&diagnostics.resourceErrors[1].code==='CLOUDFLARE_UNAVAILABLE'&&!diagnostics.resourceErrors.some(e=>'upstreamStatus' in e)&&!JSON.stringify(diagnostics).includes(token));
+ cfFailures={pages:'invalid'};diagnostics=await (await request('resources')).json();
+ check('malformed upstream payload has explicit sanitized diagnosis',diagnostics.resourceErrors[0].code==='CLOUDFLARE_INVALID_RESPONSE'&&!JSON.stringify(diagnostics).includes(token));cfFailures={pages:'shape'};diagnostics=await (await request('resources')).json();check('non-list resource payload is safely diagnosed per resource',diagnostics.resourceErrors[0].code==='CLOUDFLARE_INVALID_RESPONSE'&&!JSON.stringify(diagnostics).includes(token));cfFailures={};
  delete env.CLOUDFLARE_API_TOKEN;
  check('removing environment token disconnects environment marker instead of reusing saved secret',!(await (await request('status')).json()).connected);
  env.CLOUDFLARE_API_TOKEN='a'.repeat(37);check('global API key cannot be used through environment fallback',(await request('status')).status===503);
