@@ -1024,3 +1024,18 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 .workflow-actions { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .closed-loop-card button, .closed-loop-card a { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .workflow-stop { margin-top: 6px; }
+
+/* Compact public activity facts, never internal traces or private reasoning. */
+.msg-activity:empty { display: none; }
+.activity-steps { min-width: 0; max-width: 100%; margin: 0 0 10px; font-size: 12px; overflow-wrap: anywhere; }
+.activity-intent { margin: 0 0 6px; color: var(--muted); line-height: 1.6; }
+.activity-step { border-inline-start: 2px solid var(--border2); padding: 4px 9px; margin: 3px 0; min-width: 0; max-width: 100%; }
+.activity-step summary { cursor: pointer; overflow-wrap: anywhere; line-height: 1.6; }
+.activity-step p { margin: 5px 0; opacity: .8; white-space: normal; }
+.activity-step b { display: inline-block; font-family: var(--mono); font-size: 11px; }
+.background-jobs { flex: 0 0 auto; padding: 6px 12px; max-height: 130px; overflow: auto; min-width: 0; border-top: 1px solid var(--border); }
+.background-jobs[hidden] { display: none; }
+.background-jobs p { margin: 0 0 5px; font-size: 10px; color: var(--muted); overflow-wrap: anywhere; }
+.background-job { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 2px; padding: 5px 8px; max-width: 100%; border: 1px solid var(--border2); border-radius: 12px; font-size: 11px; overflow-wrap: anywhere; }
+.background-job button { background: var(--panel2); color: inherit; border: 1px solid var(--border); border-radius: 7px; padding: 3px 6px; cursor: pointer; white-space: normal; }
+.background-dispatch { align-self: flex-start; max-width: 100%; margin: 4px 0; font-size: 11px; white-space: normal; }

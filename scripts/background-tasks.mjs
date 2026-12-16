@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {createTaskQueue} from '../public/js/task-queue.js';
+let checks=0;const check=(label,value)=>{assert.ok(value,label);checks++;console.log(' ✓ '+label);};
+const tick=()=>new Promise(r=>setTimeout(r,15));const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
+let scope='owner:workspace',active=0,peak=0,completed=0;const release=deferred();const queue=createTaskQueue({scope:()=>scope,maxPending:2,maxHistory:2});
+const run=async()=>{active++;peak=Math.max(peak,active);await release.promise;active--;return 'private result';};
+const first=queue.enqueue({kind:'code',messageId:'one',run,complete:()=>completed++});await tick();
+const second=queue.enqueue({messageId:'two',run,complete:()=>completed++});queue.enqueue({messageId:'three',run,complete:()=>completed++});assert.throws(()=>queue.enqueue({run}));
+check('one running job and bounded waiting queue',queue.snapshot().filter(j=>j.status==='running').length===1&&queue.snapshot().filter(j=>j.status==='queued').length===2);
+queue.cancel(second);queue.cancel(first);check('cancel is visible immediately',queue.snapshot().filter(j=>j.status==='cancelled').length===2);
+release.resolve();await tick();check('cancelled queued job never runs; ignored abort cannot post result',completed===1&&peak===1);
+check('public task snapshots contain no prompts callbacks or results',queue.snapshot().every(j=>Object.keys(j).sort().join()==='id,kind,messageId,status')&&!JSON.stringify(queue.snapshot()).includes('private'));
+const stale=deferred();queue.enqueue({run:()=>stale.promise,complete:()=>completed++});await tick();scope='other';queue.invalidate();stale.resolve();await tick();check('scope invalidation suppresses stale completion and clears visible history',completed===1&&queue.snapshot().length===0);
+
+const {JSDOM}=await import('jsdom');const dom=new JSDOM('<main></main>',{url:'https://studio.test',pretendToBeVisual:true});for(const key of ['window','document','localStorage','location','navigator','CustomEvent','Event','HTMLElement','requestAnimationFrame','cancelAnimationFrame','getComputedStyle'])Object.defineProperty(globalThis,key,{configurable:true,value:dom.window[key]});
+const s=await import('../public/js/store.js');const {runtime}=await import('../public/js/security.js');const {backgroundTasks,submitBackground}=await import('../public/js/background-tasks.js');const {activityHTML,beginActivity,activityStep,draftStats}=await import('../public/js/activity.js');
+runtime.publicMode=true;runtime.serverSupabase={url:'https://auth.test',key:'sb_publishable_fixture'};runtime.serverProviders=['groq','gemini','nvidia'];s.setSession({user:{id:'background-owner'},access_token:'fixture-jwt',expires_at:Date.now()+3600000});s.setSettings({provider:'auto',model:'auto',workspaceRules:{}});
+const {saveWorkspaceRules}=await import('../public/js/workspace-rules-context.js');saveWorkspaceRules('BG_SAFE_RULE');
+let calls=[],pending=deferred(),backgroundResult='Background analysis complete.';const response=text=>new Response('data: '+JSON.stringify({choices:[{delta:{content:text},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
+globalThis.fetch=async(url,options={})=>{calls.push({url:String(url),options});if(String(url).includes('/api/providers/status'))return Response.json({groq:true,gemini:true,nvidia:true});if(String(url).includes('/api/ai/')){if(String(url).includes('/nvidia/'))await pending.promise;return response(String(url).includes('/nvidia/')?backgroundResult:'Foreground answer.');}throw new Error('Unexpected fixture request');};
+const {renderChatPanel}=await import('../public/js/chat.js');const root=document.querySelector('main');let panel=renderChatPanel(root);
+try{
+ await panel.send('/background /plan architecture');await tick();check('background planning returns control while specialized provider is pending',backgroundTasks.snapshot().some(j=>j.status==='running')&&!root.querySelector('.send-btn').classList.contains('stopping')&&calls.some(c=>c.url.includes('/nvidia/')));
+ await panel.send('Hello, how are you?');check('foreground question finishes before background job',root.textContent.includes('Foreground answer.')&&backgroundTasks.snapshot().some(j=>j.status==='running'));
+ check('Arabic intent and collapsible activity rendered in message stream',!!root.querySelector('.messages .activity-intent')&&!!root.querySelector('.messages details.activity-step'));
+ pending.resolve();await tick();await tick();check('completion posts clear result in original conversation',s.messagesFor(panel.getConversation().id).some(m=>m.content.includes('تم — وهاي النتيجة')&&m.content.includes('Background analysis complete.')));
+ check('background and foreground never dispatch connector writes',calls.every(c=>! /prepare|confirm|execute/.test(c.url)));
+ check('active Workspace Rules reach background and foreground inference',calls.filter(c=>c.url.includes('/api/ai/')).every(c=>JSON.parse(c.options.body).messages[0].content.includes('BG_SAFE_RULE')));
+ const chat=panel.getConversation();pending=deferred();const job=submitBackground({text:'/plan architecture',conversationId:chat.id});await tick();backgroundTasks.cancel(job);pending.resolve();await tick();check('running inference cancellation posts stopped state not late completion',s.getRow('messages',backgroundTasks.snapshot().find(j=>j.id===job).messageId).content.startsWith('أبو علي: توقفت'));
+ const before=calls.length;submitBackground({text:'hello manual',conversationId:chat.id,provider:'gemini',model:'gemini-2.5-flash'});await tick();check('explicit manual provider is not silently rerouted',calls.slice(before).some(c=>c.url.includes('/gemini/')));
+ backgroundResult='token=ghp_secretfixture 192.0.2.1 '+ 'x'.repeat(3200);pending=deferred();const redactedJob=submitBackground({text:'/plan architecture',conversationId:chat.id});await tick();pending.resolve();await tick();const redacted=s.getRow('messages',backgroundTasks.snapshot().find(j=>j.id===redactedJob).messageId).content;
+ check('full proposal text retained while tokens and raw IPs are redacted',redacted.length>3000&&!redacted.includes('ghp_secretfixture')&&!redacted.includes('192.0.2.1'));
+ backgroundResult='Background analysis complete.';
+ pending=deferred();submitBackground({text:'/plan architecture',conversationId:chat.id});await tick();const oldMessages=s.messagesFor(chat.id).map(m=>m.content);s.createWorkspace('Other');pending.resolve();await tick();check('workspace switch cancels jobs without exposing old results',backgroundTasks.snapshot().length===0&&!s.getRow('conversations',chat.id));s.switchWorkspace('primary');check('old task cannot finish into a returning workspace',!s.messagesFor(chat.id).at(-1).content.includes('تم — وهاي النتيجة'));
+ beginActivity('safe');activityStep('safe','Bearer secret raw trace');activityStep('safe','draft',{added:4,removed:2,files:1});check('activity uses fixed catalog and numeric deltas only',!activityHTML('safe').includes('secret')&&activityHTML('safe').includes('+4 −2'));
+ check('proposal line counters are computed from actual files',JSON.stringify(draftStats({'index.html':'one\ntwo'},{'index.html':'one\nnew\nthree'}))===JSON.stringify({added:2,removed:1,files:1}));
+ check('UI states Pages has no persistent shell and external runners are required',root.textContent.includes('CLI/tests تحتاج GitHub Actions'));
+ pending=deferred();const refreshJob=submitBackground({text:'/plan architecture',conversationId:chat.id});await tick();s.setSession({...s.state.session,access_token:'refreshed-fixture-jwt'});check('same-owner token refresh does not cancel background tasks',backgroundTasks.snapshot().some(j=>j.id===refreshJob&&j.status==='running'));pending.resolve();await tick();check('same-owner refreshed task can complete',backgroundTasks.snapshot().find(j=>j.id===refreshJob)?.status==='done');
+ console.log(`BACKGROUND TASKS PASSED: ${checks} checks`);
+}finally{backgroundTasks.invalidate();panel.cleanup();dom.window.close();}

@@ -33,7 +33,8 @@
     "test:workspace-rules": "node scripts/workspace-rules.mjs",
     "test:quick-commands": "node scripts/quick-commands.mjs",
     "test:api-rate-limiter": "node scripts/api-rate-limiter.mjs",
-    "test:closed-loop": "node scripts/closed-loop.mjs"
+    "test:closed-loop": "node scripts/closed-loop.mjs",
+    "test:background-tasks": "node scripts/background-tasks.mjs"
   },
   "engines": {
     "node": ">=18"

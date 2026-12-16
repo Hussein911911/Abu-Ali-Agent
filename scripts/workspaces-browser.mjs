@@ -64,7 +64,7 @@ try{
   await page.evaluate(()=>window.AbuAliOAuth.renameWorkspace(window.AbuAliOAuth.workspaces().activeId,'Renamed mobile workspace'));
   await page.waitForFunction(()=>document.querySelector('.workspace-active-name')?.textContent.includes('Renamed mobile workspace'));
   await page.locator('.composer-add').click();
-  const menu=page.locator('.composer-quick-menu');assert.deepEqual(await menu.locator('button').allTextContents(),['خط أنابيب التنفيذ المغلق','Connections / الربط','Supabase','GitHub','Cloudflare','Attach image or file / إرفاق ملف','ربط السياق']);
+  const menu=page.locator('.composer-quick-menu');assert.deepEqual(await menu.locator('button').allTextContents(),['مهمة بالخلفية','خط أنابيب التنفيذ المغلق','Connections / الربط','Supabase','GitHub','Cloudflare','Attach image or file / إرفاق ملف','ربط السياق']);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await menu.getByRole('button',{name:'Cloudflare',exact:true}).click();
   await page.waitForSelector('.cf-connection-dialog .cf-primary:not(:disabled)');
