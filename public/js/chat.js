@@ -1,3 +1,4 @@
+import {mountClosedLoop} from './closed-loop.js';
 import {mountQuickCommands,parseQuickCommand,quickCommandPrompt,quickCommandContext} from './quick-commands.js';
 import {mountChatPreview} from './chat-preview.js';
 import { conversationTurns, budgetTurns, currentProjectContext, quotedThread, clipContext, textContext } from './conversation-context.js';
@@ -141,6 +142,7 @@ export function renderChatPanel(root, opts = {}) {
 
       </div>
       <div class="messages" aria-live="polite"></div>
+      <div class="closed-loop-host" hidden></div>
       <div class="agent-status" hidden dir="rtl" aria-live="polite">
         <span class="spinner"></span>
         <span class="agent-status-text"></span>
@@ -258,11 +260,18 @@ export function renderChatPanel(root, opts = {}) {
 
   });
 
+  let closedLoop=null;
+  function openClosedLoop(){
+    if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}
+    closedLoop?.cleanup();const host=root.querySelector('.closed-loop-host');host.hidden=false;
+    closedLoop=mountClosedLoop(host,{conversationId:()=>conv?.id,project:()=>getRow('projects',opts.projectId||getRow('conversations',conv?.id)?.project_id),cancelConfirm:()=>resolveConnectorConfirm(false),confirm:details=>confirmConnectorAction({...details,description:details.description+' — دمج PR قد يبدأ نشر Pages تلقائياً.'}),draft:text=>{input.value=text;autosize();input.focus();}});
+  }
+  offs.push(()=>closedLoop?.cleanup());
   /* ---------- connectors: per-conversation button + drawer ---------- */
 
   root.querySelector('.composer-add').addEventListener('click',e=>{
     const menu=document.createElement('div');menu.className='composer-quick-menu';
-    [['Connections / الربط',()=>root.querySelector('.conn-btn').click()],['Supabase',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:conv?.id}}))],['GitHub',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:conv?.id}}))],['Cloudflare',()=>openCloudflare()],['Attach image or file / إرفاق ملف',()=>attachInput.click()],['ربط السياق',()=>root.querySelector('.handoff-btn').click()]].forEach(([label,run])=>{const button=document.createElement('button');button.textContent=label;button.onclick=()=>{closePopovers();run();};menu.append(button);});popover(e.currentTarget,menu,{width:240});
+    [['خط أنابيب التنفيذ المغلق',()=>openClosedLoop()],['Connections / الربط',()=>root.querySelector('.conn-btn').click()],['Supabase',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:conv?.id}}))],['GitHub',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:conv?.id}}))],['Cloudflare',()=>openCloudflare()],['Attach image or file / إرفاق ملف',()=>attachInput.click()],['ربط السياق',()=>root.querySelector('.handoff-btn').click()]].forEach(([label,run])=>{const button=document.createElement('button');button.textContent=label;button.onclick=()=>{closePopovers();run();};menu.append(button);});popover(e.currentTarget,menu,{width:240});
   });
   const connBtn = root.querySelector('.conn-btn');
   const connBadge = root.querySelector('.conn-badge');
@@ -302,12 +311,14 @@ export function renderChatPanel(root, opts = {}) {
     connConfirmBar.hidden = true;
     const fn = pendingConfirm;
     pendingConfirm = null;
+    if(fn&&!value)closedLoop?.declined();
     fn?.(value);
   }
   root.querySelector('.conn-confirm-yes').addEventListener('click', () => resolveConnectorConfirm(true));
   root.querySelector('.conn-confirm-no').addEventListener('click', () => resolveConnectorConfirm(false));
   /** Shows the banner and resolves true/false on the user's single tap. */
-  function confirmConnectorAction({ description, appName }) {
+  function confirmConnectorAction({ description, appName, type }) {
+    if(['github','cloudflare'].includes(type)){if(!closedLoop)openClosedLoop();closedLoop.waiting();}
     resolveConnectorConfirm(false); // never stack two confirmations
     connConfirmText.textContent = `أبو علي يريد إجراءً خارجياً عبر ${appName}: ${description}`;
     connConfirmBar.hidden = false;
@@ -617,6 +628,7 @@ export function renderChatPanel(root, opts = {}) {
   async function send(rawText, forceImage = false) {
     if(attaching){showError('Wait for the image to attach. / انتظر تحميل الصورة.');return;}
     let text = (rawText ?? input.value).trim()||(attachment?'Describe this image. / صف هذه الصورة.':'');
+    if(/^\/workflow\s*$/i.test(text)){if(!streaming){input.value='';openClosedLoop();}return;}
     const command=parseQuickCommand(text);if(command)text=quickCommandPrompt(command);
     if (!text || streaming) return;
     if (!conv) {
@@ -641,6 +653,7 @@ export function renderChatPanel(root, opts = {}) {
     const { provider, model } = currentProviderModel();
     const isAuto = provider === AUTO;
     const intent=forceImage?'image':routeRequest(text,mode);
+    if(!command&&(intent==='code'||/(?:deploy|نشر|pull request|طلب دمج)/i.test(text)))openClosedLoop();
     const route = command?'chat':intent==='image'?'image':sentImage?(mode==='build'?'code':'chat'):isAuto?intent:(mode==='build'?'code':'chat');
     if(route==='code')emitBuildStatus('streaming');
     else actionCard.hidden=true;
@@ -738,6 +751,8 @@ export function renderChatPanel(root, opts = {}) {
           patchRow('messages', assistant.id, { content: acc });
           emitBuildStatus('stopped');
         } else if (cr?.ok && cr.write) {
+          // Observe completed writes; adoption never repeats a provider write.
+          if(['github','cloudflare'].includes(cr.type)){if(!closedLoop)openClosedLoop();void closedLoop.adopt(cr);}
           // External write/deploy executed after one-tap confirmation.
           acc = `أنا أبو علي — نفذت الإجراء عبر ${cr.name} ✓\n\n${cr.summary}`;
           patchRow('messages', assistant.id, { content: acc });

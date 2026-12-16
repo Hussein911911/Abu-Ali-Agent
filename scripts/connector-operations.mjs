@@ -49,7 +49,7 @@ try{
  check('expired and overlong ledger insert rejected',!await rpc({p_jti:crypto.randomUUID(),p_expires_at:new Date(Date.now()-1000).toISOString()})&&!await rpc({p_jti:crypto.randomUUID(),p_expires_at:new Date(Date.now()+600000).toISOString()}));
  await db.exec('SET ROLE anon');await assert.rejects(()=>rpc({p_jti:nonce,p_expires_at:expiry}));check('anonymous RPC denied',true);await db.exec('SET ROLE authenticated');
  await db.exec("SET request.jwt.claim.sub='22222222-2222-4222-8222-222222222222'");check('spent ledger isolated by authenticated owner',await rpc({p_jti:nonce,p_expires_at:expiry}));await db.exec("SET request.jwt.claim.sub='11111111-1111-4111-8111-111111111111'");
- const upstreamCalls=[];let matchIds=[{id:5}],health='ACTIVE_HEALTHY',partial=false,storeDown=false;
+ const upstreamCalls=[];let matchIds=[{id:5}],health='ACTIVE_HEALTHY',partial=false,storeDown=false,head='a'.repeat(40),prBase='main',prRepo='o/r';
  const upstream=async(url,opts={})=>{
   upstreamCalls.push({url,opts});
   if(url.startsWith('https://studio-auth.test/rest/v1/rpc/')){assert.equal(opts.headers.Authorization,'Bearer studio-jwt');assert.equal(opts.headers.apikey,'sb_publishable_studio');return storeDown?new Response('',{status:404}):Response.json(await rpc(JSON.parse(opts.body)));}
@@ -61,6 +61,8 @@ try{
    if(opts.method==='PUT')return partial?new Response('',{status:500}):Response.json({});
    return new Response('',{status:404});
   }
+  if(url.endsWith('/pulls/7/merge')){assert.equal(JSON.parse(opts.body).sha,head);return Response.json({merged:true,sha:'b'.repeat(40)});}
+  if(url.endsWith('/pulls/7'))return Response.json({state:'open',base:{ref:prBase},head:{ref:'abu-ali/test',sha:head,repo:{full_name:prRepo}}});
   if(url.endsWith('/pulls'))return Response.json({number:7,html_url:'https://github.com/o/r/pull/7'});
   if(url.endsWith('/git/refs'))return Response.json({});
   throw Error('Unexpected upstream '+url);
@@ -85,6 +87,15 @@ try{
  for(const action of ['create_branch','create_pull_request']){
   p=await prepare('github',action,{repo:'o/r',branch:'abu-ali/test',head:'abu-ali/test',title:'Review'});await confirm(p);check(action+' supported',(await run('github','execute',{approvalId:p.approvalId})).ok);
  }
+ for(const params of [{number:0,sha:head},{number:7,sha:'bad'},{number:7,sha:head,repo:'not a repo'}])invalid('github','merge_pull_request',{repo:'o/r',...params});
+ p=await prepare('github','merge_pull_request',{repo:'o/r',number:7,sha:head});
+ check('merge cannot execute a prepared token',(await run('github','execute',{approvalId:p.approvalId})).status===403);
+ await confirm(p);head='c'.repeat(40);check('changed PR head rejects confirmed merge',(await run('github','execute',{approvalId:p.approvalId})).status===409);head='a'.repeat(40);
+ prBase='other';check('changed PR base rejects merge',(await run('github','execute',{approvalId:p.approvalId})).status===409);prBase='main';
+ prRepo='other/repo';check('fork head cannot be merged through workflow',(await run('github','execute',{approvalId:p.approvalId})).status===409);prRepo='o/r';
+ result=await run('github','execute',{approvalId:p.approvalId});check('confirmed SHA-pinned merge returns deployment correlation commit',(await result.json()).data.commit==='b'.repeat(40));
+ const mergeCount=upstreamCalls.filter(c=>c.url.endsWith('/merge')).length;
+ check('merge replay rejected before provider write',(await run('github','execute',{approvalId:p.approvalId})).status===403&&upstreamCalls.filter(c=>c.url.endsWith('/merge')).length===mergeCount);
  partial=true;p=await prepare('github','push',{repo:'o/r',files:{'x.html':'x'}});await confirm(p);result=await run('github','execute',{approvalId:p.approvalId});check('partial workflow reports branch without retry',result.status===502&&(await result.json()).error==='GITHUB_WORKFLOW_PARTIAL');partial=false;
  p=await prepare('supabase','update',{projectRef:'abcdefgh',table:'orders',filter:'id=eq.5',limit:1,values:{name:'new'}});
  await confirm(p,'supabase');result=await run('supabase','execute',{approvalId:p.approvalId});check('confirmed update succeeds',result.ok);

@@ -83,11 +83,11 @@ globalThis.fetch=async(input,options={})=>{
   if(url.pathname.endsWith('/tokens/verify'))return response({status:'active'});
   if(url.pathname.endsWith('/pages/projects'))return response([{name:'studio-pages',production_branch:'main',deployment_configs:{production:{env_vars:{SECRET:{value:'must-not-leak',type:'secret_text'}}}}}]);
   if(url.pathname.endsWith('/workers/scripts'))return response([{id:'studio-worker'}]);
-  if(url.pathname.endsWith('/pages/projects/studio-pages'))return response({production_branch:'main',deployment_configs:{production:{env_vars:{SECRET:{value:'must-not-leak',type:'secret_text'},PUBLIC:{value:'also-mask'}}}}});
+  if(url.pathname.endsWith('/pages/projects/studio-pages'))return response({production_branch:'main',source:{config:{owner:'owner',repo_name:'repo'}},deployment_configs:{production:{env_vars:{SECRET:{value:'must-not-leak',type:'secret_text'},PUBLIC:{value:'also-mask'}}}}});
   if(url.pathname.endsWith('/settings'))return response({bindings:[{name:'WORKER_SECRET',type:'secret_text',text:'must-not-leak'}]});
   if(url.pathname.endsWith('/retry')||(url.pathname.endsWith('/deployments')&&options.method==='POST'))return response({id:deploymentId,latest_stage:{status:'active'},created_on:'2026-12-03T00:00:00Z'});
   if(url.pathname.endsWith('/deployments/'+deploymentId))return response({id:deploymentId,latest_stage:{status:'failure'}});
-  if(url.pathname.endsWith('/deployments'))return response([{id:deploymentId,latest_stage:{status:'failure'},deployment_trigger:{metadata:{branch:'main',commit_hash:'abc123'}},created_on:'2026-12-03T00:00:00Z'}]);
+  if(url.pathname.endsWith('/deployments'))return response([{id:deploymentId,environment:'production',latest_stage:{status:'failure',name:'build'},deployment_trigger:{metadata:{branch:'main',commit_hash:'a'.repeat(40)}},created_on:'2026-12-03T00:00:00Z'}]);
  }
  throw new Error('Unexpected mocked URL');
 };
@@ -110,7 +110,13 @@ try{
  check('Pages uses its own maximum ten-item page and integer page with same scoped account',calls.slice(pageCalls).some(c=>c.url.includes('/accounts/'+accountId+'/pages/projects?per_page=10&page=2')));
  check('target selection verified live',(await request('select',{kind:'pages',name:'studio-pages'})).ok);
  const names=await (await request('read?action=env_names')).json();check('environment values never returned',names.data.length===2&&!JSON.stringify(names).includes('must-not-leak')&&!JSON.stringify(names).includes('also-mask'));
- const deployments=await (await request('read?action=deployments')).json();check('deployment metadata contains status branch commit timestamp',deployments.data[0].status==='failure'&&deployments.data[0].branch==='main'&&deployments.data[0].commit==='abc123'&&deployments.data[0].created_at);
+ const deployments=await (await request('read?action=deployments')).json();check('deployment metadata contains status branch commit timestamp',deployments.data[0].status==='failure'&&deployments.data[0].branch==='main'&&deployments.data[0].commit==='a'.repeat(40)&&deployments.data[0].created_at);
+ const wf='read?action=workflow&repo=owner/repo&branch=main&commit=';
+ check('workflow monitor filters exact production commit',(await (await request(wf+'a'.repeat(40))).json()).data[0].stage==='build');
+ check('unrelated deployments cannot mark workflow ready',(await (await request(wf+'b'.repeat(40))).json()).data.length===0);
+ check('mismatched source repository rejected',(await request('read?action=workflow&repo=other/repo&branch=main&commit='+'a'.repeat(40))).status===409);
+ check('mismatched production branch rejected',(await request('read?action=workflow&repo=owner/repo&branch=other&commit='+'a'.repeat(40))).status===409);
+
  let prepared=await (await request('prepare',{action:'trigger_deployment',params:{project:'studio-pages'}})).json();
  const writes=()=>calls.filter(c=>c.url.startsWith('https://api.cloudflare.com/')&&c.method==='POST').length;
  const before=writes();check('prepare does not trigger deployment',before===0);

@@ -1,0 +1,93 @@
+import {ensureFreshToken} from './supabase.js';
+import {activeWorkspaceId,sessionEpoch} from './store.js';
+import {activeProfiles} from './connectors.js';
+import {confirmedConnectorWrite} from './connector-writes.js';
+
+const stages=['فحص المستودع والسياق — قراءة فقط','تحضير الفرع وطلب الدمج','بانتظار تأكيدك الصريح','الدمج ومتابعة Cloudflare Pages'];
+const abort=()=>new DOMException('Workflow stopped','AbortError');
+/** Ephemeral UI only: no tokens, approval IDs, logs or workflow payloads persisted. */
+export function mountClosedLoop(host,{conversationId,project,confirm,draft,cancelConfirm=()=>{},api:customAPI,write=confirmedConnectorWrite,pause=ms=>new Promise(r=>setTimeout(r,ms))}={}){
+ let controller,disposed=false,busy=false,current=0,profile,repo='',pr,commit='',base='',deploymentId='',selected=null,epoch,workspace;
+ const card=document.createElement('section');card.className='closed-loop-card';card.dir='rtl';
+ const title=document.createElement('strong');title.textContent='أبو علي: خط أنابيب التنفيذ المغلق';
+ const list=document.createElement('ol');const rows=stages.map(label=>{const li=document.createElement('li');li.textContent=label;list.append(li);return li;});
+ const info=document.createElement('p');info.className='workflow-info';info.setAttribute('role','status');info.setAttribute('aria-live','polite');
+ const actions=document.createElement('div');actions.className='workflow-actions';card.append(title,list,info,actions);host.replaceChildren(card);
+ function step(n,message){current=n;rows.forEach((r,i)=>{r.dataset.state=i<n?'done':i===n?'active':'pending';r.setAttribute('aria-current',i===n?'step':'false');});info.textContent=message;}
+ function button(label,run){const b=document.createElement('button');b.type='button';b.className='btn btn-ghost btn-sm';b.textContent=label;b.onclick=()=>{if(!busy&&!disposed)void guarded(run);};actions.append(b);return b;}
+ function valid(){if(disposed||controller?.signal.aborted||epoch!==sessionEpoch||workspace!==activeWorkspaceId())throw abort();if(profile&&!activeProfiles(conversationId()).some(p=>p.id===profile.id&&(profile.type==='github'?p.config.repo===repo:p.config.project===profile.config.project)))throw abort();}
+ async function api(provider,action,body,query={}){
+  valid();if(customAPI){const result=await customAPI(provider,action,body,query);valid();return result;}
+  const session=await ensureFreshToken();valid();const q=new URLSearchParams({workspaceId:workspace,...query});
+  const response=await fetch(`/api/connectors/${provider}/${action}?${q}`,{method:body?'POST':'GET',signal:controller.signal,credentials:'same-origin',headers:{Authorization:'Bearer '+session.access_token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  const data=await response.json().catch(()=>({}));valid();if(!response.ok){const e=new Error('Workflow request failed');e.code=data.error;e.status=response.status;throw e;}return data;
+ }
+ async function guarded(run){busy=true;actions.replaceChildren();try{await run();}catch(e){if(disposed)return;step(current,e.name==='AbortError'?'أبو علي: توقفت المتابعة؛ لا توجد إعادة تنفيذ تلقائية.':e.code==='WORKFLOW_SOURCE_MISMATCH'?'أبو علي: ربط Pages لا يطابق المستودع أو فرع الإنتاج؛ صحّح الربط أولاً.':e.status===429?'أبو علي: طلبات كثيرة؛ انتظر قليلاً ثم أعد المتابعة.':'أبو علي: تعذّر إكمال المرحلة. راجع الربط والصلاحيات وحالة العملية قبل أي محاولة جديدة.');if(e.name!=='AbortError'&&(commit||deploymentId))button('متابعة الحالة — قراءة فقط',monitor);}finally{busy=false;}}
+ async function gated(action,params){valid();step(2,'أبو علي: راجع ملخص الإجراء وأكّد؛ الإلغاء لا ينفذ كتابة.');const result=await write({profile,action,params,project:project(),signal:controller.signal,guard:valid,confirm:async details=>{valid();const approved=await confirm(details);valid();return approved;}});valid();if(!result.ok)throw abort();return result;}
+ async function inspect(expectedId){
+  epoch=sessionEpoch;workspace=activeWorkspaceId();controller=new AbortController();profile=activeProfiles(conversationId()).find(p=>p.type==='github'&&p.config?.oauth&&(!expectedId||p.id===expectedId));repo=profile?.config.repo||'';
+  if(!profile||! /^[\w.-]+\/[\w.-]+$/.test(repo))throw new Error('Select scoped GitHub OAuth repository');
+  step(0,'أبو علي: أفحص ربط المستودع ومساحة العمل؛ لا كتابة بهذه المرحلة.');
+  const metadata=await api('github','request',{path:'/repos/'+repo,method:'GET'});base=metadata.default_branch;
+  await api('github','request',{path:'/repos/'+repo+'/git/trees/HEAD',method:'GET'});
+  const cf=await api('cloudflare','status');selected=cf.selected;
+  if(!cf.connected||selected?.kind!=='pages')throw new Error('Select Pages target');
+  // Source/production-branch validation happens server-side before offering merge.
+  await api('cloudflare','read',null,{action:'workflow',repo,commit:'0'.repeat(40),branch:base});
+ }
+ async function monitor(){
+  step(3,'أبو علي: الإجراء المؤكد اكتمل. أتابع النشر المطابق فقط؛ المتابعة قراءة فقط.');
+  for(let i=0;i<30;i++){
+   const status=await api('cloudflare','status');if(status.selected?.name!==selected.name||status.selected?.revision!==selected.revision)throw abort();
+   const result=await api('cloudflare','read',null,deploymentId?{action:'deployments'}:{action:'workflow',repo,commit,branch:base});const deployment=deploymentId?result.data?.find(d=>d.id===deploymentId):result.data?.[0];
+   if(deployment?.status==='success'){step(4,'أبو علي: النشر جاهز ✓ — '+(commit?'commit '+commit.slice(0,8):'Pages'));return;}
+   if(['failure','canceled','cancelled'].includes(deployment?.status)){
+    const stage={initialize:'التهيئة',clone_repo:'قراءة المستودع',build:'بناء المشروع',deploy:'رفع النشر'}[deployment.stage]||'معالجة النشر';
+    step(3,'أبو علي: فشل أو أُلغي نشر Pages — مرحلة '+stage+'. راجع إعدادات البناء والاعتماديات؛ لا أعرض السجل الخام ولا أعيد النشر تلقائياً.');
+    button('جهّز طلب تشخيص وإصلاح',()=>{draft(`شخّص فشل بناء Cloudflare Pages للمستودع ${repo||selected.name}، ${pr?'PR #'+pr.number:'نشر Pages مؤكد'}، ${commit?'commit '+commit:'deployment '+deploymentId}. افحص السياق المتاح قراءةً فقط، واطلب تأكيداً مستقلاً لأي كتابة أو دمج أو نشر. لا تعرض أسراراً أو سجلات خاماً.`);});return;
+   }
+   await pause(10000);valid();
+  }
+  step(3,'أبو علي: انتهت مهلة المتابعة؛ هذا لا يعني فشل النشر. تقدر تكمّل الفحص بدون إعادة دمج أو نشر.');button('متابعة الحالة — قراءة فقط',monitor);
+ }
+ async function merge(){
+  valid();const status=await api('cloudflare','status');if(status.selected?.revision!==selected.revision||status.selected?.name!==selected.name)throw abort();await api('cloudflare','read',null,{action:'workflow',repo,commit:'0'.repeat(40),branch:base});const detail=await api('github','request',{path:`/repos/${repo}/pulls/${pr.number}`,method:'GET'});
+  const result=await gated('merge_pull_request',{number:pr.number,sha:detail.head?.sha});commit=result.data?.commit;
+  if(! /^[a-f0-9]{40}$/.test(commit||''))throw new Error('Invalid merge response');await monitor();
+ }
+ async function deploy(){
+  epoch=sessionEpoch;workspace=activeWorkspaceId();controller=new AbortController();
+  profile=activeProfiles(conversationId()).find(p=>p.type==='cloudflare'&&p.config?.serverSide&&p.config?.kind==='pages');
+  if(!profile)throw new Error('Select scoped Pages connector');
+  step(0,'أبو علي: أفحص هدف Pages الحالي — قراءة فقط.');const status=await api('cloudflare','status');selected=status.selected;
+  if(!status.connected||selected?.kind!=='pages'||selected.name!==profile.config.project)throw new Error('Target changed');
+  step(1,'أبو علي: نشر الهدف الحالي فقط؛ لا إنشاء فرع أو PR بهذه العملية.');
+  const result=await gated('trigger_deployment',{});deploymentId=result.data?.id;
+  if(!/^[a-f0-9-]{36}$/.test(deploymentId||''))throw new Error('Missing deployment ID');await monitor();
+ }
+ async function start(){
+  await inspect();const p=project();if(!p?.html&&!Object.keys(p?.files||{}).length)throw new Error('No project files');
+  step(1,'أبو علي: أجهّز ملفات المشروع الحالي لفرع جديد وPR؛ لا تعديل على الفرع الافتراضي.');
+  const result=await gated('push',{});pr=result.data;if(!Number.isSafeInteger(pr?.number))throw new Error('Invalid PR response');
+  step(2,`أبو علي: تم إنشاء PR #${pr.number}. راجع التغييرات في GitHub؛ الدمج والنشر يحتاجان تأكيداً جديداً.`);
+  if(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9][0-9]*$/.test(pr.url||'')){const a=document.createElement('a');a.href=pr.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='مراجعة PR';actions.append(a);}
+  button('مراجعة وتأكيد الدمج والنشر',merge);
+ }
+ step(0,'أبو علي: انشر تغييرات المشروع الحالي عبر فرع وPR، ثم تأكيد مستقل للدمج. دمج PR قد يشغّل نشر Pages تلقائياً.');button('فحص وتجهيز PR',start);button('نشر Pages الحالي فقط',deploy);
+ const cancel=document.createElement('button');cancel.type='button';cancel.className='workflow-stop btn btn-ghost btn-sm';cancel.textContent='إيقاف المتابعة';cancel.onclick=()=>{controller?.abort();cancelConfirm();step(current,'أبو علي: أوقفت المتابعة؛ لا يمكن إلغاء كتابة سبق إرسالها.');};card.append(cancel);
+ return {
+  declined(){busy=false;step(2,'أبو علي: أُلغي التأكيد؛ لم أرسل كتابة جديدة. افتح الخط مجدداً إذا تريد البدء.');},
+  waiting(){busy=true;actions.replaceChildren();step(2,'أبو علي: بانتظار تأكيدك للإجراء الخارجي؛ لا إعادة تنفيذ تلقائية.');},
+  async adopt(result){
+   if(!result?.ok)return;
+   busy=false;
+   if(result.type==='github'&&result.action==='push'&&result.data?.number)await guarded(async()=>{
+    await inspect(result.profileId);pr=result.data;step(2,`أبو علي: PR #${pr.number} جاهز للمراجعة؛ الدمج يحتاج تأكيداً مستقلاً.`);button('مراجعة وتأكيد الدمج والنشر',merge);
+   });
+   else if(result.type==='github'&&result.action==='merge_pull_request'&&result.data?.commit)await guarded(async()=>{await inspect(result.profileId);commit=result.data.commit;pr={number:result.data.number};await monitor();});
+   else if(result.type==='cloudflare'&&result.data?.id)await guarded(async()=>{
+    epoch=sessionEpoch;workspace=activeWorkspaceId();controller=new AbortController();profile=activeProfiles(conversationId()).find(p=>p.id===result.profileId);if(!profile)throw abort();const status=await api('cloudflare','status');selected=status.selected;if(selected?.name!==profile.config.project)throw abort();deploymentId=result.data.id;await monitor();
+   });
+  },
+  cleanup(){disposed=true;controller?.abort();cancelConfirm();host.replaceChildren();}};
+}

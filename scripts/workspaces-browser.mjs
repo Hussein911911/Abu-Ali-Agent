@@ -64,7 +64,7 @@ try{
   await page.evaluate(()=>window.AbuAliOAuth.renameWorkspace(window.AbuAliOAuth.workspaces().activeId,'Renamed mobile workspace'));
   await page.waitForFunction(()=>document.querySelector('.workspace-active-name')?.textContent.includes('Renamed mobile workspace'));
   await page.locator('.composer-add').click();
-  const menu=page.locator('.composer-quick-menu');assert.deepEqual(await menu.locator('button').allTextContents(),['Connections / الربط','Supabase','GitHub','Cloudflare','Attach image or file / إرفاق ملف','ربط السياق']);
+  const menu=page.locator('.composer-quick-menu');assert.deepEqual(await menu.locator('button').allTextContents(),['خط أنابيب التنفيذ المغلق','Connections / الربط','Supabase','GitHub','Cloudflare','Attach image or file / إرفاق ملف','ربط السياق']);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await menu.getByRole('button',{name:'Cloudflare',exact:true}).click();
   await page.waitForSelector('.cf-connection-dialog .cf-primary:not(:disabled)');
@@ -123,7 +123,7 @@ try{
   assert.ok((await page.locator('.workspace-active-name').textContent()).includes('Renamed mobile workspace'));
   assert.ok((await page.evaluate(()=>window.AbuAliOAuth.workspaces().items)).some(w=>w.name==='Renamed mobile workspace'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  await page.locator('.composer-add').click();await page.locator('.composer-quick-menu').getByRole('button',{name:'Cloudflare',exact:true}).click();await page.locator('.cf-continue').click();
+  await page.locator('.composer-add').click();await page.locator('.composer-quick-menu').getByRole('button',{name:'Cloudflare',exact:true}).click();await page.waitForSelector('.cf-continue:not(:disabled)');await page.locator('.cf-continue').click({noWaitAfter:true});
   await page.waitForFunction(()=>document.querySelector('.cf-target option:checked')?.textContent.includes('later-pages'));
   if(width<640){
    resourceFailure=true;await page.locator('.cf-refresh').click();await page.waitForFunction(()=>document.querySelector('.cf-feedback')?.textContent.includes('Cloudflare HTTP 500'));
