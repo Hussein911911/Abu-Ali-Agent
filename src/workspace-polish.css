@@ -198,3 +198,11 @@ html[data-theme=light] .has-oauth :is(.studio-menu-toggle,.workspace-panel-toggl
 .has-oauth .composer-box .send-btn { grid-column:3; }
 @media(max-width:759px) { .chat-artifact-panel { top:var(--topbar-h,52px); } }
 .response-provider { font-size:10px; color:var(--muted); overflow-wrap:anywhere; max-width:100%; }
+.workspace-rules-editor { display:grid; gap:12px; min-width:0; }
+.workspace-rules-editor p { margin:0; overflow-wrap:anywhere; }
+.workspace-rules-editor .rules-guide,.rules-counter { color:var(--muted); font-size:12px; }
+.workspace-rules-editor textarea { width:100%; min-width:0; resize:vertical; min-height:180px; max-height:40dvh; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
+.rules-presets,.rules-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.rules-presets button,.rules-actions button { min-height:44px; }
+.rules-actions .rules-save { flex:1; }
+.rules-feedback { font-size:13px; color:var(--muted); min-height:24px; }

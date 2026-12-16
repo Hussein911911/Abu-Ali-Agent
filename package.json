@@ -29,7 +29,8 @@
     "test:workspaces-cloudflare": "node scripts/workspaces-cloudflare.mjs",
     "test:nvidia": "node scripts/nvidia.mjs",
     "test:markdown-layout": "node scripts/markdown-layout.mjs",
-    "test:cloudflare-ui": "node scripts/cloudflare-ui.mjs"
+    "test:cloudflare-ui": "node scripts/cloudflare-ui.mjs",
+    "test:workspace-rules": "node scripts/workspace-rules.mjs"
   },
   "engines": {
     "node": ">=18"

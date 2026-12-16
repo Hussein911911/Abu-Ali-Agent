@@ -161,9 +161,19 @@ try{
   await page.locator('.back-to-chat').click();
   await page.reload();await page.waitForSelector('.composer-input');
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');
+  await page.locator('.workspace-title').click();await page.getByRole('button',{name:'قواعد المشروع / Workspace Rules',exact:true}).click();
+  await page.locator('.rules-text').fill('MOBILE_WORKSPACE_GUIDELINE');await page.locator('.rules-save').click();
+  await page.waitForFunction(()=>document.querySelector('.rules-feedback')?.textContent.includes('محفوظة')||document.querySelector('.rules-feedback')?.textContent.includes('تم حفظ'));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.locator('.rules-presets button').first().click();await page.locator('.rules-save').click();
+  if(mode==='server_env'&&width===390)await page.screenshot({path:'/tmp/workspace-rules-mobile.png',animations:'disabled'});
+  await page.locator('.rules-close').click();await page.waitForSelector('.workspace-rules-editor',{state:'detached'});
+  await page.evaluate(()=>window.studio.flushSave());await page.reload();await page.waitForSelector('.composer-input');
+  assert.ok(await page.evaluate(()=>window.studio.state.settings.workspaces[window.AbuAliOAuth.workspaces().activeId].rules.includes('MOBILE_WORKSPACE_GUIDELINE')));
   let autoRequests=[];
   await page.route('**/api/ai/**',r=>{
    autoRequests.push(r.request().url());assert.ok(!r.request().headers()['x-provider-key']);
+   const aiBody=r.request().postDataJSON();const system=aiBody.systemInstruction?.parts?.[0]?.text||aiBody.messages?.[0]?.content;assert.ok(system.includes('MOBILE_WORKSPACE_GUIDELINE'));
    if(r.request().url().includes('/ai/groq/'))return r.fulfill({status:429,json:{error:'PROVIDER_REQUEST_FAILED',upstreamStatus:429}});
    return r.fulfill({contentType:'text/event-stream',body:'data: '+JSON.stringify({candidates:[{content:{parts:[{text:'Fallback fulfilled safely.'}]},finishReason:'STOP'}]})+'\n\n'});
   });
@@ -173,6 +183,8 @@ try{
   assert.ok((await page.locator('.response-provider').last().textContent()).includes('Gemini'));
   assert.ok(autoRequests.some(u=>u.includes('/ai/groq/'))&&autoRequests.some(u=>u.includes('/ai/gemini/')));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.evaluate(()=>window.AbuAliOAuth.switchWorkspace('primary'));await page.waitForSelector('.composer-input');
+  assert.ok(!(await page.evaluate(async()=>{const r=await import('/js/workspace-rules-context.js');return r.workspaceRulesContext();})).includes('MOBILE_WORKSPACE_GUIDELINE'));
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();
   const navText=await page.locator('.studio-nav-drawer').textContent();assert.ok(!navText.includes('Builder')&&!navText.includes('Image Studio')&&!navText.includes('البلد'));
   }

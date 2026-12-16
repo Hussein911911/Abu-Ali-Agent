@@ -1,3 +1,4 @@
+import {workspaceRulesContext} from './workspace-rules-context.js';
 import { CONTINUITY_INSTRUCTIONS, budgetTurns } from './conversation-context.js';
 import { RESPONSE_STYLE } from './response-style.js';
 import { validImageData } from './image-input.js';
@@ -237,7 +238,10 @@ const timeoutSignal = (ms) =>
  * so the UI never hangs: timeouts surface as clear, actionable errors.
  */
 export async function streamChat({ provider, model, system, messages, signal, onToken }) {
+  const epoch=sessionEpoch,rules=workspaceRulesContext();
   await ensureProviderAccess();
+  if(epoch!==sessionEpoch||signal?.aborted)throw new DOMException('Stopped','AbortError');
+  system=(system||'')+rules;
   const p = PROVIDERS[provider];
   if (!p) throw new Error(`Unknown provider: ${provider}`);
   const key = providerKey(provider);
@@ -411,6 +415,7 @@ export async function testProvider(provider, key) {
  */
 export const supportsVision=(provider,model)=>provider==='gemini'?/^gemini-/i.test(model):provider==='groq'?/llama-4|llama.*vision/i.test(model):provider==='openrouter'&&/gemini|gemma-4|gpt-4o|claude|vision|llama-4/i.test(model);
 export async function visionAnalyze({ provider, model, imageDataUrl, prompt, system, history = [], signal }) {
+  const epoch=sessionEpoch,rules=workspaceRulesContext();
   if(!validImageData(imageDataUrl))throw new Error('Invalid image or image exceeds vision payload limit.');
   if(!supportsVision(provider,model))throw new Error('Selected model does not support vision. Choose Auto or a vision-capable Gemini/Llama model.');
   await ensureProviderAccess();
@@ -418,6 +423,8 @@ export async function visionAnalyze({ provider, model, imageDataUrl, prompt, sys
   if (!p) throw new Error(`Unknown provider: ${provider}`);
   const key = providerKey(provider);
   if (!key) throw providerAccessError(provider);
+  if(epoch!==sessionEpoch||signal?.aborted)throw new DOMException('Stopped','AbortError');
+  system=(system||'')+rules;
   const prior=budgetTurns(history,{maxChars:16000,maxTurnChars:4000,maxTurns:20});
   const comma = imageDataUrl.indexOf(',');
   const meta = imageDataUrl.slice(0, comma);

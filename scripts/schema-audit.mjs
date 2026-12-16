@@ -85,6 +85,15 @@ check('other user cannot read audit entries', (await asUser(B,'SELECT * FROM pub
 check('audit cannot be forged by client', await rejected(A,`INSERT INTO public.audit_logs(user_id,table_name,operation) VALUES('${A}','projects','INSERT')`));
 check('audit cannot be modified by client', await rejected(A,`UPDATE public.audit_logs SET operation='DELETE'`));
 check('audit cannot be deleted by client', await rejected(A,'DELETE FROM public.audit_logs'));
+await asUser(A,`INSERT INTO public.settings(user_id,key,value) VALUES('${A}','workspace-rules-fixture','{"workspaces":{"primary":{"rules":"A ONLY"},"secondary":{"rules":"A SECONDARY"}}}')`);
+check('workspace rules JSON persists for owning authenticated user',(await asUser(A,"SELECT value->'workspaces'->'primary'->>'rules' AS rules FROM public.settings WHERE key='workspace-rules-fixture'")).rows[0].rules==='A ONLY');
+check('another user cannot read workspace rules',(await asUser(B,"SELECT value FROM public.settings WHERE key='workspace-rules-fixture'")).rows.length===0);
+check('another user cannot overwrite workspace rules',(await asUser(B,"UPDATE public.settings SET value='{}' WHERE key='workspace-rules-fixture' RETURNING user_id")).rows.length===0);
+check('forged owner on rules insert is rejected',await rejected(B,`INSERT INTO public.settings(user_id,key,value) VALUES('${A}','forged-rules','{}')`));
+await asUser(B,`INSERT INTO public.settings(user_id,key,value) VALUES('${B}','workspace-rules-fixture','{"workspaces":{"primary":{"rules":"B ONLY"}}}')`);
+check('identical workspace id is isolated by user_id',(await asUser(B,"SELECT value->'workspaces'->'primary'->>'rules' AS rules FROM public.settings WHERE key='workspace-rules-fixture'")).rows[0].rules==='B ONLY');
+await asUser(B,"DELETE FROM public.settings WHERE key='workspace-rules-fixture'");
+await asUser(A,"DELETE FROM public.settings WHERE key='workspace-rules-fixture'");
 await asUser(A,`INSERT INTO public.profiles(user_id,display_name) VALUES('${A}','Owner')`);
 check('new profiles enforce tenant isolation', (await asUser(B,'SELECT * FROM public.profiles')).rows.length===0);
 // A permissive policy must never defeat the restrictive tenant fence.

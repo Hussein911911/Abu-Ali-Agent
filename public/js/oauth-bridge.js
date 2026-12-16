@@ -1,3 +1,4 @@
+import {openWorkspaceRules} from './workspace-rules.js';
 /** Narrow bridge between the existing workspace and the React OAuth surfaces. */
 import { state, sessionEpoch, activeWorkspaceId, workspaceRows, workspaceList, createWorkspace, renameWorkspace, switchWorkspace, on, emit, createConversation, setUI, getRow, patchRow, deleteConversation } from './store.js';
 import { ensureFreshToken, signOut } from './supabase.js';
@@ -44,6 +45,7 @@ window.AbuAliOAuth = Object.freeze({
   createWorkspace,renameWorkspace,switchWorkspace,
   workspace() {const p=getRow('projects',state.ui.projectId)||[...workspaceRows('projects')].sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)))[0];const c=getRow('conversations',state.ui.conversationId);return {title:state.ui.tab==='builder'?(p?.name||'New project'):(c?.title||'New chat'),mode:state.ui.tab,projectId:p?.id,projects:workspaceRows('projects').map(p=>({id:p.id,name:p.name}))};},
   workspaceAction(action,value) {
+    if(action==='rules'){openWorkspaceRules();return;}
     if(action==='panel'){if(state.ui.tab==='settings')window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));window.dispatchEvent(new CustomEvent('studio:workspace-panel',{detail:value||'preview'}));return;}
     const selectors={export:'.download-btn',delete:'.delete-project-btn',rename:'.rename-project-btn',new:'.new-project-btn',push:'.push-btn',external:'.open-btn',publish:'.pages-slot > :first-child',live:'.pages-slot a',repo:'.repo-chip-slot a'};
     if(action==='switch'){const select=document.querySelector('#view .project-select');if(select&&[...select.options].some(o=>o.value===value)){select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));}return;}
