@@ -240,3 +240,23 @@ safe upstream 400/API 502 diagnostics without exposing provider error bodies. Pa
 success stays HTTP 200 with per-resource warnings, so usable Workers are not discarded;
 502 for the overall resources call occurs when both resource lists fail with a service
 class error, while 502 inside a resource diagnostic describes that individual failure.
+
+### Verified binding completion UX
+
+Cloudflare enters a dedicated `تم الربط ✓` state only after select → independent
+status readback → local workspace binding all succeed. It shows escaped target,
+workspace and credential-source labels (never credential values). Return after
+1200ms, Return now, and Stay actions share an ephemeral presentation helper.
+Stay restores the selector including partial-resource warnings and deployment
+controls. Errors stay in the selector with its existing bind/refresh retry actions;
+no success timer is started on errors. Existing local/manual connector save forms
+use the same completion treatment; OAuth authorization and deployment confirmations
+are deliberately not interpreted as target-binding success.
+
+Return closes the overlay without creating a new chat or changing the active chat.
+A dismissible 12-second status note is inserted next to the chat messages, not into
+conversation history, model context, localStorage or cloud sync. Without an active
+conversation its copy correctly describes workspace inheritance for a new chat.
+The timer checks session epoch, workspace and conversation before returning; modal
+close clears Cloudflare's timer. Notes clear on session/workspace/chat changes.
+No backend credential, auth, HMAC, atomic-jti, routing or schema changes are needed.

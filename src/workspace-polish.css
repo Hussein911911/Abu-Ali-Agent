@@ -143,3 +143,18 @@ body.has-oauth{background:#0b0f17;color:#dce3ee;--blue:#c5d2e5;--blue-deep:#b584
 
 /* Keep per-resource, sanitized HTTP diagnostics readable on narrow cards. */
 .cf-connection-dialog .cf-feedback{white-space:pre-line;text-align:start;unicode-bidi:plaintext;line-height:1.8;overflow-wrap:anywhere}
+
+/* Scoped connector completion: calm motion, large thumb targets, no chat payload. */
+.binding-success { text-align:center; padding:20px 4px; overflow-wrap:anywhere; animation:binding-arrive .18s ease-out; }
+.binding-success h3 { color:#f2d58b; margin:12px 0; outline:none; }
+.binding-success p { margin:8px 0; overflow-wrap:anywhere; }
+.binding-success small,.binding-countdown { color:#aebbd0; }
+.binding-check { display:inline-grid; place-items:center; width:56px; height:56px; border-radius:50%; color:#a8e8ca; background:#183d35; font-size:28px; }
+.binding-success-actions { display:grid; gap:8px; margin-top:22px; }
+.binding-success-actions button { min-height:48px; width:100%; white-space:normal; }
+.binding-chat-note { display:flex; align-items:center; gap:8px; margin:8px 16px; padding:8px 12px; border:1px solid #526047; border-radius:16px; background:#172620; color:#d7e8d9; font-size:12px; min-width:0; }
+.binding-chat-note span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.binding-chat-note button { flex:none; min-width:44px; min-height:44px; border:0; background:transparent; color:inherit; font-size:20px; }
+@keyframes binding-arrive { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:none; } }
+@media(prefers-reduced-motion:reduce) { .binding-success { animation:none; } }
+.binding-completing > [hidden] { display:none !important; }
