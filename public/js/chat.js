@@ -1,3 +1,5 @@
+import {beginActivity,activityStep,activityHTML,onActivity,draftStats} from './activity.js';
+import {submitBackground,backgroundTasks} from './background-tasks.js';
 import {mountClosedLoop} from './closed-loop.js';
 import {mountQuickCommands,parseQuickCommand,quickCommandPrompt,quickCommandContext} from './quick-commands.js';
 import {mountChatPreview} from './chat-preview.js';
@@ -114,6 +116,7 @@ export function renderChatPanel(root, opts = {}) {
   let controller = null;
   let streaming = false;
   let destroyed = false;
+  let foregroundActivityId=null;
   const offs = [];
   offs.push(on('session', () => { controller?.abort(); destroyed = true; closeImageViewer(); root.replaceChildren(); }));
 
@@ -143,6 +146,7 @@ export function renderChatPanel(root, opts = {}) {
       </div>
       <div class="messages" aria-live="polite"></div>
       <div class="closed-loop-host" hidden></div>
+      <div class="background-jobs" hidden aria-label="Background tasks" dir="rtl"></div>
       <div class="agent-status" hidden dir="rtl" aria-live="polite">
         <span class="spinner"></span>
         <span class="agent-status-text"></span>
@@ -180,6 +184,7 @@ export function renderChatPanel(root, opts = {}) {
             placeholder="${mode === 'build' ? 'صف الموقع أو التعديل لأبو علي…' : 'اسأل أبو علي أي شيء…'}"></textarea>
           <button class="send-btn" title="Send" aria-label="Send message">${icon('send')}</button>
         </div>
+        <button type="button" class="background-dispatch btn btn-ghost btn-sm">إرسال بالخلفية</button>
         <div class="composer-hint">${mode === 'build' ? 'أبو علي يبني موقعك → المعاينة تتحدث فوراً' : 'Enter للإرسال · Shift+Enter لسطر جديد'}</div>
       </div>
     </div>`;
@@ -261,17 +266,34 @@ export function renderChatPanel(root, opts = {}) {
   });
 
   let closedLoop=null;
-  function openClosedLoop(){
+  function openClosedLoop(activityId){
     if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}
-    closedLoop?.cleanup();const host=root.querySelector('.closed-loop-host');host.hidden=false;
-    closedLoop=mountClosedLoop(host,{conversationId:()=>conv?.id,project:()=>getRow('projects',opts.projectId||getRow('conversations',conv?.id)?.project_id),cancelConfirm:()=>resolveConnectorConfirm(false),confirm:details=>confirmConnectorAction({...details,description:details.description+' — دمج PR قد يبدأ نشر Pages تلقائياً.'}),draft:text=>{input.value=text;autosize();input.focus();}});
+    closedLoop?.cleanup();
+    const activityMessageId=activityId||addMessage(conv.id,'assistant','أبو علي: راح أفحص سياق المستودع وأجهّز ملخصاً؛ أي كتابة أو دمج تحتاج تأكيدك.').id;
+    if(!activityId)beginActivity(activityMessageId);
+    const host=root.querySelector('.closed-loop-host');host.hidden=false;
+    closedLoop=mountClosedLoop(host,{onProgress:key=>activityStep(activityMessageId,key),conversationId:()=>conv?.id,project:()=>getRow('projects',opts.projectId||getRow('conversations',conv?.id)?.project_id),cancelConfirm:()=>resolveConnectorConfirm(false),confirm:details=>confirmConnectorAction({...details,description:details.description+' — دمج PR قد يبدأ نشر Pages تلقائياً.'}),draft:text=>{input.value=text;autosize();input.focus();}});
   }
   offs.push(()=>closedLoop?.cleanup());
+  function dispatchBackground(raw=input.value){
+    if(attachment||attaching){showError('أبو علي: إرسال الصور بالخلفية غير متاح؛ استخدم الإرسال العادي.');return;}
+    const text=String(raw||'').trim();if(!text){toast('أبو علي: اكتب المهمة أولاً ثم اضغط إرسال بالخلفية.','warn');return;}
+    if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}
+    try{const {provider,model}=currentProviderModel();submitBackground({text,conversationId:conv.id,projectId:opts.projectId||conv.project_id,provider,model});input.value='';quickMenu.hide();autosize();if(!streaming)renderMessages();else renderBackgroundMessages();scrollBottom(true);}
+    catch{showError('أبو علي: تعذّر إضافة المهمة؛ الحد مهمة نشطة وثلاث بانتظار الدور.');}
+  }
+  root.querySelector('.background-dispatch').onclick=()=>dispatchBackground();
+  function renderJobs(){
+    if(destroyed)return;const host=root.querySelector('.background-jobs'),jobs=backgroundTasks.snapshot();host.hidden=!jobs.length;
+    host.innerHTML='<p>مهام هذا التبويب · مو طرفية دائمة. CLI/tests تحتاج GitHub Actions أو runner خارجي مهيّأ.</p>'+[...jobs.filter(j=>['running','queued'].includes(j.status)),...jobs.filter(j=>!['running','queued'].includes(j.status)).slice(-2)].slice(0,6).map(j=>`<span class="background-job" data-job="${esc(j.id)}"><b>${esc({code:"Code · كود",reason:"Plan · تخطيط",context:"Context · سياق",analysis:"Analysis · تحليل"}[j.kind])} · ${esc(j.id.slice(0,4))}</b><span>${esc({running:'Running · قيد العمل',queued:'Queued · بالدور',done:'Done · تم',cancelled:'Cancelled · توقفت',failed:'Failed · تعذّرت'}[j.status])}</span>${['running','queued'].includes(j.status)?`<button type="button" data-cancel-job="${esc(j.id)}">Cancel · إلغاء</button>`:''}</span>`).join('');
+  }
+  root.querySelector('.background-jobs').onclick=e=>{const button=e.target.closest('[data-cancel-job]');if(button)backgroundTasks.cancel(button.dataset.cancelJob);};
+  offs.push(backgroundTasks.subscribe(renderJobs));renderJobs();
   /* ---------- connectors: per-conversation button + drawer ---------- */
 
   root.querySelector('.composer-add').addEventListener('click',e=>{
     const menu=document.createElement('div');menu.className='composer-quick-menu';
-    [['خط أنابيب التنفيذ المغلق',()=>openClosedLoop()],['Connections / الربط',()=>root.querySelector('.conn-btn').click()],['Supabase',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:conv?.id}}))],['GitHub',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:conv?.id}}))],['Cloudflare',()=>openCloudflare()],['Attach image or file / إرفاق ملف',()=>attachInput.click()],['ربط السياق',()=>root.querySelector('.handoff-btn').click()]].forEach(([label,run])=>{const button=document.createElement('button');button.textContent=label;button.onclick=()=>{closePopovers();run();};menu.append(button);});popover(e.currentTarget,menu,{width:240});
+    [['مهمة بالخلفية',()=>dispatchBackground()],['خط أنابيب التنفيذ المغلق',()=>openClosedLoop()],['Connections / الربط',()=>root.querySelector('.conn-btn').click()],['Supabase',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:conv?.id}}))],['GitHub',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:conv?.id}}))],['Cloudflare',()=>openCloudflare()],['Attach image or file / إرفاق ملف',()=>attachInput.click()],['ربط السياق',()=>root.querySelector('.handoff-btn').click()]].forEach(([label,run])=>{const button=document.createElement('button');button.textContent=label;button.onclick=()=>{closePopovers();run();};menu.append(button);});popover(e.currentTarget,menu,{width:240});
   });
   const connBtn = root.querySelector('.conn-btn');
   const connBadge = root.querySelector('.conn-badge');
@@ -336,6 +358,7 @@ export function renderChatPanel(root, opts = {}) {
 
   /** Live Arabic status pill for أبو علي (planning → thinking → writing/working → editing). */
   function setAgentStatus(stage, tag) {
+    if(stage&&foregroundActivityId)activityStep(foregroundActivityId,['writing','working','editing'].includes(stage)?'generation':'analysis');
     if (!statusEl) return;
     if (!stage) { statusEl.hidden = true; statusText.textContent = ''; statusEngine.textContent = ''; return; }
     statusEl.hidden = false;
@@ -442,6 +465,7 @@ export function renderChatPanel(root, opts = {}) {
       <div class="msg msg-${m.role}${generated ? ' msg-generated-image' : ''}" data-id="${m.id}">
         <div class="msg-avatar" role="img" aria-label="${m.role === 'user' ? 'You' : AGENT_NAME}">${icon(m.role === 'user' ? 'user' : 'spark')}</div>
         <div class="msg-body">
+          <div class="msg-activity">${activityHTML(m.id)}</div>
           <div class="msg-content" dir="auto">${body}${generated ? `<details class="generated-image-prompt"><summary title="Show or hide image prompt" aria-label="Show or hide image prompt">${cueLabel('edit', 'Prompt')}${icon('chevronDown', 'ui-cue prompt-chevron')}</summary><p dir="auto">${esc(generated.prompt)}</p></details>` : ''}</div>
           ${hasImage ? `<div class="message-image-actions" role="group" aria-label="Image actions">
             <button type="button" class="generated-image-open" title="Open image" aria-label="Open image">${cueLabel('external', generated ? 'Open' : 'Open image')}</button>
@@ -502,12 +526,15 @@ export function renderChatPanel(root, opts = {}) {
     messagesEl.innerHTML = msgs.map(messageHtml).join('');
     scrollBottom(true);
   }
+  function refreshActivity(id){if(destroyed)return;for(const node of messagesEl.querySelectorAll('.msg')){if(id&&node.dataset.id!==id)continue;const target=node.querySelector('.msg-activity');if(target){const open=[...target.querySelectorAll('details[open]')].map(d=>d.dataset.step);target.innerHTML=activityHTML(node.dataset.id);target.querySelectorAll('details').forEach(d=>{d.open=open.includes(d.dataset.step);});}}}
+  function renderBackgroundMessages(){if(!conv)return;for(const job of backgroundTasks.snapshot()){const row=getRow('messages',job.messageId);if(!row||row.conversation_id!==conv.id||row.id===foregroundActivityId)continue;const old=[...messagesEl.querySelectorAll('.msg')].find(n=>n.dataset.id===row.id);if(old)old.outerHTML=messageHtml(row);else messagesEl.insertAdjacentHTML('beforeend',messageHtml(row));}}
+  offs.push(onActivity(refreshActivity));
   renderMessages();
   offs.push(on('providers', () => { if (!streaming && !destroyed && (!conv || !messagesFor(conv.id).length)) renderEmpty(); }));
   offs.push(on('settings', () => { if (!streaming && !destroyed && (!conv || !messagesFor(conv.id).length)) renderEmpty(); }));
 
   // Re-render on external changes (sync pulls, other panels) — never mid-stream.
-  offs.push(on('messages', () => { if (!streaming && !destroyed) { conv = resolveConversation() || conv; renderMessages(); } }));
+  offs.push(on('messages', () => { if (!streaming && !destroyed) { conv = resolveConversation() || conv; renderMessages(); } else if(streaming&&!destroyed)renderBackgroundMessages(); }));
   offs.push(on('conversations', () => {
     if (destroyed) return;
     const fresh = conv && getRow('conversations', conv.id);
@@ -628,6 +655,7 @@ export function renderChatPanel(root, opts = {}) {
   async function send(rawText, forceImage = false) {
     if(attaching){showError('Wait for the image to attach. / انتظر تحميل الصورة.');return;}
     let text = (rawText ?? input.value).trim()||(attachment?'Describe this image. / صف هذه الصورة.':'');
+    const background=text.match(/^\/(?:background|bg)\s+([\s\S]+)$/i);if(background){dispatchBackground(background[1]);return;}
     if(/^\/workflow\s*$/i.test(text)){if(!streaming){input.value='';openClosedLoop();}return;}
     const command=parseQuickCommand(text);if(command)text=quickCommandPrompt(command);
     if (!text || streaming) return;
@@ -647,14 +675,16 @@ export function renderChatPanel(root, opts = {}) {
     const sentImage=forceImage?null:attachment;
     addMessage(conv.id, 'user', text+(sentImage?`\n\n![Attached image](${sentImage})`:''));
     const assistant = addMessage(conv.id, 'assistant', '');
+    beginActivity(assistant.id);foregroundActivityId=assistant.id;
     renderMessages();
     scrollBottom(true);
 
     const { provider, model } = currentProviderModel();
     const isAuto = provider === AUTO;
     const intent=forceImage?'image':routeRequest(text,mode);
-    if(!command&&(intent==='code'||/(?:deploy|نشر|pull request|طلب دمج)/i.test(text)))openClosedLoop();
+    if(!closedLoop&&!command&&(intent==='code'||/(?:deploy|نشر|pull request|طلب دمج)/i.test(text)))openClosedLoop(assistant.id);
     const route = command?'chat':intent==='image'?'image':sentImage?(mode==='build'?'code':'chat'):isAuto?intent:(mode==='build'?'code':'chat');
+    activityStep(assistant.id,'intent',{kind:route==='code'?'code':command?.id==='plan'?'reason':'analysis'});
     if(route==='code')emitBuildStatus('streaming');
     else actionCard.hidden=true;
     const renderAsBuild = route === 'code';
@@ -682,6 +712,7 @@ export function renderChatPanel(root, opts = {}) {
     const bubble = messagesEl.querySelector(`.msg[data-id="${assistant.id}"] .msg-content`);
     let acc = '';
     let firstToken = false;
+    let activityOutcome='done';
     const paintBubble = throttle(() => {
       if (bubble) {
         bubble.innerHTML = renderAsBuild
@@ -739,6 +770,8 @@ export function renderChatPanel(root, opts = {}) {
 
         if(visionResult){toolResult=toolResult||{};toolResult.contextBlock=(toolResult.contextBlock||'')+'\nImage analysis:\n'+visionResult.brief;}
         const cr = toolResult?.connectorResult;
+        if(cr?.ok&&!cr.write)activityStep(assistant.id,'context');
+        if(cr?.ok&&cr.type==='github'&&['push','create_pull_request'].includes(cr.action))activityStep(assistant.id,'pr');
         if (linkedFix) {
           const fixed = await fixLinkedProject({ conversationId: conv.id, request: text,
             confirm: confirmConnectorAction, signal: controller.signal, onStatus: s => setAgentStatus(s) });
@@ -819,7 +852,7 @@ export function renderChatPanel(root, opts = {}) {
             // Guaranteed final pass: extract every artifact from the COMPLETE
             // response (fences, <file> tags, bare HTML) into the project.
             const artifacts = extractCodeArtifacts(acc);
-            if (artifacts.found) applyCode(artifacts, { streaming: false });
+            if (artifacts.found){activityStep(assistant.id,'draft',draftStats({'index.html':threadProject?.html||'',...(threadProject?.files||{})},{...(artifacts.html!==null?{'index.html':artifacts.html}:{}),...(artifacts.files||{})}));applyCode(artifacts, { streaming: false });}
             if (mode === 'build') {
               const trunc = detectTruncation(acc, result.finishReason, artifacts);
               if (trunc.truncated) { showWarn(trunc.message); emitBuildStatus('truncated'); }
@@ -837,6 +870,7 @@ export function renderChatPanel(root, opts = {}) {
         }
       }
     } catch (err) {
+      activityOutcome=err.name==='AbortError'?'cancelled':'failed';
       if(destroyed)return;
       if (err.name === 'AbortError') {
         patchRow('messages', assistant.id, { content: acc.trim() ? acc + '\n\n*(stopped)*' : '*(stopped)*' });
@@ -868,6 +902,7 @@ export function renderChatPanel(root, opts = {}) {
       }
     } finally {
       if(destroyed)return;
+      activityStep(assistant.id,activityOutcome);foregroundActivityId=null;
       resolveConnectorConfirm(false); // unblock any pending external-action confirmation
       setAgentStatus(null);
       setStreamingUI(false);
