@@ -26,6 +26,38 @@ On another device, reconnect OAuth if that device lacks its private session.
 
 Connectors → **ربط Cloudflare الآمن** (also available in Builder next to Push).
 
+### Secure connection card
+
+Opening Cloudflare from Connectors/Builder first shows the same visual secure
+card vocabulary as GitHub/Supabase: Studio/Cloudflare badges, secure-connection
+heading, primary continue/check action, secondary **Already authorized? Continue**,
+and the server-backed security footer. Both actions recheck authenticated status
+before proceeding into account/Pages/Worker selection for the active workspace.
+**Refresh / Sync connection** refreshes the selector and safe metadata without
+triggering a deployment. Existing deployment actions still require confirmation.
+
+**Open Cloudflare dashboard ↗** is a fixed external HTTPS link with
+`noopener noreferrer`, not a new OAuth flow or token-exchange endpoint. Logging
+into that dashboard does not grant this Studio new permissions; Continue always
+checks the existing server/vault connection. No environment token input exists.
+If no connection is configured, the existing personal-token fallback remains
+available after continuing. A server-backed selector also keeps an explicit
+advanced personal override; its form is created only on opt-in, removed when
+collapsed, and uses an accurate personal-token disclosure instead of the
+server-only footer. Environment credentials are never returned or copied.
+
+The card reuses OAuth visual classes with Cloudflare-scoped layout rules. The
+existing modal lifecycle is retained, with a named dialog, keyboard focus trap,
+close/Escape handling and session/workspace epoch checks. Its shared-stack z-index
+keeps later deployment-confirmation dialogs above it. Mobile actions have 44–48px
+touch targets; selectors/content are constrained to the card width.
+
+`npm run test:cloudflare-ui` covers card/actions, safe dashboard link, status-only
+launcher, continue/refresh, opt-in personal disclosure, recovery, focus restoration
+and late session responses. `scripts/workspaces-browser.mjs` additionally checks
+card bounds, branding, no default token input, both continue buttons and keyboard
+focus wrapping in all 12 viewport/credential scenarios below.
+
 ### Automatic Pages environment connection
 
 Configure **Production** Pages Functions secrets/variables `CLOUDFLARE_API_TOKEN`
