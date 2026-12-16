@@ -11,7 +11,7 @@ export function mountChatPreview(root,{continueProject}){
  function render(){
   const rows=workspaceRows('projects');const chat=getRow('conversations',state.ui.conversationId);
   const desired=selected||chat?.project_id||state.ui.projectId;
-  const project=rows.find(p=>p.id===desired);selected=project?.id||null;
+  const project=rows.find(p=>p.id===desired);selected=project?.id||null;panel.dataset.projectId=selected||'';
   select.innerHTML='<option value="">اختر مشروعاً</option>'+rows.map(p=>`<option value="${esc(p.id)}" ${p.id===selected?'selected':''}>${esc(p.name)}</option>`).join('');
   const html=project?composeProjectHtml(project):'';
   panel.querySelector('.artifact-empty').hidden=!!project;frame.hidden=!project||pane!=='preview';code.hidden=!project||pane!=='code';

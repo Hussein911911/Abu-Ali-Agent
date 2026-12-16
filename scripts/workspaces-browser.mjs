@@ -170,6 +170,14 @@ try{
   await page.locator('.rules-close').click();await page.waitForSelector('.workspace-rules-editor',{state:'detached'});
   await page.evaluate(()=>window.studio.flushSave());await page.reload();await page.waitForSelector('.composer-input');
   assert.ok(await page.evaluate(()=>window.studio.state.settings.workspaces[window.AbuAliOAuth.workspaces().activeId].rules.includes('MOBILE_WORKSPACE_GUIDELINE')));
+  await page.locator('.composer-input').fill('/');await page.locator('.composer-input').dispatchEvent('input');
+  await page.waitForSelector('.quick-command-menu:not([hidden])');
+  assert.equal(await page.locator('.quick-command-menu [data-command]').count(),4);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  if(mode==='server_env'&&width===390)await page.screenshot({path:'/tmp/quick-commands-mobile.png',animations:'disabled'});
+  await page.locator('[data-command="review"]').click();assert.equal(await page.locator('.composer-input').inputValue(),'/review ');
+  await page.locator('.quick-command-trigger').click();await page.locator('[data-command="plan"]').click();
+  assert.equal(await page.locator('.composer-input').inputValue(),'/plan ');
   let autoRequests=[];
   await page.route('**/api/ai/**',r=>{
    autoRequests.push(r.request().url());assert.ok(!r.request().headers()['x-provider-key']);
@@ -183,6 +191,11 @@ try{
   assert.ok((await page.locator('.response-provider').last().textContent()).includes('Gemini'));
   assert.ok(autoRequests.some(u=>u.includes('/ai/groq/'))&&autoRequests.some(u=>u.includes('/ai/gemini/')));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.waitForFunction(()=>!document.querySelector('.send-btn')?.classList.contains('stopping'));
+  const noteCount=await page.locator('.response-provider').count();const projectCount=await page.evaluate(()=>window.studio.state.projects.length);
+  await page.locator('.composer-input').fill('/plan architecture before edits');await page.locator('.send-btn').click();
+  await page.waitForFunction(n=>document.querySelectorAll('.response-provider').length>n,noteCount);
+  assert.equal(await page.evaluate(()=>window.studio.state.projects.length),projectCount);
   await page.evaluate(()=>window.AbuAliOAuth.switchWorkspace('primary'));await page.waitForSelector('.composer-input');
   assert.ok(!(await page.evaluate(async()=>{const r=await import('/js/workspace-rules-context.js');return r.workspaceRulesContext();})).includes('MOBILE_WORKSPACE_GUIDELINE'));
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();
