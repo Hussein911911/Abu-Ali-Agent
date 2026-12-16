@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-const dom=new JSDOM('<button id="trigger">Cloudflare</button><div id="modal-root"></div>',{url:'https://studio.test',pretendToBeVisual:true});
+const dom=new JSDOM('<div class="messages"></div><button id="trigger">Cloudflare</button><div id="modal-root"></div>',{url:'https://studio.test',pretendToBeVisual:true});
 for(const k of ['window','document','localStorage','location','navigator','CustomEvent','HTMLElement','requestAnimationFrame','cancelAnimationFrame'])Object.defineProperty(globalThis,k,{configurable:true,value:dom.window[k]});
 const store=await import('../public/js/store.js');
 const {runtime}=await import('../public/js/security.js');
@@ -40,13 +40,15 @@ try{
  check('refresh rechecks status and resources without deployment',calls.filter(c=>c.url.includes('/status')).length===3&&calls.every(c=>c.opts.method==='GET'));
  m.el.querySelector('.cf-more').click();await wait();
  m.el.querySelector('.cf-target').value='1';m.el.querySelector('.cf-select').click();await wait();await wait();
+ check('verified success has target, workspace, source and stay/return controls',m.el.querySelector('.binding-success').textContent.includes('second-page-target')&&m.el.querySelector('.binding-success').textContent.includes('بيئة السيرفر'));
+ m.el.querySelector('.binding-stay').click();
  check('saved target outside first resource page stays selected after bind/readback',selected?.name==='second-page-target'&&m.el.querySelector('.cf-target').selectedOptions[0]?.textContent.includes('second-page-target'));
  m.el.querySelector('.cf-refresh').click();await wait();
  check('refresh preserves authoritative saved target rather than showing first project',m.el.querySelector('.cf-target').selectedOptions[0]?.textContent.includes('second-page-target'));
  check('binding success is explicitly acknowledged only after readback',m.el.querySelector('.cf-feedback').textContent.includes('second-page-target'));
  const {getProfiles}=await import('../public/js/connectors.js');const previousProfile=JSON.stringify(getProfiles('cloudflare'));
  dropReadback=true;m.el.querySelector('.cf-target').value='1';m.el.querySelector('.cf-select').click();await wait();await wait();
- check('failed durable readback reports error and never replaces local profile',m.el.querySelector('.cf-feedback').textContent.includes('تأكيد حفظ')&&JSON.stringify(getProfiles('cloudflare'))===previousProfile);dropReadback=false;
+ check('failed durable readback reports error and never replaces local profile',m.el.querySelector('.cf-feedback').textContent.includes('تأكيد حفظ')&&JSON.stringify(getProfiles('cloudflare'))===previousProfile&&!m.el.querySelector('.binding-success'));await new Promise(r=>setTimeout(r,1300));check('failure never auto-closes modal',m.el.isConnected);dropReadback=false;
  resourceFailure=true;m.el.querySelector('.cf-refresh').click();await wait();
  check('resource failure keeps binding disabled and shows safe HTTP status',m.el.querySelector('.cf-target').textContent.includes('اضغط تحديث')&&m.el.querySelector('.cf-select').disabled&&m.el.querySelector('.cf-feedback').textContent.includes('HTTP 403'));
  resourceFailure=false;m.el.querySelector('.cf-refresh').click();await wait();
@@ -54,7 +56,11 @@ try{
  partialFailure=true;m.el.querySelector('.cf-refresh').click();await wait();
  check('partial service error shows upstream HTTP rather than generic permission text',m.el.querySelector('.cf-feedback').textContent.includes('Cloudflare HTTP 500')&&!m.el.querySelector('.cf-feedback').textContent.includes('must-not-appear')&&!m.el.querySelector('.cf-feedback').textContent.includes('Pages read permission required'));
  m.el.querySelector('.cf-select').click();await wait();await wait();
+ m.el.querySelector('.binding-stay').click();
  check('save success preserves partial-resource diagnosis',m.el.querySelector('.cf-feedback').textContent.includes('تم حفظ')&&m.el.querySelector('.cf-feedback').textContent.includes('Cloudflare HTTP 500'));partialFailure=false;
+ m.el.querySelector('.cf-select').click();await wait();await wait();
+ check('success can immediately return to chat',!!m.el.querySelector('.binding-return'));m.el.querySelector('.binding-return').click();
+ check('chat confirmation contains only scoped metadata',document.querySelector('.binding-chat-note')?.textContent.includes(selected.name));
  m.close();check('focus returns to trigger',document.activeElement.id==='trigger');await new Promise(r=>setTimeout(r,220));
  failStatus=true;m=openCloudflare();await wait();check('status error leaves a retryable continue action',!m.el.querySelector('.cf-continue').disabled&&m.el.querySelector('.cf-feedback').textContent.includes('أبو علي:'));failStatus=false;
  m.el.querySelector('.cf-primary').click();await wait();check('primary recovers after status failure',!!m.el.querySelector('.cf-target'));m.close();await new Promise(r=>setTimeout(r,220));

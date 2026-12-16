@@ -1,3 +1,5 @@
+import {bindingFeedback} from './binding-feedback.js';
+import {activeWorkspaceId,workspaceList} from './store.js';
 import {openCloudflare,cloudflareRequest} from './cloudflare-ui.js';
 import { runtime } from './security.js';
 import { on } from './store.js';
@@ -162,8 +164,8 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
       const res = saveProfile({ id: profile?.id, type, name, config, secrets, bindTo: conversationId });
       const errEl = form.querySelector('.conn-form-err');
       if (!res.ok) { errEl.textContent = res.error; errEl.hidden = false; return; }
-      toast(`تم حفظ «${res.profile.name}» وربطه بهذه المحادثة ✓`, 'success', 2600);
       render();
+      bindingFeedback({body,close:()=>m.close(),target:res.profile.name,workspace:workspaceList().find(w=>w.id===activeWorkspaceId())?.name||'المساحة الرئيسية',source:'اتصال محفوظ · '+type,valid:()=>m.el.isConnected&&m.el.classList.contains('show')});
     });
     form.querySelector('.conn-input')?.focus();
   }

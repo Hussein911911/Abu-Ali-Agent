@@ -96,6 +96,7 @@ try{
   }
   await page.locator('.cf-advanced > summary').click();await page.locator('.cf-more').click();await page.waitForSelector('.cf-target option[value="2"]',{state:'attached'});await page.locator('.cf-target').selectOption('2');
   await page.locator('.cf-select').click();await page.waitForFunction(()=>document.querySelector('.cf-feedback')?.textContent.includes('تم حفظ'));
+  await page.waitForSelector('.binding-success');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.locator('.binding-stay').click();
   assert.ok((await page.locator('.cf-target option:checked').textContent()).includes('later-pages'));
   await page.locator('.cf-refresh').click();await page.waitForFunction(()=>document.querySelector('.cf-target option:checked')?.textContent.includes('later-pages'));
   assert.ok((await page.locator('.cf-workspace-scope').textContent()).includes('Renamed mobile workspace'));
@@ -130,6 +131,7 @@ try{
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);if(mode==='server_env'&&width===390)await page.screenshot({path:'/tmp/cf-binding-error-mobile.png',animations:'disabled'});
    resourceFailure=false;await page.locator('.cf-refresh').click();await page.waitForFunction(()=>document.querySelector('.cf-target option:checked')?.textContent.includes('later-pages'));
   }
+  if(width<640){await page.locator('.cf-select').click();await page.waitForSelector('.binding-chat-note');await page.waitForSelector('.cf-connection-overlay',{state:'detached'});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);}
   console.log(`  ✓ ${width}px ${mode} workspace create/rename/switch/reload/history/project isolation; Cloudflare secure form, target, masked names, cancel/confirmed deploy, no token persistence or overflow`);
   await page.close();
  }
