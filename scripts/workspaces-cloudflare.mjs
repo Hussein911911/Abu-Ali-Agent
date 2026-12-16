@@ -66,6 +66,12 @@ globalThis.fetch=async(input,options={})=>{
  }
  if(url.origin==='https://api.cloudflare.com'){
   assert.ok([token,serverToken,rotatedToken].some(value=>options.headers.Authorization==='Bearer '+value));
+  if(url.pathname.endsWith('/pages/projects')){
+   assert.equal(url.pathname,'/client/v4/accounts/'+accountId+'/pages/projects');
+   const size=Number(url.searchParams.get('per_page'));
+   if(!Number.isInteger(size)||size<1||size>10)return Response.json({success:false,errors:[{message:'per_page must be between 1 and 10 '+token}]},{status:400});
+   if(url.searchParams.has('page'))assert.ok(/^[1-9][0-9]*$/.test(url.searchParams.get('page')));
+  }
   const failure=cfFailures[url.pathname.endsWith('/pages/projects')?'pages':url.pathname.endsWith('/workers/scripts')?'workers':''];
   if(failure==='network')throw new TypeError(token);
   if(failure==='timeout')throw Object.assign(new Error(token),{name:'TimeoutError'});
@@ -100,6 +106,8 @@ try{
  uid=B;check('second user cannot read first user connection',!(await (await request('status')).json()).connected);uid=A;
  check('second workspace cannot use first workspace connection',!(await (await request('status',undefined,second)).json()).connected);
  check('resource list contains Pages and Workers',(await (await request('resources')).json()).resources.length===2);
+ const pageCalls=calls.length;await request('resources?page=2.9');
+ check('Pages uses its own maximum ten-item page and integer page with same scoped account',calls.slice(pageCalls).some(c=>c.url.includes('/accounts/'+accountId+'/pages/projects?per_page=10&page=2')));
  check('target selection verified live',(await request('select',{kind:'pages',name:'studio-pages'})).ok);
  const names=await (await request('read?action=env_names')).json();check('environment values never returned',names.data.length===2&&!JSON.stringify(names).includes('must-not-leak')&&!JSON.stringify(names).includes('also-mask'));
  const deployments=await (await request('read?action=deployments')).json();check('deployment metadata contains status branch commit timestamp',deployments.data[0].status==='failure'&&deployments.data[0].branch==='main'&&deployments.data[0].commit==='abc123'&&deployments.data[0].created_at);
@@ -152,6 +160,8 @@ try{
  check('environment Worker selection stays read-only',(await request('prepare',{action:'trigger_deployment',params:{project:'studio-worker'}})).status===403);
  cfFailures={pages:500};let diagnosticResponse=await request('resources');let diagnostics=await diagnosticResponse.json();
  check('partial upstream 500 is not mislabeled as permission failure',diagnosticResponse.ok&&diagnostics.resourceErrors[0].code==='CLOUDFLARE_API_FAILED'&&diagnostics.resourceErrors[0].upstreamStatus===500&&!JSON.stringify(diagnostics).includes(token));
+ cfFailures={pages:400};diagnosticResponse=await request('resources');diagnostics=await diagnosticResponse.json();
+ check('Pages 400 preserves safe upstream/API statuses while Workers remain usable',diagnosticResponse.ok&&diagnostics.resources.some(r=>r.kind==='worker')&&diagnostics.resourceErrors[0].upstreamStatus===400&&diagnostics.resourceErrors[0].httpStatus===502&&!JSON.stringify(diagnostics).includes(token));
  cfFailures={pages:403,workers:500};diagnosticResponse=await request('resources');diagnostics=await diagnosticResponse.json();
  check('mixed total failure retains per-resource permission and service status',diagnosticResponse.status===502&&diagnostics.resourceErrors[0].upstreamStatus===403&&diagnostics.resourceErrors[1].upstreamStatus===500);
  cfFailures={pages:429,workers:429};diagnosticResponse=await request('resources');diagnostics=await diagnosticResponse.json();

@@ -213,3 +213,30 @@ failed readback with no local profile replacement and refresh/reload on
 360/390/430/1440px. Safe 500/403 mixed errors and retry are additionally checked
 on 360/390/430px. Provider HTTP is mocked; live token permissions are
 not certified by these tests. No database migration is required.
+
+
+### Pages list HTTP 400 investigation (2026-12-03)
+
+Resources used `GET /client/v4/accounts/{accountId}/pages/projects?per_page=50&page=N`.
+Cloudflare's Go SDK documents a maximum **10** for Pages `per_page`:
+https://github.com/cloudflare/cloudflare-go/blob/main/pages/project.go (`ProjectListParams`).
+The endpoint and pagination parameter names are correct, but 50 exceeds that limit.
+Resources now requests Pages with `per_page=10`; Workers keeps `per_page=50`.
+The shared page index is normalized to an integer 1–100. The existing More action
+continues paging both lists independently by that index and deduplicates results.
+Connect's access probe already uses `per_page=1` and is unchanged.
+
+Account resolution is unchanged: saved personal credentials/account take precedence;
+server mode uses configured `CLOUDFLARE_ACCOUNT_ID`, otherwise the workspace's saved
+account marker. A missing/invalid account fails locally with 409 before resources.
+Both resource lists and direct target verification use the same resolved account and
+credential. A successful direct Pages target read therefore argues against a missing
+account or blanket Pages denial, but does not independently prove live list access.
+No account discovery, credential fallback, select persistence or confirmation/HMAC/jti
+logic is changed. No token/ciphertext inspection or live authenticated provider test
+was performed. The old oversized request is reproduced as a mock 400 before the fix;
+the corrected request passes the enforcing fixture. Unexpected remaining 400s retain
+safe upstream 400/API 502 diagnostics without exposing provider error bodies. Partial
+success stays HTTP 200 with per-resource warnings, so usable Workers are not discarded;
+502 for the overall resources call occurs when both resource lists fail with a service
+class error, while 502 inside a resource diagnostic describes that individual failure.
