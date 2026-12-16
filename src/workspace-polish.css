@@ -107,3 +107,23 @@ body.has-oauth{background:#0b0f17;color:#dce3ee;--blue:#c5d2e5;--blue-deep:#b584
 
 .workspace-selector{margin:8px 12px;padding:10px;border:1px solid #c7a85b40;border-radius:12px;background:#101b31;min-width:0;color:#dccb9b}.workspace-selector label{display:grid;gap:6px;font-size:12px}.workspace-selector select{width:100%;max-width:100%;min-width:0;background:#0b1425;color:#f1e5c9;border:1px solid #c7a85b55;border-radius:8px;padding:8px}.workspace-selector>div{display:flex;gap:8px;margin-top:6px}.workspace-selector button{flex:1;border:0;border-radius:6px;padding:6px;color:#dfc37c;background:#c7a85b15}
 .cf-connector{min-width:0;max-width:100%;overflow-wrap:anywhere;display:grid;gap:12px}.cf-connector .field{display:grid;gap:6px;min-width:0}.cf-connector input,.cf-connector select{width:100%;max-width:100%;min-width:0;box-sizing:border-box}.cf-actions{display:flex;gap:8px;flex-wrap:wrap}.cf-actions button{white-space:normal;min-width:0;flex:1 1 120px}.cf-output{max-width:100%;max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Cloudflare uses the same secure-connection card vocabulary as OAuth, while
+   retaining its server-token protocol and workspace-scoped management flow. */
+.cf-connection-overlay .cf-connection-dialog{width:100%;max-width:470px;max-height:calc(100dvh - 28px);margin:auto;overflow-y:auto;overflow-x:hidden;box-sizing:border-box}
+.cf-connection-dialog .modal-body{padding:0;min-width:0}
+.cf-connection-dialog .cf-connector{display:block}
+.cf-connection-dialog .oauth-mark.cloudflare{background:#fff1df;color:#f48120;font-size:38px}
+.cf-connection-dialog .oauth-eyebrow{letter-spacing:1.4px;overflow-wrap:anywhere}
+.cf-connection-dialog .oauth-primary{margin-top:18px;min-height:48px}
+.cf-connection-dialog .oauth-text{min-height:44px;display:flex;align-items:center;justify-content:center;text-align:center;white-space:normal;text-decoration:none}
+.cf-connection-dialog .oauth-connection-summary{margin-block:16px;overflow-wrap:anywhere}
+.cf-connection-dialog .cf-actions button,.cf-connection-dialog .cf-use-account,.cf-connection-dialog .cf-connect{min-height:44px}
+.cf-connection-dialog .cf-output{font-size:12px;text-align:start}
+.cf-connection-dialog .field{margin-block:14px;text-align:start}
+.cf-connection-dialog :is(input,select){min-height:46px;text-overflow:ellipsis}
+.cf-connection-dialog .oauth-security{padding-bottom:env(safe-area-inset-bottom)}
+.cf-connection-dialog .oauth-close{min-height:36px;width:36px}
+@media(max-width:640px){.cf-connection-overlay{padding:14px}.cf-connection-dialog .cf-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.cf-connection-dialog .cf-actions button{width:100%;padding:10px 8px;font-size:12px}}
+/* Keep later confirmation modals above this card in the shared modal stack. */
+.cf-connection-overlay{z-index:150}

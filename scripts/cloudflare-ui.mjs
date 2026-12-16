@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+const dom=new JSDOM('<button id="trigger">Cloudflare</button><div id="modal-root"></div>',{url:'https://studio.test',pretendToBeVisual:true});
+for(const k of ['window','document','localStorage','location','navigator','CustomEvent','HTMLElement','requestAnimationFrame','cancelAnimationFrame'])Object.defineProperty(globalThis,k,{configurable:true,value:dom.window[k]});
+const store=await import('../public/js/store.js');
+const {runtime}=await import('../public/js/security.js');
+runtime.publicMode=true;runtime.serverSupabase={url:'https://auth.test',key:'sb_publishable_fixture'};
+store.setSession({user:{id:'ui-fixture'},access_token:'fixture-jwt',expires_at:Date.now()+3600000});
+const {openCloudflare}=await import('../public/js/cloudflare-ui.js');
+let calls=[],source='server_env',failStatus=false,pending;
+globalThis.fetch=async(url,opts={})=>{
+ calls.push({url:String(url),opts});
+ if(failStatus)throw new Error('CLOUDFLARE_UNAVAILABLE');
+ if(pending)return pending;
+ if(String(url).includes('/status'))return Response.json({connected:true,source,selected:null,guardReady:true});
+ if(String(url).includes('/resources'))return Response.json({resources:[{kind:'pages',name:'fixture-pages'}],warnings:[]});
+ throw new Error('Unexpected route');
+};
+const wait=()=>new Promise(r=>setTimeout(r,20));let checks=0;
+const check=(label,value)=>{assert.ok(value,label);checks++;console.log(' ✓ '+label);};
+try{
+ document.querySelector('#trigger').focus();let m=openCloudflare();await wait();
+ check('same dual-badge secure connection card',m.el.querySelectorAll('.oauth-brands .oauth-studio-mark,.oauth-brands .oauth-mark').length===2&&m.el.textContent.includes('ABU ALI STUDIO · SECURE CONNECTION'));
+ check('server connection has no browser token input',m.el.textContent.includes('بيئة السيرفر')&&!m.el.querySelector('.cf-token'));
+ check('launcher has primary/continue and exact security footer',m.el.querySelector('.cf-primary')&&m.el.querySelector('.cf-continue').textContent==='Already authorized? Continue'&&m.el.textContent.includes('Encrypted connection · Tokens never enter the browser app'));
+ check('external dashboard is fixed safe new-tab link, not fake OAuth',m.el.querySelector('.cf-dashboard').href==='https://dash.cloudflare.com/'&&m.el.querySelector('.cf-dashboard').rel==='noopener noreferrer'&&!calls.some(c=>c.url.includes('authorize')));
+ const dialog=m.el.querySelector('[role="dialog"]');check('dialog has accessible unique heading',document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent==='Connect to Cloudflare');
+ check('launcher only reads authenticated scoped status',calls.length===1&&calls[0].url.includes('workspaceId=primary')&&calls[0].opts.headers.Authorization==='Bearer fixture-jwt'&&calls[0].opts.method==='GET');
+ m.el.querySelector('.cf-continue').click();await wait();
+ check('secondary continues directly into scoped target selector',m.el.querySelector('.cf-target option')?.textContent.includes('fixture-pages')&&!m.el.querySelector('.cf-token'));
+ const advanced=m.el.querySelector('.cf-personal-override');advanced.open=true;await wait();
+ check('personal override is explicit opt-in with accurate security disclosure',!!m.el.querySelector('.cf-token')&&m.el.querySelector('.oauth-security').textContent.includes('sent once'));advanced.open=false;await wait();
+ check('collapsing advanced clears personal input and restores server-only footer',!m.el.querySelector('.cf-token')&&m.el.querySelector('.oauth-security').textContent.includes('Tokens never'));
+ m.el.querySelector('.cf-refresh').click();await wait();
+ check('refresh rechecks status and resources without deployment',calls.filter(c=>c.url.includes('/status')).length===3&&calls.every(c=>c.opts.method==='GET'));
+ m.close();check('focus returns to trigger',document.activeElement.id==='trigger');await new Promise(r=>setTimeout(r,220));
+ failStatus=true;m=openCloudflare();await wait();check('status error leaves a retryable continue action',!m.el.querySelector('.cf-continue').disabled&&m.el.querySelector('.cf-feedback').textContent.includes('أبو علي:'));failStatus=false;
+ m.el.querySelector('.cf-primary').click();await wait();check('primary recovers after status failure',!!m.el.querySelector('.cf-target'));m.close();await new Promise(r=>setTimeout(r,220));
+ let resolve;pending=new Promise(r=>resolve=r);m=openCloudflare();store.setSession(null);resolve(Response.json({connected:true,source:'server_env'}));pending=null;await wait();check('late status cannot reopen or paint after session changes',!m.el.classList.contains('show')&&!m.el.querySelector('.cf-target'));
+ check('server credential is never represented in saved settings',!JSON.stringify(localStorage).includes('CLOUDFLARE_API_TOKEN'));
+ console.log(`CLOUDFLARE UI PASSED: ${checks} checks`);
+}finally{dom.window.close();}

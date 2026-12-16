@@ -28,7 +28,8 @@
     "test:connector-operations": "node scripts/connector-operations.mjs",
     "test:workspaces-cloudflare": "node scripts/workspaces-cloudflare.mjs",
     "test:nvidia": "node scripts/nvidia.mjs",
-    "test:markdown-layout": "node scripts/markdown-layout.mjs"
+    "test:markdown-layout": "node scripts/markdown-layout.mjs",
+    "test:cloudflare-ui": "node scripts/cloudflare-ui.mjs"
   },
   "engines": {
     "node": ">=18"

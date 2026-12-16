@@ -57,13 +57,25 @@ try{
   await page.getByRole('button',{name:'Collapse sidebar'}).click();
   await page.evaluate(()=>window.AbuAliOAuth.connectors());
   await page.locator('.conn-cloudflare').click();
+  await page.waitForSelector('.cf-connection-dialog .cf-primary:not(:disabled)');
+  assert.ok((await page.locator('.oauth-eyebrow').textContent()).includes('ABU ALI STUDIO · SECURE CONNECTION'));
+  assert.equal(await page.locator('.cf-connection-dialog .oauth-brands .oauth-mark.cloudflare').count(),1);
+  assert.equal(await page.locator('.cf-token').count(),0);
+  assert.equal(await page.locator('.cf-dashboard').getAttribute('href'),'https://dash.cloudflare.com/');
+  assert.equal(await page.locator('.cf-dashboard').getAttribute('rel'),'noopener noreferrer');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  const card=await page.locator('.cf-connection-dialog').boundingBox();assert.ok(card.x>=0&&card.x+card.width<=width);
+  await page.locator('.cf-dashboard').focus();await page.keyboard.press('Tab');assert.equal(await page.locator('.cf-connection-dialog .modal-close').evaluate(el=>el===document.activeElement),true);
+  await page.screenshot({path:`/tmp/cloudflare-card-${mode}-${width}.png`});
+  if(mode!=='personal')assert.ok((await page.locator('.cf-feedback').textContent()).includes('بيئة السيرفر'));
+  await page.locator(width===390||mode==='server_env_account'?'.cf-continue':'.cf-primary').click();
   if(mode==='personal'){
    await page.waitForSelector('.cf-token');
    await page.locator('.cf-account').fill('a'.repeat(32));await page.locator('.cf-token').fill('CF_browser_fixture_secret_12345678901234567890');await page.locator('.cf-connect').click();
    await page.waitForSelector('.cf-target option',{state:'attached'});assert.ok(submittedToken.startsWith('CF_browser_'));
    assert.equal(await page.locator('.cf-token').count(),0);
   }else{
-   await page.waitForSelector('.cf-personal-override');assert.equal(await page.locator('.cf-token').isVisible(),false);
+   await page.waitForSelector('.cf-refresh');assert.equal(await page.locator('.cf-token').count(),0);
    assert.ok((await page.locator('.cf-feedback').textContent()).includes('بيئة السيرفر'));
    if(mode==='server_env_account'){
     await page.waitForSelector('.cf-env-accounts option[value="'+ 'a'.repeat(32)+'"]',{state:'attached'});
