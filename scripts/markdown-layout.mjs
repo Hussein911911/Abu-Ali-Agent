@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+import {renderMarkdown,renderBuilderMessage} from '../public/js/markdown.js';
+import {RESPONSE_STYLE} from '../public/js/response-style.js';
+const dom=new JSDOM('<main></main>'),root=dom.window.document.querySelector('main');
+let count=0;const check=(name,value)=>{assert.ok(value,name);count++;console.log(' ✓ '+name);};
+const render=text=>{root.innerHTML=renderMarkdown(text);return root;};
+for(const br of ['<br>','<br/>','<br />','<BR>']){
+ render(`أول ${br} Front-end (Cache-Control)`);
+ check(`${br} prose becomes a break, not escaped HTML`,root.querySelectorAll('p br').length===1&&!root.textContent.includes(br));
+}
+render('| الخاصية | Front-end | الملاحظة |\n| --- | --- | --- |\n| Cache-Control | أول<br>ثاني<br/>ثالث<br />رابع | **آمن** |\n| Row 2 | Value | `literal <br>` |');
+check('inline breaks never split table rows or columns',root.querySelectorAll('tbody tr').length===2&&root.querySelectorAll('tbody td').length===6&&root.querySelectorAll('tbody tr:first-child td:nth-child(2) br').length===3);
+check('table inline code keeps literal tag as escaped code',root.querySelector('code').textContent==='literal <br>'&&!root.querySelector('code br'));
+check('scroll region is keyboard accessible and named',root.querySelector('.md-table-wrap').getAttribute('role')==='region'&&root.querySelector('.md-table-wrap').tabIndex===0&&root.querySelector('.md-table-wrap').getAttribute('aria-label'));
+check('headers retain semantic column scope',Array.from(root.querySelectorAll('th')).every(el=>el.scope==='col'));
+check('all table cells auto-detect bidi direction',Array.from(root.querySelectorAll('th,td')).every(el=>el.dir==='auto'));
+render('- العربية (Front-end)<br>Cache-Control: no-cache\n- English (واجهة)\n  - Nested<br />سطر\n\n1. خطوة<br/>Next\n2. Done');
+check('breaks stay within list items including nested/numbered lists',root.querySelectorAll('li').length===5&&root.querySelectorAll('li br').length===3);
+check('list items and containers are direction-aware',Array.from(root.querySelectorAll('li,ul,ol')).every(el=>el.dir==='auto'));
+render('العربية (Cache-Control)\nFront-end: **واجهة**\n\n> اقتباس<br>Quote\n\n## عنوان');
+check('paragraph, quote and heading auto-direction preserved',Array.from(root.querySelectorAll('p,blockquote,.md-h')).every(el=>el.dir==='auto'));
+render('```html\n<div>literal<br/>code</div>\n```\n\n`literal <br />`');
+check('fenced code remains byte-for-byte literal',root.querySelector('pre code').textContent==='<div>literal<br/>code</div>');
+check('inline code remains literal',root.querySelector('p code').textContent==='literal <br />');
+render('<script>alert(1)</script><br><img src=x onerror=alert(1)>');
+check('HTML escaping remains intact after break normalization',!root.querySelector('script,img')&&root.textContent.includes('<script>')&&root.querySelectorAll('br').length===1);
+root.innerHTML=renderBuilderMessage('شرح<br/>Next\n\n```html index.html\n<h1>Hi<br></h1>\n```');
+check('builder prose shares normalization while artifacts preserve source',root.querySelector('p br')&&root.querySelector('[data-code]'));
+check('shared system style favors mobile structure and forbids HTML breaks',RESPONSE_STYLE.includes('small mobile screens')&&RESPONSE_STYLE.includes('never use raw HTML <br>'));
+console.log(`MARKDOWN LAYOUT PASSED: ${count} checks`);dom.window.close();

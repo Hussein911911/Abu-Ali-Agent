@@ -552,12 +552,27 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 .md-code { background: var(--panel3); border-color: var(--border2); color: var(--blue2); }
 .md-img { max-width: 100%; border-radius: 10px; margin: 6px 0; }
 .msg-content blockquote { border-left: 3px solid var(--gold); margin: 10px 0; padding: 4px 14px; color: var(--muted); background: rgba(246, 201, 69, .05); border-radius: 0 8px 8px 0; }
-.msg-content ul, .msg-content ol { margin: 8px 0; padding-left: 24px; }
-.msg-content li { margin: 3px 0; }
-.md-table-wrap { overflow-x: auto; margin: 10px 0; }
-.md-table { border-collapse: collapse; font-size: 13px; width: 100%; }
-.md-table th, .md-table td { border: 1px solid var(--border2); padding: 6px 10px; text-align: left; }
-.md-table th { background: var(--panel3); color: var(--gold2); }
+.msg-content :is(p, li, th, td, blockquote, .md-h) { unicode-bidi: plaintext; text-align: start; line-height: 1.8; }
+.msg-content ul, .msg-content ol { margin: 10px 0; padding-inline-start: 1.6em; padding-inline-end: 0; }
+.msg-content li { margin-block: 6px; padding-inline-start: .15em; }
+.msg-content li > :is(ul, ol) { margin-block: 4px; }
+.md-table-wrap {
+  display: block; width: 100%; max-width: 100%; min-width: 0;
+  overflow-x: auto; margin: 12px 0; overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch; border-radius: 8px;
+}
+.md-table-wrap:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.md-table { border-collapse: collapse; font-size: 13px; width: 100%; table-layout: auto; }
+.md-table th, .md-table td {
+  border: 1px solid var(--border2); padding: 9px 12px; text-align: start;
+  unicode-bidi: plaintext; line-height: 1.8;
+  word-break: normal; overflow-wrap: normal; white-space: normal;
+}
+.md-table :is(th, td) :is(a, code) { word-break: normal; overflow-wrap: normal; }
+.md-table th { background: var(--panel3); color: var(--gold2); white-space: nowrap; }
+@media (max-width: 639px) {
+  .md-table { min-width: 560px; }
+}
 
 .md-codeblock { margin: 10px 0; border: 1px solid var(--border2); border-radius: 10px; overflow: hidden; background: #0c1019; }
 .md-codeblock-head {

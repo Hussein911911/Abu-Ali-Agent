@@ -16,13 +16,15 @@ function safeUrl(url) {
 }
 
 function inline(text) {
-  let s = esc(text);
-  // inline code first (protect content from further transforms)
+  // Protect literal code before normalizing prose. Do this per inline field,
+  // not on the whole source: newlines must not split table rows/list items.
   const codes = [];
-  s = s.replace(/`([^`\n]+)`/g, (_, c) => {
-    codes.push(c);
+  let raw = String(text).replace(/`([^`\n]+)`/g, (_, c) => {
+    codes.push(esc(c));
     return `\u0000${codes.length - 1}\u0000`;
   });
+  raw = raw.replace(/<br\s*\/?\s*>/gi, '\n');
+  let s = esc(raw);
   // Protect rendered image elements from subsequent inline markup transforms.
   const images=[];
   // images
@@ -42,6 +44,7 @@ function inline(text) {
   s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?;:]|$)/g, '$1<em>$2</em>');
   s = s.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?;:]|$)/g, '$1<em>$2</em>');
   s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  s = s.replace(/\n/g, '<br>');
   s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code class="md-code">${codes[Number(i)]}</code>`);
   s=s.replace(/\u0001(\d+)\u0001/g,(_,i)=>images[Number(i)]);
   return s;
@@ -73,11 +76,11 @@ function renderTable(rows) {
   const cells = (line) => line.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map((c) => c.trim());
   const head = cells(rows[0]);
   const body = rows.slice(2).map(cells);
-  let html = '<div class="md-table-wrap"><table class="md-table"><thead><tr>';
-  html += head.map((h) => `<th>${inline(h)}</th>`).join('');
+  let html = '<div class="md-table-wrap" role="region" aria-label="جدول قابل للتمرير / Scrollable table" tabindex="0"><table class="md-table"><thead><tr>';
+  html += head.map((h) => `<th dir="auto" scope="col">${inline(h)}</th>`).join('');
   html += '</tr></thead><tbody>';
   for (const r of body) {
-    html += '<tr>' + head.map((_, i) => `<td>${inline(r[i] ?? '')}</td>`).join('') + '</tr>';
+    html += '<tr>' + head.map((_, i) => `<td dir="auto">${inline(r[i] ?? '')}</td>`).join('') + '</tr>';
   }
   return html + '</tbody></table></div>';
 }
@@ -146,7 +149,7 @@ export function renderMarkdown(text, opts = {}) {
 
   const flushPara = () => {
     if (para.length) {
-      out.push(`<p>${para.map(inline).join('<br>')}</p>`);
+      out.push(`<p dir="auto">${para.map(inline).join('<br>')}</p>`);
       para = [];
     }
   };
@@ -170,7 +173,7 @@ export function renderMarkdown(text, opts = {}) {
     if (/^\s*$/.test(line)) { flushPara(); i++; continue; }
 
     const h = line.match(/^(#{1,4})\s+(.*)$/);
-    if (h) { flushPara(); const n = h[1].length; out.push(`<h${n + 2} class="md-h">${inline(h[2])}</h${n + 2}>`); i++; continue; }
+    if (h) { flushPara(); const n = h[1].length; out.push(`<h${n + 2} class="md-h" dir="auto">${inline(h[2])}</h${n + 2}>`); i++; continue; }
 
     if (/^\s*([-*_])\s*\1\s*\1[\s\1]*$/.test(line)) { flushPara(); out.push('<hr class="md-hr">'); i++; continue; }
 
@@ -178,7 +181,7 @@ export function renderMarkdown(text, opts = {}) {
       flushPara();
       const buf = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
-      out.push(`<blockquote>${buf.map(inline).join('<br>')}</blockquote>`);
+      out.push(`<blockquote dir="auto">${buf.map(inline).join('<br>')}</blockquote>`);
       continue;
     }
 
@@ -206,18 +209,18 @@ export function renderMarkdown(text, opts = {}) {
         items.push({ indent: m[1].length, text: m[2] });
         i++;
       }
-      let html = `<${tag}>`;
+      let html = `<${tag} dir="auto">`;
       let openSub = false;
       for (let k = 0; k < items.length; k++) {
         const it = items[k];
         const next = items[k + 1];
         if (it.indent >= 2 && k > 0) {
-          if (!openSub) { html += `<${tag}>`; openSub = true; }
-          html += `<li>${inline(it.text)}</li>`;
+          if (!openSub) { html += `<${tag} dir="auto">`; openSub = true; }
+          html += `<li dir="auto">${inline(it.text)}</li>`;
           if (!next || next.indent < 2) { html += `</${tag}></li>`; openSub = false; }
         } else {
           if (openSub) { html += `</${tag}></li>`; openSub = false; }
-          html += `<li>${inline(it.text)}`;
+          html += `<li dir="auto">${inline(it.text)}`;
           if (next && next.indent >= 2) { /* sub-list opens on next iteration */ }
           else html += '</li>';
         }
