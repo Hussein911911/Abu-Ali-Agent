@@ -573,7 +573,7 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 
 /* ---------- model picker ---------- */
 .model-picker { display: flex; flex-direction: column; gap: 8px; }
-.mp-tabs { display: flex; gap: 4px; background: var(--bg2); padding: 4px; border-radius: 10px; }
+.mp-tabs { display: flex; flex-wrap: wrap; gap: 4px; background: var(--bg2); padding: 4px; border-radius: 10px; }
 .mp-tab {
   flex: 1; background: none; border: none; color: var(--muted); border-radius: 8px;
   padding: 7px 4px; font: 700 12px var(--font); cursor: pointer; transition: all .14s;

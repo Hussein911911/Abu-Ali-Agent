@@ -1,11 +1,11 @@
 import {cloudflareConnector} from '../../lib/cloudflare-connector.js';
 import { connectorOAuth } from '../../lib/connector-oauth.js';
 // Pages Functions: fixed upstreams, verified Supabase identity, no shared-secret anonymous access.
-const BASES = { groq: 'https://api.groq.com/openai/v1', openrouter: 'https://openrouter.ai/api/v1', gemini: 'https://generativelanguage.googleapis.com/v1beta' };
-const KEYS = { groq: 'GROQ_API_KEY', openrouter: 'OPENROUTER_API_KEY', gemini: 'GEMINI_API_KEY' };
+const BASES = { nvidia: 'https://integrate.api.nvidia.com/v1', groq: 'https://api.groq.com/openai/v1', openrouter: 'https://openrouter.ai/api/v1', gemini: 'https://generativelanguage.googleapis.com/v1beta' };
+const KEYS = { nvidia: 'NVIDIA_API_KEY', groq: 'GROQ_API_KEY', openrouter: 'OPENROUTER_API_KEY', gemini: 'GEMINI_API_KEY' };
 // One resolver for discovery and every inference route. No client cache is trusted.
 function providerKey(env, provider, request) {
-  const own = request?.headers.get('X-Provider-Key')?.trim();
+  const own = provider === 'nvidia' ? '' : request?.headers.get('X-Provider-Key')?.trim();
   const configured = env[KEYS[provider]];
   return own || (typeof configured === 'string' ? configured.trim() : '');
 }
@@ -79,7 +79,7 @@ async function health(env) {
     ok: supabaseReachable && (binding || bypass),
     supabaseConfigured: Boolean(env.SUPABASE_URL && env.SUPABASE_ANON_KEY),
     supabaseReachable, supabaseStatus, supabaseCheck,
-    providers: { groq: Boolean(env.GROQ_API_KEY), gemini: Boolean(env.GEMINI_API_KEY), openrouter: Boolean(env.OPENROUTER_API_KEY) },
+    providers: { groq: Boolean(env.GROQ_API_KEY), gemini: Boolean(env.GEMINI_API_KEY), openrouter: Boolean(env.OPENROUTER_API_KEY), nvidia: Boolean(env.NVIDIA_API_KEY?.trim()) },
     githubOAuthConfigured: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
     rateLimiterMode: bypass ? 'bypass' : 'binding',
     rateLimiterReady: binding || bypass,
@@ -270,10 +270,10 @@ export async function onRequest({ request, env }) {
       if(!valid)return failure(502,'INVALID_IMAGE_RESPONSE');
       return new Response(bytes,{headers:{...headers,'Content-Type':type}});
     }
-    const match = path.match(/^\/api\/ai\/(groq|gemini|openrouter)\/(.+)$/);
+    const match = path.match(/^\/api\/ai\/(groq|gemini|openrouter|nvidia)\/(.+)$/);
     if (!match) return failure(404, 'NOT_FOUND');
     const [, provider, route] = match;
-    const allowed = provider === 'gemini' ? /^(?:models|models\/[\w.%-]+:(?:streamGenerateContent|generateContent))$/ : /^(?:models|chat\/completions|auth\/key)$/;
+    const allowed = provider === 'nvidia' ? /^(?:models|chat\/completions)$/ : provider === 'gemini' ? /^(?:models|models\/[\w.%-]+:(?:streamGenerateContent|generateContent))$/ : /^(?:models|chat\/completions|auth\/key)$/;
     if (!allowed.test(route) || (request.method === 'GET') !== ['models', 'auth/key'].includes(route)) return failure(400, 'INVALID_AI_ROUTE');
     const key = providerKey(env, provider, request);
     if (!key) return failure(503, 'PROVIDER_NOT_CONFIGURED');

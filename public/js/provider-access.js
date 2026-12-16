@@ -3,16 +3,17 @@ import { state, sessionEpoch, emit } from './store.js';
 import { runtime } from './security.js';
 import { ensureFreshToken } from './supabase.js';
 
-export const AI_PROVIDERS = ['groq', 'gemini', 'openrouter'];
+export const AI_PROVIDERS = ['groq', 'gemini', 'openrouter', 'nvidia'];
 let generation = 0;
 let pendingStatus = null;
 export function serverProviderAvailable(provider) {
   return runtime.publicMode && !!state.session?.user?.id && runtime.serverProviders.includes(provider);
 }
 export function providerConfigured(provider) {
-  return !!state.settings.keys?.[provider]?.trim() || serverProviderAvailable(provider);
+  return (provider !== 'nvidia' && !!state.settings.keys?.[provider]?.trim()) || serverProviderAvailable(provider);
 }
 export function providerAvailable(provider) {
+  if (provider === 'nvidia') return serverProviderAvailable(provider);
   // Execution is authorized by the gateway, never by a cached capability flag.
   return AI_PROVIDERS.includes(provider) && (!!state.settings.keys?.[provider]?.trim() ||
     (runtime.publicMode && !!state.session?.user?.id));
@@ -40,7 +41,7 @@ export function providerSetupLabel() {
     : 'أرسل رسالتك؛ يتحقق السيرفر من المزوّد تلقائياً');
 }
 export function providerStatusLabel(provider) {
-  if (state.settings.keys?.[provider]?.trim()) return 'Personal override saved';
+  if (provider !== 'nvidia' && state.settings.keys?.[provider]?.trim()) return 'Personal override saved';
   if (serverProviderAvailable(provider)) return 'Active via Server (Cloudflare)';
   if (runtime.publicMode && !state.session) return 'Sign in to use server providers';
   if (runtime.providersStatus === 'loading') return 'Checking Cloudflare providers…';

@@ -13,7 +13,7 @@ import { runtime } from './security.js';
  */
 import { getHandoff } from './handoff.js';
 import { state, sessionEpoch } from './store.js';
-import { PROVIDERS, modelsFor, streamChat, isGatewayAccessError } from './ai.js';
+import { PROVIDERS, modelsFor, taskModelFor, streamChat, isGatewayAccessError } from './ai.js';
 import {
   TOOLS, extractUrls, detectGithubAction, memoryTool, readUrlTool,
   visionToUiTool, githubTool, patchCodeTool,
@@ -42,9 +42,10 @@ export const AGENT_STAGES = {
 };
 
 export const hasKey = (p) => providerAvailable(p);
-export const configuredProviders = () => ['groq', 'gemini', 'openrouter'].filter(hasKey);
+export const configuredProviders = () => ['groq', 'gemini', 'openrouter', 'nvidia'].filter(hasKey);
 
 function pickModel(provider, kind) {
+  if(provider==='nvidia')return taskModelFor(provider,kind);
   const list = modelsFor(provider);
   if (kind === 'plan' && provider === 'groq') {
     return (list.find((m) => /20b/i.test(m.id)) || list[0])?.id;
@@ -54,10 +55,11 @@ function pickModel(provider, kind) {
 
 /**
  * Ordered engine chain for a task kind ('chat' | 'code' | 'plan').
- * Groq leads chat & planning; Gemini leads code (OpenRouter/Groq fall back).
+ * Groq leads chat; Gemini leads code with NIM Qwen fallback. NIM R1
+ * leads explicit deep reasoning/planning; existing engines remain fallbacks.
  */
 export function engineChain(kind = 'chat') {
-  const pref = kind === 'code' ? ['gemini', 'openrouter', 'groq'] : ['groq', 'openrouter', 'gemini'];
+  const pref = kind === 'code' ? ['gemini', 'nvidia', 'openrouter', 'groq'] : (kind==='plan'||kind==='reason') ? ['nvidia','groq','openrouter','gemini'] : ['groq', 'openrouter', 'nvidia', 'gemini'];
   return providerOrder(pref).map((p) => ({ provider: p, model: pickModel(p, kind) })).filter((e) => e.model);
 }
 
@@ -143,6 +145,8 @@ export async function planAndEnhance({ kind, request, signal }) {
  */
 export async function agentStream({ kind = 'chat', system, messages, signal, onStatus, onToken, onEngine }) {
   await ensureProviderAccess();
+  const latest=messages?.filter(m=>m.role==='user').at(-1)?.content;
+  if(kind==='chat'&&typeof latest==='string'&&/(deep reasoning|reason carefully|complex reasoning|step.by.step|prove\b|mathematical proof|تحليل معمق|تفكير عميق|خطوة بخطوة|برهن|خطة مفصلة)/i.test(latest))kind='reason';
   const chain = engineChain(kind);
   if (!chain.length) throw providerAccessError();
   let lastErr = null;

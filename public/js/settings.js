@@ -19,6 +19,7 @@ import { imageModels } from './pollinations.js';
 
 function keyCard(id) {
   const p = PROVIDERS[id];
+  if(p.serverOnly)return '';
   const val = state.settings.keys[id] || '';
   return `
     <div class="provider-card" data-provider="${id}">
@@ -57,7 +58,7 @@ export function renderSettingsView(root) {
           <div class="settings-inline">
             <select class="inp default-provider" aria-label="Default AI provider">
               <option value="auto" ${s.provider === 'auto' ? 'selected' : ''}>Auto · أبو علي</option>
-              ${Object.entries(PROVIDERS).map(([id, p]) => `<option value="${id}" ${id === s.provider ? 'selected' : ''}>${p.label}</option>`).join('')}
+              ${Object.entries(PROVIDERS).filter(([id,p])=>!p.serverOnly||providerConfigured(id)).map(([id, p]) => `<option value="${id}" ${id === s.provider ? 'selected' : ''}>${p.label}</option>`).join('')}
             </select>
             <select class="inp default-model" aria-label="Default AI model"></select>
           </div>
