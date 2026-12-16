@@ -111,6 +111,10 @@ async function boot() {
   load();
   await applyServerConfig();
   if (runtime.publicMode && !state.session) setSession(null, true);
+  // A launch is a fresh workspace, not a request to reopen saved history.
+  // Keep all rows, project selection and account configuration untouched.
+  // No empty conversation is created until the first message is sent.
+  setUI({ tab: 'chat', conversationId: null });
   void refreshProviderStatus();
   window.addEventListener('storage', e => { if (e.key === 'abu-ali-studio:session') location.reload(); });
 

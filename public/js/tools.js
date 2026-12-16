@@ -1,3 +1,4 @@
+import { RESPONSE_STYLE } from './response-style.js';
 import { providerAvailable, providerOrder, ensureProviderAccess } from './provider-access.js';
 import { runtime } from './security.js';
 /**
@@ -382,7 +383,8 @@ export async function visionToUiTool({ imageDataUrl, request, signal, onStatus, 
     for (const candidate of (provider?[{provider,model}]:visionEngines())) {
       try {
         brief = await visionAnalyze({
-          ...candidate, imageDataUrl, system: general?'Inspect the image carefully and answer the user accurately. State uncertainty; do not invent unseen details.':VISION_SYSTEM, signal: t.signal,
+          ...candidate, imageDataUrl, system: general?`Inspect the image carefully and answer the user accurately. State uncertainty; do not invent unseen details.
+${RESPONSE_STYLE}`:VISION_SYSTEM, signal: t.signal,
           prompt: general?(request||'Describe this image.'):`Analyze this UI image and describe it for recreation as a responsive website.${request ? ` User note: ${request}` : ''}`,
         });
         Object.assign(eng, candidate);
