@@ -9,6 +9,8 @@ const bindings = {
   POLLINATIONS_API_KEY:'test-image-server-key',
   ALLOW_MISSING_API_RATE_LIMITER: 'true',
   SESSION_SECRET: 'runtime-confirmation-secret-more-than-32-characters',
+  CLOUDFLARE_API_TOKEN:'CF_runtime_server_env_fixture_12345678901234567890',
+  CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),
 };
 let mode = 'ok', calls = [], checks = 0;
 const check = (name, value) => { assert.ok(value, name); checks++; console.log(`  ✓ ${name}`); };
@@ -24,6 +26,9 @@ const mf = new Miniflare({
     if (request.url.endsWith('/auth/v1/health')) return Response.json({ok:true});
     if (request.url.endsWith('/auth/v1/user') && ['auth500','auth429'].includes(mode)) return Response.json({message:'private secret diagnostic'}, {status:mode==='auth500'?500:429});
     if (request.url.endsWith('/auth/v1/user')) return mode === 'expired' ? Response.json({error:'expired'}, {status:401}) : Response.json({id:'runtime-owner'});
+    if(request.url.includes('/rest/v1/studio_cloudflare_connections'))return Response.json([]);
+    if(request.url.includes('/rest/v1/rpc/studio_confirmation_ready'))return Response.json(true);
+    if(request.url.startsWith('https://api.cloudflare.com/client/v4/'))return Response.json({success:true,result:[]});
     if (mode === 'provider-redirect') return new Response(null, {status:307,headers:{Location:'https://must-not-follow.test/stolen'}});
     if(request.url.startsWith('https://gen.pollinations.ai/image/'))return new Response(Uint8Array.from([137,80,78,71,13,10,26,10]),{headers:{'Content-Type':'image/png'}});
     return new Response('data: {"choices":[{"delta":{"content":"Runtime works"}}]}\n\ndata: [DONE]\n\n', {headers:{'Content-Type':'text/event-stream'}});
@@ -68,5 +73,10 @@ try {
   const expired=await request('providers/status',{headers:auth});
   check('expired session still returns 401 in actual workerd',expired.status===401 && (await expired.json()).error==='SESSION_EXPIRED');
   check('anonymous inference still requires authentication',(await request('ai/groq/models')).status===401);
+  mode='ok';
+  const cloudflareStatus=await (await request('connectors/cloudflare/status?workspaceId=primary',{headers:auth})).json();
+  check('actual Pages runtime detects server environment Cloudflare token without client credential',cloudflareStatus.connected===true&&cloudflareStatus.source==='server_env'&&!JSON.stringify(cloudflareStatus).includes(bindings.CLOUDFLARE_API_TOKEN));
+  check('environment resources work in actual workerd',(await request('connectors/cloudflare/resources?workspaceId=primary',{headers:auth})).ok);
+  check('runtime sends environment credential only to Cloudflare',calls.filter(c=>c.url.startsWith('https://api.cloudflare.com/')).every(c=>c.auth==='Bearer '+bindings.CLOUDFLARE_API_TOKEN));
   console.log(`WORKERD PASSED: ${checks} checks`);
 } finally { await mf.dispose(); }

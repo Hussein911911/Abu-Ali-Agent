@@ -35,6 +35,7 @@ await db.exec('GRANT TRUNCATE,TRIGGER,REFERENCES ON studio_cloudflare_connection
 await db.exec(fs.readFileSync('supabase/migrations/20261207_cloudflare_vault_privileges.sql','utf8'));
 check('migration reruns without losing existing rows',(await db.query('SELECT count(*)::int AS n FROM projects')).rows[0].n===1);
 const env={SUPABASE_URL:'https://auth.test',SUPABASE_ANON_KEY:'sb_publishable_studio',SESSION_SECRET:'fixture-session-secret-with-more-than-32-characters',ALLOW_MISSING_API_RATE_LIMITER:'true'};
+const serverToken='CF_server_environment_fixture_12345678901234567890',rotatedToken='CF_rotated_environment_fixture_12345678901234567890';
 const token='CF_fixture_very_scoped_token_12345678901234567890';
 const accountId='a'.repeat(32),deploymentId='33333333-3333-4333-8333-333333333333';
 let uid=A,calls=[],cfFail=false;const originalFetch=globalThis.fetch;
@@ -56,8 +57,9 @@ globalThis.fetch=async(input,options={})=>{
   }finally{await db.exec('RESET ROLE');}
  }
  if(url.origin==='https://api.cloudflare.com'){
-  assert.equal(options.headers.Authorization,'Bearer '+token);
+  assert.ok([token,serverToken,rotatedToken].some(value=>options.headers.Authorization==='Bearer '+value));
   if(cfFail)return Response.json({success:false,errors:[{message:token}]},{status:403});
+  if(url.pathname.endsWith('/accounts'))return response([{id:accountId,name:'Fixture account'}]);
   if(url.pathname.endsWith('/tokens/verify'))return response({status:'active'});
   if(url.pathname.endsWith('/pages/projects'))return response([{name:'studio-pages',production_branch:'main',deployment_configs:{production:{env_vars:{SECRET:{value:'must-not-leak',type:'secret_text'}}}}}]);
   if(url.pathname.endsWith('/workers/scripts'))return response([{id:'studio-worker'}]);
@@ -103,5 +105,39 @@ try{
  cfFail=true;const error=await request('resources');check('upstream token errors are redacted',error.status===403&&!(await error.text()).includes(token));cfFail=false;
  check('Studio JWT never forwarded to Cloudflare',calls.filter(c=>c.url.startsWith('https://api.cloudflare.com/')).every(c=>c.auth==='Bearer '+token));
  await request('disconnect',{});check('disconnect removes connection only',(await db.query('SELECT count(*)::int AS n FROM studio_cloudflare_connections')).rows[0].n===0&&(await db.query('SELECT count(*)::int AS n FROM projects')).rows[0].n===1);
+ // Environment fallback: credentials never leave env, selections remain owner/workspace scoped.
+ env.CLOUDFLARE_API_TOKEN=serverToken;env.CLOUDFLARE_ACCOUNT_ID=accountId;
+ const auto=await (await request('status')).json();
+ check('environment token automatically connects without manual submission',auto.connected&&auto.source==='server_env'&&!auto.accountRequired&&!JSON.stringify(auto).includes(serverToken));
+ const beforeResources=calls.length;await request('resources');
+ check('environment token is used only for Cloudflare Authorization',calls.slice(beforeResources).some(c=>c.url.includes('api.cloudflare.com')&&c.auth==='Bearer '+serverToken));
+ await request('select',{kind:'pages',name:'studio-pages'});
+ const blob=(await db.query('SELECT encrypted_session FROM studio_cloudflare_connections WHERE user_id=$1 AND workspace_id=$2',[A,'primary'])).rows[0].encrypted_session;
+ const aes=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',new TextEncoder().encode(env.SESSION_SECRET)),'AES-GCM',false,['decrypt']);
+ const bytes=Buffer.from(blob,'base64');const marker=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},aes,bytes.subarray(12))));
+ check('environment token is not persisted even inside encrypted vault payload',marker.source==='server_env'&&!('access' in marker)&&!JSON.stringify(marker).includes(serverToken));
+ check('environment target restored only for same owner/workspace',(await (await request('status')).json()).selected.name==='studio-pages'&&(await (await request('status',undefined,second)).json()).selected===null);
+ uid=B;const otherUser=await (await request('status')).json();check('shared environment does not share another user selection',otherUser.connected&&otherUser.source==='server_env'&&otherUser.selected===null);uid=A;
+ prepared=await (await request('prepare',{action:'trigger_deployment',params:{project:'studio-pages'}})).json();
+ check('signed approvals never contain environment credential',!Buffer.from(prepared.approvalId.split('.')[0],'base64url').toString().includes(serverToken));
+ const envBefore=writes();check('environment deployment still requires confirmation',(await request('execute',{approvalId:prepared.approvalId})).status===403&&writes()===envBefore);
+ approved=await (await request('confirm',{approvalId:prepared.approvalId})).json();
+ check('environment deployment executes once through JTI guard',(await request('execute',{approvalId:approved.approvalId})).ok&&(await request('execute',{approvalId:approved.approvalId})).status===403&&writes()===envBefore+1);
+ prepared=await (await request('prepare',{action:'trigger_deployment',params:{project:'studio-pages'}})).json();env.CLOUDFLARE_API_TOKEN=rotatedToken;
+ check('environment token rotation invalidates pending approval',(await request('confirm',{approvalId:prepared.approvalId})).status===403);env.CLOUDFLARE_API_TOKEN=serverToken;
+ env.CLOUDFLARE_ACCOUNT_ID='b'.repeat(32);check('account configuration change clears old selected target',(await (await request('status')).json()).selected===null);env.CLOUDFLARE_ACCOUNT_ID=accountId;
+ check('fixed environment account cannot be overridden without personal token',(await request('connect',{accountId:'b'.repeat(32)})).status===403);
+ await request('connect',{accountId,token});const personalStatus=await (await request('status')).json();const personalBefore=calls.length;await request('resources');
+ check('saved personal credential takes precedence over environment',personalStatus.source==='user_token'&&calls.slice(personalBefore).filter(c=>c.url.includes('api.cloudflare.com')).every(c=>c.auth==='Bearer '+token));
+ const detached=await (await request('disconnect',{})).json();check('personal disconnect returns to environment default',detached.connected&&detached.source==='server_env'&&detached.selected===null);
+ delete env.CLOUDFLARE_ACCOUNT_ID;
+ check('optional account setting reports discovery needed without token prompt',(await (await request('status')).json()).accountRequired===true);
+ const accounts=await (await request('accounts')).json();check('account discovery returns only safe metadata',accounts.accounts[0].id===accountId&&!JSON.stringify(accounts).includes(serverToken));
+ check('account can be selected with environment token and no client token',(await request('connect',{accountId})).ok);
+ await request('select',{kind:'worker',name:'studio-worker'});
+ check('environment Worker selection stays read-only',(await request('prepare',{action:'trigger_deployment',params:{project:'studio-worker'}})).status===403);
+ delete env.CLOUDFLARE_API_TOKEN;
+ check('removing environment token disconnects environment marker instead of reusing saved secret',!(await (await request('status')).json()).connected);
+ env.CLOUDFLARE_API_TOKEN='a'.repeat(37);check('global API key cannot be used through environment fallback',(await request('status')).status===503);
  console.log(`WORKSPACES/CLOUDFLARE PASSED: ${checks} checks`);
 }finally{globalThis.fetch=originalFetch;await db.close();dom.window.close();}

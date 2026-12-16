@@ -67,6 +67,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
 
   function connectionStatus(type,profiles){
     const bound=profiles.filter(p=>isBound(conversationId,p.id));
+    if(type==='cloudflare'&&live[type]?.connected&&live[type]?.source==='server_env'&&!bound.length)return 'متصل عبر بيئة السيرفر — اختر مشروع Pages أو Worker لهذه المساحة؛ لا تحتاج إدخال توكن.';
     if(!bound.length)return 'غير مرتبط بهذه المحادثة — اختر مستودعاً أو مشروعاً عبر Connect ثم فعّل الربط هنا.';
     const target=bound.map(p=>p.config.repo||p.config.projectRef||p.config.project||p.config.url).join(' · ');
     const status=live[type];
@@ -77,7 +78,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
     if(type==='supabase'&&status.selected?.selected_project_ref!==bound[0].config.projectRef)return target+' — اختر هذا المشروع في OAuth قبل الكتابة.';
     if(type==='supabase'&&status.selected?.status!=='ACTIVE_HEALTHY')return target+' — حالة المشروع غير نشطة أو غير متحققة؛ فعّله أو أعد اختيار المشروع.';
     if(type==='github'&&!status.repositories?.includes(bound[0].config.repo))return target+' — أعد اختيار المستودع للسماح بالوصول.';
-    return target+(status.guardReady?' — متصل؛ الكتابة بعد تأكيد محدد.':' — متصل؛ القراءة متاحة. الكتابة تحتاج تهيئة سجل التأكيد في قاعدة Studio أو استعادة اتصالها.');
+    return target+(type==='cloudflare'&&status.source==='server_env'?' — عبر بيئة السيرفر':'')+(status.guardReady?' — متصل؛ الكتابة بعد تأكيد محدد.':' — متصل؛ القراءة متاحة. الكتابة تحتاج تهيئة سجل التأكيد في قاعدة Studio أو استعادة اتصالها.');
   }
   function cardHtml(type) {
     const cat = CONNECTOR_CATALOG[type];
