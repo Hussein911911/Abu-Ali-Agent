@@ -1,5 +1,5 @@
 /** Narrow bridge between the existing workspace and the React OAuth surfaces. */
-import { state, sessionEpoch, on, emit, createConversation, setUI, getRow, patchRow, deleteConversation } from './store.js';
+import { state, sessionEpoch, activeWorkspaceId, workspaceRows, workspaceList, createWorkspace, renameWorkspace, switchWorkspace, on, emit, createConversation, setUI, getRow, patchRow, deleteConversation } from './store.js';
 import { ensureFreshToken, signOut } from './supabase.js';
 import { saveProfile, getProfiles, setBinding, deleteProfile } from './connectors.js';
 import { toast } from './ui.js';
@@ -7,19 +7,20 @@ import { openConnectorsDrawer } from './connectors-ui.js';
 import { runtime } from './security.js';
 
 window.AbuAliOAuth = Object.freeze({
-  context: () => ({ signedIn: !!state.session?.user?.id, email: state.session?.user?.email || '', publicMode: runtime.publicMode, epoch: sessionEpoch, conversationId: state.ui.conversationId }),
-  subscribe: callback => on('session', callback),
+  context: () => ({ signedIn: !!state.session?.user?.id, email: state.session?.user?.email || '', publicMode: runtime.publicMode, epoch: sessionEpoch, workspaceId:activeWorkspaceId(), conversationId: state.ui.conversationId }),
+  subscribe: callback => {const offs=[on('session',callback),on('workspace',callback)];return()=>offs.forEach(off=>off());},
   async request(provider, action, body) {
     if (!['supabase','github'].includes(provider) || !['authorize','status','projects','repositories','select','disconnect'].includes(action.split('?')[0])) throw new Error('CONNECTOR_ROUTE_DENIED');
     const epoch = sessionEpoch;
     const session = await ensureFreshToken();
-    const response = await fetch(`/api/connectors/${provider}/${action}`, { method: body === undefined ? 'GET' : 'POST', credentials:'same-origin', cache:'no-store', headers:{Authorization:`Bearer ${session.access_token}`,...(body === undefined ? {} : {'Content-Type':'application/json'})}, body: body === undefined ? undefined : JSON.stringify(body), signal:AbortSignal.timeout(20000) });
+    const response = await fetch(`/api/connectors/${provider}/${action}${action.includes('?')?'&':'?'}workspaceId=${encodeURIComponent(activeWorkspaceId())}`, { method: body === undefined ? 'GET' : 'POST', credentials:'same-origin', cache:'no-store', headers:{Authorization:`Bearer ${session.access_token}`,...(body === undefined ? {} : {'Content-Type':'application/json'})}, body: body === undefined ? undefined : JSON.stringify(body), signal:AbortSignal.timeout(20000) });
     const data = await response.json().catch(()=>({error:'CONNECTOR_UNAVAILABLE'}));
     if (epoch !== sessionEpoch) throw new Error('SESSION_CHANGED');
     if (!response.ok) throw new Error(typeof data.error==='string' ? data.error : 'CONNECTOR_UNAVAILABLE');
     return data;
   },
   link(provider, selected, scope) {
+    if(scope&&!getRow('conversations',scope))throw new Error('WORKSPACE_CHANGED');
     let conversationId = scope || state.ui.conversationId;
     if (!conversationId) {
       const conversation = createConversation({mode:state.ui.tab==='builder'?'build':'chat',projectId:state.ui.projectId,title:'Connected workspace'});
@@ -39,15 +40,17 @@ window.AbuAliOAuth = Object.freeze({
     emit('oauth-connectors');
     window.dispatchEvent(new CustomEvent('studio:connector-updated'));
   },
-  workspace() {const p=getRow('projects',state.ui.projectId)||[...state.projects].sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)))[0];const c=getRow('conversations',state.ui.conversationId);return {title:state.ui.tab==='builder'?(p?.name||'New project'):(c?.title||'New chat'),mode:state.ui.tab,projectId:p?.id,projects:state.projects.map(p=>({id:p.id,name:p.name}))};},
+  workspaces:()=>({items:workspaceList(),activeId:activeWorkspaceId()}),
+  createWorkspace,renameWorkspace,switchWorkspace,
+  workspace() {const p=getRow('projects',state.ui.projectId)||[...workspaceRows('projects')].sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)))[0];const c=getRow('conversations',state.ui.conversationId);return {title:state.ui.tab==='builder'?(p?.name||'New project'):(c?.title||'New chat'),mode:state.ui.tab,projectId:p?.id,projects:workspaceRows('projects').map(p=>({id:p.id,name:p.name}))};},
   workspaceAction(action,value) {
     if(action==='panel'){if(state.ui.tab!=='builder')window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'builder'}));window.dispatchEvent(new CustomEvent('studio:workspace-panel',{detail:value||'preview'}));return;}
     const selectors={export:'.download-btn',delete:'.delete-project-btn',rename:'.rename-project-btn',new:'.new-project-btn',push:'.push-btn',external:'.open-btn',publish:'.pages-slot > :first-child',live:'.pages-slot a',repo:'.repo-chip-slot a'};
     if(action==='switch'){const select=document.querySelector('#view .project-select');if(select&&[...select.options].some(o=>o.value===value)){select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));}return;}
     if(Object.hasOwn(selectors,action))document.querySelector('#view '+selectors[action])?.click();
   },
-  history: () => state.conversations.filter(c=>c.mode==='chat').map(c=>({id:c.id,title:c.title,updated_at:c.updated_at,created_at:c.created_at})),
-  subscribeHistory(callback) {const offs=['conversations','projects','session','ui'].map(event=>on(event,callback));return()=>offs.forEach(off=>off());},
+  history: () => workspaceRows('conversations').filter(c=>c.mode==='chat').map(c=>({id:c.id,title:c.title,updated_at:c.updated_at,created_at:c.created_at})),
+  subscribeHistory(callback) {const offs=['conversations','projects','session','ui','settings'].map(event=>on(event,callback));return()=>offs.forEach(off=>off());},
   newChat() {setUI({conversationId:null});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));},
   openChat(id) {const row=getRow('conversations',id);if(!row||row.mode!=='chat')return;setUI({conversationId:id});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));},
   renameChat(id,title) {const row=getRow('conversations',id);if(row?.mode==='chat'&&title.trim())patchRow('conversations',id,{title:title.trim().slice(0,200)});},

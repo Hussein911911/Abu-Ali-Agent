@@ -25,7 +25,8 @@ export function defaultSettings() {
     agent: { autoFixPreview: false },
     // External connectors: saved accounts/profiles + per-conversation bindings.
     // Secrets follow the syncKeys preference (stripped when key-sync is off).
-    connectors: { profiles: [], bindings: {} },
+    connectors: { profiles: [], bindings: {}, workspaceBindings: {} },
+    workspaces: { primary: {id:'primary',name:'المساحة الرئيسية'} },
     image: {
       endpoint: 'gen',            // 'gen' = gen.pollinations.ai, 'classic' = image.pollinations.ai
       key: '',                    // optional pollinations key
@@ -45,6 +46,7 @@ export const state = {
   images: [],          // {id,prompt,url,storage_path,width,height,model,seed,project_id,status,error,created_at,updated_at}
   session: null,       // {access_token,refresh_token,expires_at,user:{id,email}}
   ui: {
+    workspaceId: 'primary',
     tab: 'chat',
     conversationId: null,
     projectId: null,
@@ -217,6 +219,7 @@ export function load() {
       for (const c of state.conversations) { c.provider = 'auto'; c.model = 'auto'; }
     }
     state.settings.agentV2 = true;
+    for(const p of state.settings.connectors?.profiles||[])if(p.type==='cloudflare'){p.secrets={};delete p.config?.deployHookUrl;}
     // Legacy sessions require fresh sign-in; their local data stays guest-only.
     if (data.ui) Object.assign(state.ui, data.ui);
     if (data.meta) {
@@ -270,7 +273,7 @@ export function removeRow(table, id, { silent = false } = {}) {
 }
 
 export function getRow(table, id) {
-  return state[table].find((r) => r.id === id) || null;
+  return workspaceRows(table).find((r) => r.id === id) || null;
 }
 
 /* ---------- settings / session / ui ---------- */
@@ -294,7 +297,7 @@ export function setSession(session, force = false) {
     state.settings = defaultSettings(); state.settings.supabase = supabase;
     for (const table of ['projects', 'conversations', 'messages', 'images']) state[table] = [];
     Object.assign(meta, { dirty: { projects: {}, conversations: {}, messages: {}, images: {} }, deleted: [], settingsDirty: false, settingsAt: null, lastSyncAt: null });
-    Object.assign(state.ui, { conversationId: null, projectId: null, tab: 'settings' });
+    Object.assign(state.ui, { workspaceId:'primary', conversationId: null, projectId: null, tab: 'settings' });
     state.session = session;
     LS_KEY = session?.user?.id ? `abu-ali-studio:v1:user:${session.user.id}` : runtime.publicMode ? 'abu-ali-studio:v1:public-guest' : 'abu-ali-studio:v1';
     try {
@@ -323,6 +326,7 @@ export function createConversation({ mode = 'chat', projectId = null, title = 'N
     id: uuid(),
     title,
     mode,
+    workspace_id: activeWorkspaceId(),
     project_id: projectId,
     provider: provider || state.settings.provider,
     model: model || state.settings.model,
@@ -358,6 +362,7 @@ export function deleteConversation(id) {
 export function createProject(name, html = '') {
   return putRow('projects', {
     id: uuid(),
+    workspace_id: activeWorkspaceId(),
     name: name || 'Untitled site',
     html,
     files: {},
@@ -386,7 +391,7 @@ export function deleteProject(id) {
 }
 
 export function sortedRows(table, field = 'updated_at') {
-  return [...state[table]].sort((a, b) => (a[field] > b[field] ? -1 : a[field] < b[field] ? 1 : 0));
+  return [...workspaceRows(table)].sort((a, b) => (a[field] > b[field] ? -1 : a[field] < b[field] ? 1 : 0));
 }
 
 /** Replace everything from an imported backup. */
@@ -430,6 +435,42 @@ export function clearLocalAccount() {
   state.settings = defaultSettings();
   for (const k of ['projects', 'conversations', 'messages', 'images']) state[k] = [];
   Object.assign(meta, { dirty: { projects: {}, conversations: {}, messages: {}, images: {} }, deleted: [], settingsDirty: false, settingsAt: null, lastSyncAt: null });
-  Object.assign(state.ui, { conversationId: null, projectId: null, tab: 'settings' });
+  Object.assign(state.ui, { workspaceId:'primary', conversationId: null, projectId: null, tab: 'settings' });
   try { localStorage.removeItem(LS_KEY); localStorage.removeItem(SESSION_KEY); } catch { /* memory cleared */ }
+}
+
+/** Workspace names sync through the existing owner-scoped settings JSON.
+ * Row ownership remains account-based; workspaces isolate context, not users.
+ */
+export function workspaceList() {
+  return Object.values(state.settings.workspaces || {}).filter(w => w && typeof w.id === 'string' && typeof w.name === 'string');
+}
+export function activeWorkspaceId() {
+  return state.settings.workspaces?.[state.ui.workspaceId]?.id || 'primary';
+}
+export function workspaceRows(table) {
+  const rows = state[table] || [];
+  return ['projects', 'conversations'].includes(table)
+    ? rows.filter(row => (row.workspace_id || 'primary') === activeWorkspaceId()) : rows;
+}
+export function createWorkspace(name) {
+  const clean = String(name || '').trim().slice(0, 80);
+  if (!clean) throw new Error('أدخل اسم مساحة العمل.');
+  if (workspaceList().length >= 50) throw new Error('الحد الأقصى 50 مساحة.');
+  const id = uuid();
+  setSettings({workspaces: {[id]: {id, name: clean, updated_at: nowISO()}}});
+  switchWorkspace(id);
+  return id;
+}
+export function renameWorkspace(id, name) {
+  const clean = String(name || '').trim().slice(0, 80);
+  if (!clean || !state.settings.workspaces?.[id]) return;
+  setSettings({workspaces: {[id]: {id, name: clean, updated_at: nowISO()}}});
+}
+export function switchWorkspace(id) {
+  if (!state.settings.workspaces?.[id] || id === activeWorkspaceId()) return;
+  // Existing async account guards also invalidate stale workspace operations.
+  sessionEpoch++;
+  setUI({workspaceId: id, conversationId: null, projectId: null, tab: 'chat'});
+  emit('workspace', id);
 }

@@ -1,4 +1,4 @@
-import { state, setUI } from './store.js';
+import { state, setUI, workspaceRows } from './store.js';
 import { createLinkedChat, getHandoff, refreshHandoff, linkedProject } from './handoff.js';
 import { modal, toast } from './ui.js';
 import { esc } from './util.js';
@@ -9,8 +9,8 @@ export function openHandoff({ conversationId, projectId, onFix, onInspect }) {
   body.dir = 'rtl';
   body.innerHTML = `<p>محادثة جديدة بسياق موروث وكونكترات مستقلة — لا ننسخ أي صلاحيات أو مفاتيح.</p>
     <label>ربط بمشروع/محادثة سابقة</label><select class="handoff-source" style="width:100%;padding:12px">
-    <optgroup label="المشاريع">${state.projects.map(p => `<option value="p:${esc(p.id)}">${esc(p.name)}</option>`).join('')}</optgroup>
-    <optgroup label="المحادثات">${state.conversations.map(c => `<option value="c:${esc(c.id)}">${esc(c.title)}</option>`).join('')}</optgroup></select>
+    <optgroup label="المشاريع">${workspaceRows('projects').map(p => `<option value="p:${esc(p.id)}">${esc(p.name)}</option>`).join('')}</optgroup>
+    <optgroup label="المحادثات">${workspaceRows('conversations').map(c => `<option value="c:${esc(c.id)}">${esc(c.title)}</option>`).join('')}</optgroup></select>
     ${link ? `<p>السياق مرتبط · آخر تحديث: ${esc(link.refreshedAt)}</p><pre style="white-space:pre-wrap;max-height:240px;overflow:auto">${esc(link.summary)}</pre>` : ''}`;
   const select = body.querySelector('select');
   if (projectId) select.value = `p:${projectId}`;

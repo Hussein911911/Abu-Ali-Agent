@@ -98,6 +98,17 @@ try{
   const crossOriginWrite=await onRequest({request:new Request('https://studio.test/api/connectors/github/prepare',{method:'POST',headers:{Authorization:'Bearer user-jwt',Cookie:ghJar,Origin:'https://evil.test','Content-Type':'application/json'},body:JSON.stringify({action:'create_branch',params:{repo:'owner/repo',branch:'abu-ali/test'}})}),env});
   check('high-level write denies foreign origin',crossOriginWrite.status===403);
   check('write operations require POST',(await req('github/execute','GET',undefined,ghJar)).status>=400);
+  const workspaceId='11111111-1111-4111-8111-111111111111';
+  const wsStart=await req('github/authorize?workspaceId='+workspaceId,'POST',{});
+  const wsTicket=await wsStart.json(),wsStateJar=cookies(wsStart),wsState=new URL(wsTicket.url).searchParams.get('state');
+  const wsCallback=await req('github/callback?state='+wsState+'&code=test','GET',undefined,wsStateJar,env,false);
+  let wsJar=cookies(wsCallback);
+  check('secondary workspace gets independent encrypted OAuth cookie',wsJar.includes('session_'+workspaceId)&&!wsJar.includes('test-management-'));
+  check('primary OAuth cookie cannot authorize secondary workspace',(await req('github/repositories?workspaceId='+workspaceId,'GET',undefined,ghJar)).status===401);
+  const wsSelect=await req('github/select?workspaceId='+workspaceId,'POST',{repository:'owner/repo'},wsJar);wsJar=cookies(wsSelect);
+  check('secondary repository selection works independently',wsSelect.ok);
+  const primaryPrepared=await (await req('github/prepare','POST',{action:'create_branch',params:{repo:'owner/repo',branch:'abu-ali/workspace-test'}},ghJar)).json();
+  check('signed approval cannot move across workspaces even with same provider token and target',(await req('github/confirm?workspaceId='+workspaceId,'POST',{approvalId:primaryPrepared.approvalId},wsJar)).status===403);
   const malformed = await onRequest({request:new Request('https://studio.test/api/connectors/github/request',{method:'POST',headers:{Authorization:'Bearer test','Content-Type':'application/json',Cookie:ghJar},body:'{broken'}),env});
   check('malformed connector body returns specific 400 instead of outage',malformed.status===400&&(await malformed.json()).error==='INVALID_JSON');
   check('non-object connector payload fails safely',(await req('github/request','POST',[],ghJar)).status===400);

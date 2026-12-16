@@ -1,0 +1,85 @@
+// Optional full-app context/cache browser regression; build first.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {chromium as playwright} from 'playwright-core';
+import chromium,{inflate} from '@sparticuz/chromium';
+const libs=await inflate('node_modules/@sparticuz/chromium/bin/al2023.tar.br');
+process.env.LD_LIBRARY_PATH=path.join(libs,'lib')+':'+(process.env.LD_LIBRARY_PATH||'');
+const root=path.resolve('dist'),policy=fs.readFileSync('public/_headers','utf8').match(/Content-Security-Policy: (.+)/)[1];
+const server=http.createServer((req,res)=>{
+ const url=new URL(req.url,'http://test').pathname,file=path.resolve(root,'.'+(url==='/'?'/index.html':url));
+ if(!file.startsWith(root+path.sep)||!fs.existsSync(file)){res.writeHead(404);res.end();return;}
+ res.setHeader('Content-Security-Policy',policy);res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(file));
+});
+await new Promise(resolve=>server.listen(0,'0.0.0.0',resolve));let browser;
+try{
+ browser=await playwright.launch({executablePath:await chromium.executablePath(),args:[...chromium.args,'--host-resolver-rules=MAP studio.test 127.0.0.1','--no-proxy-server'],headless:true});
+ for(const width of [360,390,430,1440]){
+  const page=await browser.newPage({viewport:{width,height:850},hasTouch:width<500});
+  const connections=new Map();let executions=0,submittedToken='';
+  await page.addInitScript(()=>{
+   if(localStorage.getItem('ws-fixture'))return;
+   const settings={agentV2:true,provider:'groq',model:'llama-3.3-70b-versatile'};
+   localStorage.setItem('abu-ali-studio:session',JSON.stringify({user:{id:'workspace-browser'},access_token:'fixture-jwt',expires_at:Date.now()+3600000}));
+   localStorage.setItem('abu-ali-studio:v1:user:workspace-browser',JSON.stringify({settings,ui:{tab:'chat'},conversations:[],projects:[],messages:[],images:[]}));localStorage.setItem('ws-fixture','yes');
+  });
+  await page.route('**/api/config',r=>r.fulfill({json:{publicMode:true,supabaseUrl:'https://auth.test',supabaseKey:'sb_publishable_fixture'}}));
+  await page.route('**/api/providers/status',r=>r.fulfill({json:{groq:true,gemini:true,openrouter:true}}));
+  await page.route('**/api/connectors/*/status*',r=>r.fulfill({json:{configured:true,connected:false,selected:null}}));
+  await page.route('https://auth.test/rest/v1/**',r=>r.request().method()==='GET'?r.fulfill({json:r.request().url().includes('/settings?')?[{key:'app',value:{agentV2:true},updated_at:'2000-01-01T00:00:00Z'}]:[]}):r.fulfill({status:204}));
+  await page.route('**/api/connectors/cloudflare/**',r=>{
+   const url=new URL(r.request().url()),action=url.pathname.split('/').pop(),ws=url.searchParams.get('workspaceId');let connection=connections.get(ws)||{connected:false,selected:null};
+   if(action==='connect'){submittedToken=r.request().postDataJSON().token;connection={connected:true,selected:null};connections.set(ws,connection);return r.fulfill({json:connection});}
+   if(action==='status')return r.fulfill({json:{...connection,configured:true,guardReady:true}});
+   if(action==='resources')return r.fulfill({json:{resources:[{kind:'pages',name:'mobile-pages'},{kind:'worker',name:'mobile-worker'}],warnings:[]}});
+   if(action==='select'){connection.selected={...r.request().postDataJSON(),workspaceId:ws};connections.set(ws,connection);return r.fulfill({json:connection});}
+   if(action==='read')return r.fulfill({json:{data:url.searchParams.get('action')==='env_names'?[{name:'API_SECRET',value:'••••'}]:[{status:'success',branch:'main',commit:'abc',created_at:'2026-12-03'}]}});
+   if(action==='prepare')return r.fulfill({json:{approvalId:'prepared',summary:{project:'mobile-pages',branch:'main',action:'trigger_deployment'}}});
+   if(action==='confirm')return r.fulfill({json:{confirmed:true,approvalId:'confirmed'}});
+   if(action==='execute'){assert.equal(r.request().postDataJSON().approvalId,'confirmed');executions++;return r.fulfill({json:{ok:true,summary:'أبو علي أرسل طلب النشر؛ تابع النشرات.'}});}
+   return r.fulfill({status:404,json:{error:'unexpected'}});
+  });
+  await page.goto(`http://studio.test:${server.address().port}/`);await page.waitForFunction(()=>!!window.studio&&!!window.AbuAliOAuth);await page.waitForSelector('.oauth-toolbar-ready',{state:'attached'});await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(await page.evaluate(()=>window.studio.state.ui.conversationId),null);
+  await page.evaluate(async()=>{const s=await import('/js/store.js');s.createConversation({title:'Primary only'});s.createProject('Primary project');});
+  await page.getByRole('button',{name:'Open navigation',exact:true}).click();
+  page.once('dialog',d=>d.accept('Mobile workspace'));await page.locator('.workspace-selector button').first().click();
+  await page.waitForFunction(()=>window.AbuAliOAuth.workspaces().activeId!=='primary');
+  const second=await page.evaluate(()=>window.AbuAliOAuth.workspaces().activeId);
+  assert.deepEqual(await page.evaluate(()=>window.AbuAliOAuth.history()),[]);
+  assert.equal(await page.evaluate(()=>window.studio.state.ui.projectId),null);
+  await page.evaluate(async()=>{const s=await import('/js/store.js');s.createConversation({title:'Secondary only'});s.createProject('Secondary project');});
+  await page.getByRole('button',{name:'Open navigation',exact:true}).click();
+  page.once('dialog',d=>d.accept('Renamed mobile workspace'));await page.locator('.workspace-selector button').nth(1).click();
+  await page.getByRole('button',{name:'Collapse sidebar'}).click();
+  await page.evaluate(()=>window.AbuAliOAuth.connectors());
+  await page.locator('.conn-cloudflare').click();await page.waitForSelector('.cf-token');
+  await page.locator('.cf-account').fill('a'.repeat(32));await page.locator('.cf-token').fill('CF_browser_fixture_secret_12345678901234567890');await page.locator('.cf-connect').click();
+  await page.waitForSelector('.cf-target option',{state:'attached'});assert.ok(submittedToken.startsWith('CF_browser_'));
+  assert.equal(await page.locator('.cf-token').count(),0);
+  await page.locator('.cf-select').click();await page.waitForFunction(()=>document.querySelector('.cf-feedback')?.textContent.includes('mobile-pages'));
+  await page.locator('.cf-env').click();await page.waitForFunction(()=>document.querySelector('.cf-output')?.textContent.includes('API_SECRET'));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.locator('.cf-deploy').click();await page.getByRole('button',{name:'Cancel',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.modal-overlay').length===1);assert.equal(executions,0);
+  await page.locator('.cf-deploy').click();await page.getByRole('button',{name:'تأكيد النشر',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.cf-output')?.textContent.includes('أرسل طلب النشر'));assert.equal(executions,1);
+  await page.evaluate(()=>window.studio.flushSave());
+  assert.ok(!(await page.evaluate(()=>JSON.stringify(localStorage))).includes(submittedToken));
+  await page.evaluate(()=>window.AbuAliOAuth.switchWorkspace('primary'));await page.waitForSelector('.modal-overlay',{state:'detached'});
+  assert.ok((await page.evaluate(()=>window.AbuAliOAuth.history())).every(c=>c.title!=='Secondary only'));
+  assert.ok(!(await page.evaluate(()=>window.AbuAliOAuth.workspace().projects)).some(p=>p.name==='Secondary project'));
+  await page.getByRole('button',{name:'Open navigation',exact:true}).click();await page.getByLabel('مساحة العمل الحالية').selectOption(second);
+  await page.waitForFunction(()=>window.AbuAliOAuth.workspaces().activeId!=='primary');
+  assert.ok((await page.evaluate(()=>window.AbuAliOAuth.history())).some(c=>c.title==='Secondary only'));
+  assert.ok(!(await page.evaluate(()=>window.AbuAliOAuth.history())).some(c=>c.title==='Primary only'));
+  await page.evaluate(()=>window.studio.flushSave());await page.reload();await page.waitForFunction(()=>!!window.studio&&!!window.AbuAliOAuth);await page.waitForSelector('.oauth-toolbar-ready',{state:'attached'});await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(await page.evaluate(()=>window.studio.state.ui.conversationId),null);
+  assert.equal(await page.evaluate(()=>window.AbuAliOAuth.workspaces().activeId),second);
+  assert.ok((await page.evaluate(()=>window.AbuAliOAuth.workspaces().items)).some(w=>w.name==='Renamed mobile workspace'));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  console.log(`  ✓ ${width}px workspace create/rename/switch/reload/history/project isolation; Cloudflare secure form, target, masked names, cancel/confirmed deploy, no token persistence or overflow`);
+  await page.close();
+ }
+ console.log('WORKSPACES BROWSER PASSED: 4 viewport scenarios');
+}finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

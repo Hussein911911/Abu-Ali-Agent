@@ -850,9 +850,10 @@ const sb1 = conn.saveProfile({ type: 'supabase', name: 'مشروع المتجر'
 const sb2 = conn.saveProfile({ type: 'supabase', name: 'مشروع المدونة', config: { url: 'https://blog.supabase.co' }, secrets: { anonKey: 'sb_publishable_blogkey123456' } }).profile;
 const ghProf = conn.saveProfile({ type: 'github', name: 'حساب الشغل', config: { repo: 'testuser/connrepo' }, secrets: { token: 'ghp_profile_token_abc' } }).profile;
 const tgProf = conn.saveProfile({ type: 'telegram', name: 'بوت التنبيهات', config: { chatId: '555000111' }, secrets: { botToken: '123456789:AAHsecretsecretsecret1234' } }).profile;
-const cfProf = conn.saveProfile({ type: 'cloudflare', name: 'حساب النشر', config: { accountId: 'acc123', deployHookUrl: 'https://api.cloudflare.com/client/v4/pages/webhooks/deploy_hooks/hooksecret99' }, secrets: { apiToken: 'cf-scoped-token-abc123' } }).profile;
+const cfProf = conn.saveProfile({ type: 'cloudflare', name: 'حساب النشر', config: { serverSide:true,project:'abu-ali-agent',kind:'pages' }, secrets: {} }).profile;
 const n8nProf = conn.saveProfile({ type: 'n8n', name: 'تدفق الطلبات', config: { webhookUrl: 'https://n8n.test/webhook/abc', method: 'POST', headerName: 'X-Auth' }, secrets: { headerValue: 'hook-secret-value-777' } }).profile;
 const restProf = conn.saveProfile({ type: 'rest', name: 'API المتجر', config: { baseUrl: 'https://api.shop.test/v1', method: 'GET', capabilities: 'إدارة الطلبات' }, secrets: { token: 'rest-secret-token-555' } }).profile;
+store.setSettings({connectors:{workspaceBindings:{primary:[]}}}); // isolate explicit per-chat binding fixtures
 check('multiple profiles per type saved', conn.getProfiles('supabase').length === 2 && [sb1, sb2, ghProf, tgProf, cfProf, n8nProf, restProf].every(Boolean));
 
 const convA = store.createConversation({ mode: 'chat', title: 'Chat A' });
@@ -931,7 +932,7 @@ const oauthGh={...ghProf,config:{...ghProf.config,oauth:true,authMode:'oauth'},s
 let stages=[];
 fetchHandler=async(u,opts)=>{
  if(!u.startsWith('/api/connectors/github/'))return null;
- const stage=u.split('/').pop();stages.push({stage,opts});
+ const stage=u.split('/').pop().split('?')[0];stages.push({stage,opts});
  return jsonRes(stage==='prepare'?{approvalId:'opaque-approval',summary:{repository:'testuser/connrepo',branch:'abu-ali/test',workflow:'Feature branch + PR'}}:stage==='confirm'?{confirmed:true,approvalId:'confirmed-signed-token'}:{ok:true,summary:'PR opened',data:{url:'https://github.com/testuser/connrepo/pull/1'}});
 };
 const oauthCancelled=await conn.runConnectorAction({profile:oauthGh,action:'create_branch',params:{branch:'abu-ali/test'},confirm:async details=>{check('confirmation displays server branch and repository',details.description.includes('abu-ali/test')&&details.description.includes('testuser/connrepo'));return false;}});
@@ -945,25 +946,24 @@ stages=[];
 const wrongRepo=await conn.runConnectorAction({profile:oauthGh,action:'create_branch',params:{repo:'other/repo',branch:'abu-ali/test'},confirm:async()=>true});
 check('native browser cannot override bound repository',!wrongRepo.ok&&stages.length===0);
 
-store.state.session=priorConnectorSession;
-
-// Cloudflare review + deploy hook gating.
-fetchHandler = async (u, opts) => {
-  connCalls.push({ u, opts });
-  if (u.includes('/pages/projects') && !u.includes('deployments') && !u.includes('webhooks')) return jsonRes({ success: true, result: [{ name: 'abu-ali-agent', subdomain: 'abu-ali-agent.pages.dev' }] });
-  if (u.includes('/deployments')) return jsonRes({ success: true, result: [{ id: 'd1', latest_stage: { name: 'deploy', status: 'success' } }] });
-  if (u.includes('/webhooks/deploy_hooks/') && opts?.method === 'POST') return jsonRes({ success: true, result: {} });
-  return null;
+// Server Cloudflare uses the same authenticated confirmation protocol.
+fetchHandler=async(u,opts)=>{
+ connCalls.push({u,opts});if(!u.startsWith('/api/connectors/cloudflare/'))return null;
+ if(u.includes('/resources'))return jsonRes({resources:[{kind:'pages',name:'abu-ali-agent'}]});
+ if(u.includes('/prepare'))return jsonRes({approvalId:'cf-prepared',summary:{project:'abu-ali-agent',action:'trigger_deployment'}});
+ if(u.includes('/confirm'))return jsonRes({approvalId:'cf-confirmed',confirmed:true});
+ if(u.includes('/execute'))return jsonRes({ok:true,summary:'Deployment requested'});return null;
 };
-const cfStatuses = [];
-const cfPages = await conn.runConnectorAction({ profile: cfProf, action: 'pages', onStatus: (s) => cfStatuses.push(s) });
-check('cloudflare pages review works', cfPages.ok && cfPages.summary.includes('abu-ali-agent'));
-check('live status: أبو علي يراجع Cloudflare…', cfStatuses.includes('أبو علي يراجع Cloudflare…'));
-connCalls = [];
-const cfDenied = await conn.runConnectorAction({ profile: cfProf, action: 'deploy', confirm: async () => false });
-check('deploy denied → no hook fired', cfDenied.cancelled === true && connCalls.length === 0);
-const cfDeploy = await conn.runConnectorAction({ profile: cfProf, action: 'deploy', confirm: async () => true });
-check('deploy fires hook after confirm', cfDeploy.ok && connCalls.some((c) => c.opts?.method === 'POST' && c.u.includes('deploy_hooks')));
+const cfStatuses=[];
+const cfPages=await conn.runConnectorAction({profile:cfProf,action:'pages',onStatus:s=>cfStatuses.push(s)});
+check('cloudflare server resources work',cfPages.ok&&cfPages.summary.includes('abu-ali-agent'));
+check('live status: أبو علي يراجع Cloudflare…',cfStatuses.includes('أبو علي يراجع Cloudflare…'));
+connCalls=[];
+const cfDenied=await conn.runConnectorAction({profile:cfProf,action:'trigger_deployment',confirm:async()=>false});
+check('Cloudflare cancellation never executes',cfDenied.cancelled&&!connCalls.some(c=>c.u.includes('/execute')));
+const cfDeploy=await conn.runConnectorAction({profile:cfProf,action:'trigger_deployment',confirm:async()=>true});
+check('Cloudflare deployment goes through server confirmation',cfDeploy.ok&&connCalls.some(c=>c.u.includes('/execute'))&&!JSON.stringify(connCalls).includes('cf-scoped-token'));
+store.state.session=priorConnectorSession;
 
 // Telegram send gating + secret redaction in errors.
 fetchHandler = async (u, opts) => {
@@ -1185,7 +1185,7 @@ store.deleteProject(project.id);
 store.deleteProject(connProj.id);
 
 const strippedRelease = stripSecrets(store.state.settings);
-check('key-free sync strips private webhook capability URLs', !JSON.stringify(strippedRelease).includes(n8nProf.config.webhookUrl) && !JSON.stringify(strippedRelease).includes(cfProf.config.deployHookUrl));
+check('key-free sync strips private webhook capability URLs', !JSON.stringify(strippedRelease).includes(n8nProf.config.webhookUrl) && !JSON.stringify(strippedRelease).includes('hooksecret99'));
 store.setSettings({ keys: { groq: 'test-saved-key-1234' } });
 const { renderSettingsView } = await import('../public/js/settings.js');
 const settingsSecurityRoot = doc.createElement('div');

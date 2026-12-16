@@ -25,8 +25,8 @@ function status(s, extra = {}) {
 }
 
 const COLUMNS = {
-  projects: ['id', 'name', 'html', 'files', 'github_repo', 'github_pages_url', 'created_at', 'updated_at'],
-  conversations: ['id', 'title', 'mode', 'project_id', 'provider', 'model', 'created_at', 'updated_at'],
+  projects: ['workspace_id', 'id', 'name', 'html', 'files', 'github_repo', 'github_pages_url', 'created_at', 'updated_at'],
+  conversations: ['workspace_id', 'id', 'title', 'mode', 'project_id', 'provider', 'model', 'created_at', 'updated_at'],
   messages: ['id', 'conversation_id', 'role', 'content', 'created_at', 'updated_at'],
   images: ['id', 'prompt', 'url', 'storage_path', 'width', 'height', 'model', 'seed', 'project_id', 'created_at', 'updated_at'],
 };
@@ -61,7 +61,8 @@ export function stripSecrets(settings) {
 async function pushSettings() {
   const epoch = sessionEpoch;
   if (!meta.settingsDirty) return;
-  const payload = state.settings.sync.syncKeys ? state.settings : stripSecrets(state.settings);
+  const payload = state.settings.sync.syncKeys ? deepClone(state.settings) : stripSecrets(state.settings);
+  for(const p of payload.connectors?.profiles||[])if(p.type==='cloudflare'){p.secrets={};delete p.config.deployHookUrl;}
   await sb.rest('settings', {
     method: 'POST',
     query: '?on_conflict=user_id,key',
@@ -88,6 +89,10 @@ async function pullSettings() {
   if (remoteAt > localAt && remote.value) {
     // Remote is newer → adopt it (last-write-wins).
     const incoming = deepClone(remote.value);
+    const mergedWorkspaces={...(incoming.workspaces||{})};
+    for(const [id,w] of Object.entries(state.settings.workspaces||{}))if(!mergedWorkspaces[id]||(w.updated_at||'')>(mergedWorkspaces[id].updated_at||''))mergedWorkspaces[id]=deepClone(w);
+    const workspaceMergeNeeded=JSON.stringify(mergedWorkspaces)!==JSON.stringify(incoming.workspaces||{});
+    incoming.workspaces=mergedWorkspaces;
     incoming.sync = { ...incoming.sync, syncKeys: state.settings.sync.syncKeys };
     // Never lose local secrets when the cloud copy was synced without keys.
     if (!state.settings.sync.syncKeys) {
@@ -107,9 +112,11 @@ async function pullSettings() {
     }
     // Connection fields for THIS device stay local if remote left them empty.
     incoming.supabase = state.settings.supabase;
+    for(const p of incoming.connectors?.profiles||[])if(p.type==='cloudflare'){p.secrets={};delete p.config.deployHookUrl;}
     state.settings = deepMerge(defaultSettings(), incoming);
     meta.settingsAt = remoteAt;
-    meta.settingsDirty = false;
+    meta.settingsDirty = workspaceMergeNeeded;
+    if(workspaceMergeNeeded)meta.settingsAt=nowISO();
     save();
     emit('settings', state.settings);
   } else if (meta.settingsDirty) {

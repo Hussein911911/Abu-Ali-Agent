@@ -28,10 +28,12 @@ preserves existing tables/policies and adds only the spent-JTI ledger and two
 narrow RPC functions. Authenticated clients have no direct ledger privileges;
 only the owner-bound consume RPC can insert. No service key is needed.
 
-**Live migration has not been applied**: the connected project is inactive and
-not verified as the deployment's Studio database. Without that migration writes
-fail safely with an actionable database setup message, not a Worker binding
-error. GitHub/Pages deployment does not automatically execute SQL migrations.
+The replay migration was subsequently applied and verified on the production
+Studio database `hqrprutdylqjjhceprxk`, matched to production `/api/config`.
+Rollback-only production checks confirmed first-use acceptance and replay/expiry
+rejection without retained test records. Without the migration, other deployments
+still fail safely with an actionable database setup message. GitHub/Pages
+deployment does not automatically execute SQL migrations.
 
 ## Validation
 

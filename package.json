@@ -25,7 +25,8 @@
     "test:media-cues": "node scripts/media-cues.mjs",
     "test:image-actions": "node scripts/image-actions.mjs",
     "test:image-rendering": "node scripts/image-rendering.mjs",
-    "test:connector-operations": "node scripts/connector-operations.mjs"
+    "test:connector-operations": "node scripts/connector-operations.mjs",
+    "test:workspaces-cloudflare": "node scripts/workspaces-cloudflare.mjs"
   },
   "engines": {
     "node": ">=18"

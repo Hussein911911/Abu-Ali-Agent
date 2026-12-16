@@ -1,3 +1,4 @@
+import {cloudflareConnector} from '../../lib/cloudflare-connector.js';
 import { connectorOAuth } from '../../lib/connector-oauth.js';
 // Pages Functions: fixed upstreams, verified Supabase identity, no shared-secret anonymous access.
 const BASES = { groq: 'https://api.groq.com/openai/v1', openrouter: 'https://openrouter.ai/api/v1', gemini: 'https://generativelanguage.googleapis.com/v1beta' };
@@ -216,7 +217,7 @@ export async function onRequest({ request, env }) {
     if (!uid) return failure(401, 'SIGN_IN_REQUIRED');
     if (!await limited(env, `user:${uid}`)) return json({ error: 'RATE_LIMITED' }, 429, { 'Retry-After': '60' });
     if (path.startsWith('/api/connectors/')) {
-      return await connectorOAuth({ ...connectorContext, uid }) || failure(404, 'NOT_FOUND');
+      return await cloudflareConnector({...connectorContext,uid}) || await connectorOAuth({ ...connectorContext, uid }) || failure(404, 'NOT_FOUND');
     }
     if (path === '/api/providers/status' && request.method === 'GET') {
       return json(Object.fromEntries(Object.keys(KEYS).map(provider => [provider, !!providerKey(env, provider)])));
@@ -240,6 +241,7 @@ export async function onRequest({ request, env }) {
       // Compatibility reads use the same selected-repository OAuth scope.
       // All legacy writes must use prepare -> confirm -> execute instead.
       const target=new URL('/api/connectors/github/request',url.origin);
+      if(url.searchParams.has('workspaceId'))target.searchParams.set('workspaceId',url.searchParams.get('workspaceId'));
       return await connectorOAuth({...connectorContext,uid,request:new Request(target,request)});
     }
     if (path === '/api/images/generate' && request.method === 'POST') {

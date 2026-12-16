@@ -30,7 +30,7 @@ try{
   },data);
   await page.route('**/api/config',route=>route.fulfill({json:{publicMode:true,supabaseUrl:'https://auth.test',supabaseKey:'sb_publishable_fixture'}}));
   await page.route('**/api/providers/status',route=>route.fulfill({json:{groq:true,gemini:true,openrouter:true}}));
-  await page.route('**/api/connectors/*/status',route=>route.fulfill({json:{configured:true,connected:false,selected:null}}));
+  await page.route('**/api/connectors/*/status*',route=>route.fulfill({json:{configured:true,connected:false,selected:null}}));
   await page.route('https://auth.test/rest/v1/**',route=>route.request().method()==='GET'?route.fulfill({json:route.request().url().includes('/settings?')?[{key:'app',value:{agentV2:true,provider:'groq',model:'llama-3.3-70b-versatile'},updated_at:'2000-01-01T00:00:00Z'}]:[]}):route.fulfill({status:204}));
   await page.route('**/api/ai/groq/chat/completions',route=>route.fulfill({contentType:'text/event-stream',body:'data: '+JSON.stringify({choices:[{delta:{content:'أهلاً. أبقيت ألوان الكحلي والذهبي.'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n'}));
   await page.goto(`http://studio.test:${server.address().port}/`);await page.waitForFunction(()=>!!window.studio);
@@ -41,13 +41,13 @@ try{
   assert.ok((await page.locator('.conn-live-status').first().textContent()).includes('غير مرتبط'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.locator('.modal-close').click();await page.waitForSelector('.modal-overlay',{state:'detached'});
-  await page.route('**/api/connectors/github/status',route=>route.fulfill({json:{configured:true,connected:true,guardReady:true,repositories:['fixture/mobile-repo']}}));
+  await page.route('**/api/connectors/github/status*',route=>route.fulfill({json:{configured:true,connected:true,guardReady:true,repositories:['fixture/mobile-repo']}}));
   await page.evaluate(()=>{window.AbuAliOAuth.link('github',{repository:'fixture/mobile-repo',name:'Mobile repository'},'thread');window.AbuAliOAuth.connectors();});
   await page.waitForFunction(()=>document.querySelector('.conn-live-status')?.textContent.includes('متصل؛ الكتابة بعد تأكيد'));
   assert.ok((await page.locator('.conn-live-status').first().textContent()).includes('fixture/mobile-repo'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.locator('.modal-close').click();await page.waitForSelector('.modal-overlay',{state:'detached'});
-  await page.route('**/api/connectors/github/status',route=>route.fulfill({json:{configured:true,connected:true,guardReady:false,guardMode:'pages-hmac-studio-replay',repositories:['fixture/mobile-repo']}}));
+  await page.route('**/api/connectors/github/status*',route=>route.fulfill({json:{configured:true,connected:true,guardReady:false,guardMode:'pages-hmac-studio-replay',repositories:['fixture/mobile-repo']}}));
   await page.evaluate(()=>window.AbuAliOAuth.connectors());
   await page.waitForFunction(()=>document.querySelector('.conn-live-status')?.textContent.includes('سجل التأكيد'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
