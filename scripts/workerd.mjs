@@ -6,6 +6,7 @@ const gateway = fs.readFileSync('functions/api/[[path]].js', 'utf8').replace("im
 const bindings = {
   SUPABASE_URL: 'https://auth.test', SUPABASE_ANON_KEY: 'sb_publishable_runtime-test',
   GROQ_API_KEY: 'test-runtime-server-secret', GEMINI_API_KEY: 'test-gemini-secret', OPENROUTER_API_KEY: 'test-router-secret',
+  NVIDIA_API_KEY:'nvapi-runtime-server-fixture-secret',
   POLLINATIONS_API_KEY:'test-image-server-key',
   ALLOW_MISSING_API_RATE_LIMITER: 'true',
   SESSION_SECRET: 'runtime-confirmation-secret-more-than-32-characters',
@@ -78,5 +79,10 @@ try {
   check('actual Pages runtime detects server environment Cloudflare token without client credential',cloudflareStatus.connected===true&&cloudflareStatus.source==='server_env'&&!JSON.stringify(cloudflareStatus).includes(bindings.CLOUDFLARE_API_TOKEN));
   check('environment resources work in actual workerd',(await request('connectors/cloudflare/resources?workspaceId=primary',{headers:auth})).ok);
   check('runtime sends environment credential only to Cloudflare',calls.filter(c=>c.url.startsWith('https://api.cloudflare.com/')).every(c=>c.auth==='Bearer '+bindings.CLOUDFLARE_API_TOKEN));
+  const nimStatus=await (await request('providers/status',{headers:auth})).json();
+  check('workerd detects NVIDIA env key safely',nimStatus.nvidia===true&&!JSON.stringify(nimStatus).includes(bindings.NVIDIA_API_KEY));
+  const nimResponse=await request('ai/nvidia/chat/completions',{method:'POST',headers:{...auth,Origin:'https://studio.test','Content-Type':'application/json'},body:JSON.stringify({model:'deepseek-ai/deepseek-r1',messages:[{role:'user',content:'reason'}],stream:true})});
+  check('workerd NVIDIA route streams successfully',nimResponse.ok&&(await nimResponse.text()).includes('Runtime works'));
+  check('workerd NVIDIA fixed upstream receives only server bearer',calls.some(c=>c.url==='https://integrate.api.nvidia.com/v1/chat/completions'&&c.auth==='Bearer '+bindings.NVIDIA_API_KEY));
   console.log(`WORKERD PASSED: ${checks} checks`);
 } finally { await mf.dispose(); }

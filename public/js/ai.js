@@ -6,7 +6,7 @@ import { ensureFreshToken, refreshSession } from './supabase.js';
 import { runtime, scrub } from './security.js';
 // Public deployments always use the same-origin authenticated gateway, including BYOK.
 async function fetch(url, options = {}) {
-  if (!runtime.publicMode) return globalThis.fetch(url, options);
+  if (!runtime.publicMode) { if(url.startsWith('https://integrate.api.nvidia.com/'))throw new Error('NVIDIA NIM requires the server gateway'); return globalThis.fetch(url, options); }
   const provider = Object.keys(PROVIDERS).find(p => url.startsWith(PROVIDERS[p].base + '/'));
   if (!provider) throw new Error('Provider route denied');
   if (!state.session?.access_token) throw new Error('Sign in before using AI.');
@@ -16,7 +16,7 @@ async function fetch(url, options = {}) {
   h.delete('Authorization'); h.delete('x-goog-api-key'); h.delete('HTTP-Referer');
   h.set('Authorization', `Bearer ${session.access_token}`);
   const own = supplied && supplied !== 'server-managed' ? supplied : state.settings.keys[provider]?.trim();
-  if (own) h.set('X-Provider-Key', own);
+  if (own && provider !== 'nvidia') h.set('X-Provider-Key', own);
   const path = url.slice(PROVIDERS[provider].base.length);
   const epoch = sessionEpoch;
   let res = await globalThis.fetch(`/api/ai/${provider}${path}`, { ...options, headers: h });
@@ -36,7 +36,7 @@ async function fetch(url, options = {}) {
   }
   return res;
 }
-const providerKey = p => state.settings.keys[p]?.trim() || (runtime.publicMode && providerAvailable(p) ? 'server-managed' : '');
+const providerKey = p => p === 'nvidia' ? (providerAvailable(p) ? 'server-managed' : '') : state.settings.keys[p]?.trim() || (runtime.publicMode && providerAvailable(p) ? 'server-managed' : '');
 /**
  * Multi-provider AI chat with SSE streaming.
  * Public mode uses the same-origin authenticated Pages gateway. Local personal
@@ -48,6 +48,17 @@ const providerKey = p => state.settings.keys[p]?.trim() || (runtime.publicMode &
 import { state, sessionEpoch } from './store.js';
 
 export const PROVIDERS = {
+  nvidia: {
+    label: 'NVIDIA NIM', serverOnly: true,
+    tagline: 'Server-only · reasoning & coding specialist',
+    keyUrl: 'https://build.nvidia.com',
+    base: 'https://integrate.api.nvidia.com/v1',
+    models: [
+      {id:'deepseek-ai/deepseek-r1',label:'DeepSeek R1 — deep reasoning / planning'},
+      {id:'qwen/qwen2.5-coder-32b-instruct',label:'Qwen 2.5 Coder 32B — coding'},
+      {id:'nvidia/llama-3.1-nemotron-70b-instruct',label:'Llama 3.1 Nemotron 70B — general'},
+    ],
+  },
   groq: {
     label: 'Groq',
     tagline: 'Primary engine · fastest inference',
@@ -116,7 +127,7 @@ export async function fetchModels(provider) {
       .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map((m) => m.name.replace(/^models\//, ''))
       .filter((id) => !/embedding|aqa|imagen|tts|live|native-audio|image/i.test(id));
-  } else if (provider === 'groq') {
+  } else if (provider === 'groq' || provider === 'nvidia') {
     if (!key) throw providerAccessError(provider);
     const res = await fetch(`${p.base}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: timeoutSignal(REQUEST_TIMEOUT) });
     if (!res.ok) throw await apiError(res);
@@ -312,6 +323,7 @@ async function streamOpenAICompatible({ provider, key, model, system, messages, 
     if (typeof delta === 'string' && delta.length) { full += delta; onToken?.(delta); }
   });
   if (streamErr) throw streamErr;
+  if(provider==='nvidia'&&!full.trim())throw new Error('NVIDIA returned no answer; try another model.');
   return { text: full, finishReason };
 }
 
@@ -431,4 +443,10 @@ export async function visionAnalyze({ provider, model, imageDataUrl, prompt, sys
   if (!res.ok) throw await apiError(res);
   const j = await res.json();
   return j.choices?.[0]?.message?.content || '';
+}
+
+/** Curated task specialization; no key or capability is persisted. */
+export function taskModelFor(provider, kind='chat') {
+ if(provider==='nvidia')return kind==='code'?'qwen/qwen2.5-coder-32b-instruct':(kind==='plan'||kind==='reason')?'deepseek-ai/deepseek-r1':'nvidia/llama-3.1-nemotron-70b-instruct';
+ return modelsFor(provider)[0]?.id;
 }

@@ -77,7 +77,7 @@ try {
   check('provider status requires authenticated session', (await req('providers/status')).status === 401);
   const availability = await req('providers/status', { headers: { Authorization: 'Bearer test-jwt' } });
   const providerFlags = await availability.json();
-  check('provider status returns exactly three boolean flags', JSON.stringify(providerFlags) === JSON.stringify({ groq: true, openrouter: false, gemini: false }) || (Object.keys(providerFlags).sort().join(',') === 'gemini,groq,openrouter' && providerFlags.groq === true && providerFlags.gemini === false && providerFlags.openrouter === false));
+  check('provider status returns exactly four boolean flags', Object.keys(providerFlags).sort().join(',') === 'gemini,groq,nvidia,openrouter' && providerFlags.groq === true && providerFlags.gemini === false && providerFlags.openrouter === false && providerFlags.nvidia === false);
   check('authenticated provider status uses no-store', availability.headers.get('Cache-Control') === 'no-store');
   const whitespaceEnv = { ...env, GROQ_API_KEY: '   ' };
   const blankStatus = await req('providers/status', {headers:{Authorization:'Bearer test-jwt'}}, whitespaceEnv);

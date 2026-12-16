@@ -15,7 +15,7 @@ import { runtime } from './security.js';
  * exported separately so they can be unit-tested without network access.
  */
 import { state, setSettings } from './store.js';
-import { streamChat, visionAnalyze, modelsFor, PROVIDERS, isGatewayAccessError } from './ai.js';
+import { streamChat, visionAnalyze, modelsFor, taskModelFor, PROVIDERS, isGatewayAccessError } from './ai.js';
 import { pushProject, readRepoFile, listRepoTree } from './github.js';
 import { uuid, nowISO } from './util.js';
 
@@ -50,18 +50,18 @@ function withTimeout(ms, external) {
   return { signal: combinedSignal(external, ctl.signal), done: () => clearTimeout(timer) };
 }
 
-/** Pick a code engine for tool-internal generation (Gemini → OpenRouter → Groq). */
+/** Pick a code engine for tool-internal generation (Gemini → NVIDIA Qwen → OpenRouter → Groq). */
 export function codeEngine() {
-  for (const p of providerOrder(['gemini', 'openrouter', 'groq'])) {
-    if (hasKey(p)) { const m = modelsFor(p)[0]?.id; if (m) return { provider: p, model: m }; }
+  for (const p of providerOrder(['gemini', 'nvidia', 'openrouter', 'groq'])) {
+    if (hasKey(p)) { const m = taskModelFor(p,'code'); if (m) return { provider: p, model: m }; }
   }
   return null;
 }
 
 // Tool-internal streams are buffered, so retry only before any token arrives.
 async function streamToolCode(options, preferred) {
-  const candidates = [preferred, ...providerOrder(['gemini', 'openrouter', 'groq'])
-    .filter(p => p !== preferred.provider).map(provider => ({ provider, model: modelsFor(provider)[0]?.id }))];
+  const candidates = [preferred, ...providerOrder(['gemini', 'nvidia', 'openrouter', 'groq'])
+    .filter(p => p !== preferred.provider).map(provider => ({ provider, model: taskModelFor(provider,'code') }))];
   let lastError;
   for (const engine of candidates.filter(e => e.model)) {
     let started = false;

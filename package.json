@@ -26,7 +26,8 @@
     "test:image-actions": "node scripts/image-actions.mjs",
     "test:image-rendering": "node scripts/image-rendering.mjs",
     "test:connector-operations": "node scripts/connector-operations.mjs",
-    "test:workspaces-cloudflare": "node scripts/workspaces-cloudflare.mjs"
+    "test:workspaces-cloudflare": "node scripts/workspaces-cloudflare.mjs",
+    "test:nvidia": "node scripts/nvidia.mjs"
   },
   "engines": {
     "node": ">=18"

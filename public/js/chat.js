@@ -30,7 +30,7 @@ import { openConnectorsDrawer } from './connectors-ui.js';
 export function openModelPicker(anchor, current, onPick) {
   const wrap = document.createElement('div');
   wrap.className = 'model-picker';
-  let provider = current.provider;
+  let provider = PROVIDERS[current.provider]?.serverOnly && !providerAvailable(current.provider) ? AUTO : current.provider;
 
   const render = () => {
     const isAuto = provider === AUTO;
@@ -38,12 +38,12 @@ export function openModelPicker(anchor, current, onPick) {
     wrap.innerHTML = `
       <div class="mp-tabs">
         <button class="mp-tab ${isAuto ? 'active' : ''}" data-p="${AUTO}">⚡ أبو علي Auto</button>
-        ${Object.entries(PROVIDERS).map(([id, p]) =>
+        ${Object.entries(PROVIDERS).filter(([id,p])=>!p.serverOnly||providerAvailable(id)).map(([id, p]) =>
           `<button class="mp-tab ${id === provider ? 'active' : ''}" data-p="${id}">${p.label}</button>`).join('')}
       </div>
       <div class="mp-list">
         ${isAuto ? `<button class="mp-item ${current.provider === AUTO ? 'active' : ''}" data-m="auto">
-          <span class="mp-item-label">Groq Primary — يخطط ويوزع تلقائياً<br><small>Chat → Groq · Code → Gemini/OpenRouter · Images → مولد الصور</small></span>
+          <span class="mp-item-label">Groq Primary — يخطط ويوزع تلقائياً<br><small>Chat → Groq · Code → Gemini/NIM/OpenRouter · Reasoning → NIM · Images → مولد الصور</small></span>
           ${current.provider === AUTO ? icon('check') : ''}
         </button>` : models.map((m) => `<button class="mp-item ${m.id === current.model && provider === current.provider ? 'active' : ''}" data-m="${esc(m.id)}">
           <span class="mp-item-label">${esc(m.label)}</span>
@@ -384,7 +384,7 @@ export function renderChatPanel(root, opts = {}) {
 
   function updateModelPill() {
     const { provider, model } = currentProviderModel();
-    modelPill.title=provider===AUTO?'Auto · Groq / Gemini / OpenRouter':`${PROVIDERS[provider]?.label||provider} · ${model}`;
+    modelPill.title=provider===AUTO?'Auto · Groq / Gemini / NVIDIA NIM / OpenRouter':`${PROVIDERS[provider]?.label||provider} · ${model}`;
     modelText.textContent = provider === AUTO
       ? 'أبو علي · Auto (Groq)'
       : `${PROVIDERS[provider]?.label || provider} · ${model}`;
