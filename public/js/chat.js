@@ -19,7 +19,7 @@ import { extractCodeArtifacts, artifactsFromCodeBlock, splitCodeSegments } from 
 import { icon, ISHTAR_GATE_SVG } from './icons.js';
 import { toast, confirmModal, popover, closePopovers } from './ui.js';
 import { renderMarkdown, renderBuilderMessage } from './markdown.js';
-import { PROVIDERS, modelsFor, fetchModels, streamChat, CHAT_SYSTEM, BUILD_SYSTEM } from './ai.js';
+import { PROVIDERS, modelsFor, fetchModels, streamChat, isGatewayAccessError, CHAT_SYSTEM, BUILD_SYSTEM } from './ai.js';
 import { AGENT_NAME, AGENT_STAGES, AUTO, routeRequest, planAndEnhance, agentStream, prepareTools } from './agent.js';
 import { generateImage } from './pollinations.js';
 import { activeProfiles } from './connectors.js';
@@ -45,7 +45,7 @@ export function openModelPicker(anchor, current, onPick) {
       </div>
       <div class="mp-list">
         ${isAuto ? `<button class="mp-item ${current.provider === AUTO ? 'active' : ''}" data-m="auto">
-          <span class="mp-item-label">Groq Primary — يخطط ويوزع تلقائياً<br><small>Chat → Groq · Code → Gemini/NIM/OpenRouter · Reasoning → NIM · Images → مولد الصور</small></span>
+          <span class="mp-item-label">Groq Primary — يخطط ويوزع تلقائياً<br><small>Chat → Groq · Code → NIM/Gemini/OpenRouter · Reasoning → NIM · Images → مولد الصور</small></span>
           ${current.provider === AUTO ? icon('check') : ''}
         </button>` : models.map((m) => `<button class="mp-item ${m.id === current.model && provider === current.provider ? 'active' : ''}" data-m="${esc(m.id)}">
           <span class="mp-item-label">${esc(m.label)}</span>
@@ -440,6 +440,7 @@ export function renderChatPanel(root, opts = {}) {
           <div class="msg-meta">
             ${m.role === 'assistant' ? `<span class="msg-agent" ${generated ? 'role="img"' : ''} title="${AGENT_NAME}" aria-label="${AGENT_NAME}">${icon('spark', 'ui-cue')}${generated ? '' : AGENT_NAME}</span>` : ''}
             <time class="msg-time" datetime="${esc(m.created_at)}" title="${esc(m.created_at)}">${icon('clock', 'ui-cue')}${fmtClock(m.created_at)}</time>
+            ${m.role==='assistant'&&Object.hasOwn(PROVIDERS,m.fulfilledProvider||'')?`<span class="response-provider" dir="auto">أبو علي · ${esc(PROVIDERS[m.fulfilledProvider].label)} ✓</span>`:''}
             ${imageRecord ? imageSizeBadge(imageRecord.width, imageRecord.height) : ''}
             ${m.content ? `<button class="mini-btn msg-copy" type="button" title="Copy message" aria-label="Copy message">${icon('copy')}${generated ? '' : ' Copy'}</button>` : ''}
           </div>
@@ -686,7 +687,7 @@ export function renderChatPanel(root, opts = {}) {
         if(!visionResult.ok)throw new Error(visionResult.message||'Could not analyze the image. Choose Auto or a vision-capable model.');
       }
       if(visionResult&&route==='chat'){
-        acc=visionResult.brief;patchRow('messages',assistant.id,{content:acc});
+        acc=visionResult.brief;patchRow('messages',assistant.id,{content:acc,...(isAuto?{fulfilledProvider:visionResult.engine.provider}:{})});
       } else if (route === 'image') {
         await runImageTool(visionResult?`${text}\nReference image description: ${visionResult.brief}`:text, assistant, forceImage, history.slice(0,-1));
       } else {
@@ -747,7 +748,7 @@ export function renderChatPanel(root, opts = {}) {
           const extra = { ...pf }; delete extra['index.html'];
           applyCode({ html: pf['index.html'] ?? null, files: extra, found: true }, { streaming: false });
           acc = `أنا أبو علي — عدّلت المشروع بدقة ✨ (${toolResult.patchResult.applied.length} تعديل موضعي مع الحفاظ على كل الميزات والبيانات).`;
-          patchRow('messages', assistant.id, { content: acc });
+          patchRow('messages', assistant.id, { content: acc,fulfilledProvider:toolResult.patchResult.engine?.provider });
           emitBuildStatus('complete');
         } else {
           // Inject tool context (URL docs, vision brief, GitHub files) into the request.
@@ -791,7 +792,7 @@ export function renderChatPanel(root, opts = {}) {
             result = await streamChat({ provider, model, system, messages: engineMessages, signal: controller.signal, onToken });
           }
           acc = result.text || acc;
-          patchRow('messages', assistant.id, { content: acc });
+          patchRow('messages', assistant.id, { content: acc,...(isAuto&&result.engine?{fulfilledProvider:result.engine.provider}:{}) });
           if (route === 'code') {
             setAgentStatus('editing', engineLabel);
             // Guaranteed final pass: extract every artifact from the COMPLETE
@@ -836,8 +837,9 @@ export function renderChatPanel(root, opts = {}) {
         } else {
           removeRow('messages', assistant.id, { silent: true });
         }
-        showError(err.message || 'The model request failed.');
-        toast(err.message, 'error', 6000);
+        const message=isAuto&&!isGatewayAccessError(err)?'أبو علي: تعذّر إكمال الرد بالمزوّدين المتاحين. حاول مجدداً بعد قليل.':err.message||'The model request failed.';
+        showError(message);
+        toast(message, 'error', 6000);
         emitBuildStatus('error');
         if (err.code === 'NO_KEY') {
           window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'settings' }));
