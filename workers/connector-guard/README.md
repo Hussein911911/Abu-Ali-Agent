@@ -32,5 +32,6 @@ report replay-store readiness rather than a missing Worker binding.
 
 A merge triggers the usual Pages deployment, but repository SQL files are NOT
 applied to a live Supabase database by Pages. Verify the database identity before
-applying the migration. No live migration has been applied in this implementation
-session: the connected project is inactive and production identity is unverified.
+applying the migration. The migration was subsequently applied and verified on production Studio project
+`hqrprutdylqjjhceprxk`. New installations must still verify identity and apply it;
+Pages deployment does not execute database migrations.

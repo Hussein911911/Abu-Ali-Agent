@@ -127,6 +127,7 @@ async function boot() {
   });
 
   on('sync', (s) => { lastSyncState = s; renderSyncPill(); });
+  on('workspace', () => switchTab('chat'));
   on('session', () => { resetProviderStatus(); renderSyncPill(); switchTab('settings'); void refreshProviderStatus(); });
   setInterval(renderSyncPill, 30_000);
 

@@ -11,7 +11,7 @@ import { safeError } from './store.js';
  * In build mode it streams HTML into the live preview via onCode().
  */
 import { state, on, emit, setUI, createConversation, addMessage, patchRow, putRow, getRow,
-  messagesFor, deleteConversation, removeRow, sortedRows, createProject } from './store.js';
+  messagesFor, deleteConversation, removeRow, sortedRows, createProject, workspaceRows } from './store.js';
 import { esc, fmtClock, timeAgo, copyText, throttle, b64ToText, uuid, nowISO } from './util.js';
 import { extractCodeArtifacts, artifactsFromCodeBlock, splitCodeSegments } from './codeextract.js';
 import { icon, ISHTAR_GATE_SVG } from './icons.js';
@@ -115,7 +115,7 @@ export function renderChatPanel(root, opts = {}) {
 
   function resolveConversation() {
     if (mode === 'build') {
-      let c = state.conversations.find((x) => x.mode === 'build' && x.project_id === opts.projectId);
+      let c = workspaceRows('conversations').find((x) => x.mode === 'build' && x.project_id === opts.projectId);
       if (!c) c = createConversation({ mode: 'build', projectId: opts.projectId, title: 'Builder' });
       return c;
     }

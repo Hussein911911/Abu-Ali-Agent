@@ -1,3 +1,5 @@
+import {activeProfiles,runConnectorAction} from './connectors.js';
+import {openCloudflare} from './cloudflare-ui.js';
 import { safeError } from './store.js';
 /**
  * Website Builder: prompt chat + live preview (desktop/tablet/mobile) + code
@@ -178,6 +180,7 @@ export function renderBuilderView(root) {
           <button class="icon-btn rename-project-btn" title="Rename project">${icon('edit')}</button>
           <span class="repo-chip-slot"></span>
           <div class="builder-actions">
+            <button class="btn btn-ghost btn-sm cloudflare-deploy-btn" title="Cloudflare Pages deployment">${icon('cloud')}<span class="btn-label">Cloudflare</span></button>
             <button class="btn btn-blue btn-sm push-btn" title="Push to GitHub">${icon('github')}<span class="btn-label">Push</span></button>
             <span class="pages-slot"></span>
             <button class="icon-btn download-btn" title="Download index.html">${icon('download')}</button>
@@ -236,6 +239,7 @@ export function renderBuilderView(root) {
     const chatEl = root.querySelector('.builder-chat');
     const codeWrap = root.querySelector('.code-editor-host');
     const pushBtn = root.querySelector('.push-btn');
+    root.querySelector('.cloudflare-deploy-btn').addEventListener('click',async()=>{const profiles=activeProfiles(state.ui.conversationId).filter(p=>p.type==='cloudflare'&&p.config.serverSide);if(profiles.length!==1){openCloudflare();return;}const result=await runConnectorAction({profile:profiles[0],action:'trigger_deployment',confirm:details=>confirmModal(details.description,{title:'تأكيد نشر Cloudflare',confirmLabel:'تأكيد النشر'}),onStatus:s=>toast(s)});if(!destroyed)toast(result.summary||result.message,result.ok?'success':'error',7000);});
 
     /* ----- preview (composes index.html + any css/js files) ----- */
     const fileSelect = root.querySelector('.file-select');

@@ -1,3 +1,4 @@
+import {openCloudflare,cloudflareRequest} from './cloudflare-ui.js';
 import { runtime } from './security.js';
 import { on } from './store.js';
 /**
@@ -40,9 +41,10 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
   body.className = 'conn-drawer';
   body.setAttribute('dir', 'rtl');
   let live={},closed=false;
-  const refresh=async()=>{for(const type of ['github','supabase']){try{live[type]=await window.AbuAliOAuth?.request(type,'status');}catch{live[type]={connected:false};}}if(!closed)render();};
-  let off = () => {};
-  const m = modal({ title: 'الكونكترات — هذه المحادثة فقط', body, wide: true, onClose: () => {closed=true;off();} });
+  const refresh=async()=>{for(const type of ['github','supabase','cloudflare']){try{live[type]=type==='cloudflare'?await cloudflareRequest('status'):await window.AbuAliOAuth?.request(type,'status');}catch{live[type]={connected:false};}}if(!closed)render();};
+  let off = () => {};let offScope=()=>{};
+  const m = modal({ title: 'الكونكترات — مساحة العمل والمحادثة' , body, wide: true, onClose: () => {closed=true;off();offScope();} });
+  const stops=[on('workspace',()=>m.close()),on('session',()=>m.close())];offScope=()=>stops.forEach(stop=>stop());
   off = on('oauth-connectors', () => {render();void refresh();});
 
   function render() {
@@ -66,11 +68,12 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
   function connectionStatus(type,profiles){
     const bound=profiles.filter(p=>isBound(conversationId,p.id));
     if(!bound.length)return 'غير مرتبط بهذه المحادثة — اختر مستودعاً أو مشروعاً عبر Connect ثم فعّل الربط هنا.';
-    const target=bound.map(p=>p.config.repo||p.config.projectRef||p.config.url).join(' · ');
+    const target=bound.map(p=>p.config.repo||p.config.projectRef||p.config.project||p.config.url).join(' · ');
     const status=live[type];
-    if(bound.some(p=>!p.config.oauth))return target+' — ربط يدوي محفوظ؛ الكتابة تحتاج OAuth وتأكيد السيرفر.';
+    if(bound.some(p=>!p.config.oauth&&!p.config.serverSide))return target+' — ربط يدوي محفوظ؛ الكتابة تحتاج OAuth وتأكيد السيرفر.';
     if(!status)return target+' — جاري التحقق من اتصال OAuth…';
     if(!status.connected)return target+' — الجلسة غير متصلة؛ أعد ربط الحساب.';
+    if(type==='cloudflare'&&(status.selected?.name!==bound[0].config.project||status.selected?.kind!==bound[0].config.kind))return target+' — الهدف المحفوظ تغيّر؛ افتح ربط Cloudflare وأعد اختيار الهدف.';
     if(type==='supabase'&&status.selected?.selected_project_ref!==bound[0].config.projectRef)return target+' — اختر هذا المشروع في OAuth قبل الكتابة.';
     if(type==='supabase'&&status.selected?.status!=='ACTIVE_HEALTHY')return target+' — حالة المشروع غير نشطة أو غير متحققة؛ فعّله أو أعد اختيار المشروع.';
     if(type==='github'&&!status.repositories?.includes(bound[0].config.repo))return target+' — أعد اختيار المستودع للسماح بالوصول.';
@@ -90,7 +93,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
           </div>
           ${dash ? `<a class="btn btn-ghost btn-sm conn-open" href="${esc(dash)}" target="_blank" rel="noopener noreferrer" title="${esc(cat.dashboardLabel)}">${icon('external')}<span>اتصال</span></a>` : ''}
         </div>
-        ${['github','supabase'].includes(type)?`<div class="conn-guide conn-live-status" role="status" dir="auto">${esc(connectionStatus(type,profiles))}</div>`:''}
+        ${['github','supabase','cloudflare'].includes(type)?`<div class="conn-guide conn-live-status" role="status" dir="auto">${esc(connectionStatus(type,profiles))}</div>`:''}
         <div class="conn-profiles">
           ${profiles.length ? profiles.map((p) => `
             <div class="conn-profile ${isBound(conversationId, p.id) ? 'on' : ''}" data-id="${p.id}">
@@ -108,7 +111,8 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
         </div>
         <div class="conn-card-foot">
           ${runtime.publicMode && ['supabase','github'].includes(type) ? `<button class="btn btn-gold btn-sm conn-oauth">${icon('link')} Connect ${esc(cat.name)}</button>` : ''}
-          <details class="advanced-connection"><summary>الربط اليدوي المتقدم</summary><button class="btn btn-blue btn-sm conn-add">${icon('plus')} إضافة حساب</button></details>
+          ${type==='cloudflare'?`<button class="btn btn-gold btn-sm conn-cloudflare">ربط Cloudflare الآمن</button>`:''}
+          ${type!=='cloudflare'?`<details class="advanced-connection"><summary>الربط اليدوي المتقدم</summary><button class="btn btn-blue btn-sm conn-add">${icon('plus')} إضافة حساب</button></details>`:''}
           <span class="conn-guide">${esc(cat.guide)}</span>
         </div>
         <div class="conn-form" hidden></div>
@@ -140,6 +144,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
   }
 
   function openForm(card, type, profile) {
+    if(type==='cloudflare'){m.close();openCloudflare();return;}
     const form = card.querySelector('.conn-form');
     form.hidden = false;
     form.innerHTML = formHtml(type, profile);
@@ -163,10 +168,11 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
   }
 
   function wire() {
+    body.querySelector('.conn-cloudflare')?.addEventListener('click',()=>{m.close();openCloudflare();});
     for (const card of body.querySelectorAll('.conn-card')) {
       const type = card.dataset.type;
       card.querySelector('.conn-oauth')?.addEventListener('click', () => window.dispatchEvent(new CustomEvent('studio:oauth', {detail:{provider:type,conversationId}})));
-      card.querySelector('.conn-add').addEventListener('click', () => openForm(card, type, null));
+      card.querySelector('.conn-add')?.addEventListener('click', () => openForm(card, type, null));
       for (const row of card.querySelectorAll('.conn-profile')) {
         const id = row.dataset.id;
         row.querySelector('.conn-toggle input').addEventListener('change', (e) => {

@@ -1,4 +1,4 @@
-import { state, patchRow } from './store.js';
+import { state, patchRow, workspaceRows, activeWorkspaceId } from './store.js';
 import { activeProfiles, runConnectorAction } from './connectors.js';
 import { ensureFreshToken } from './supabase.js';
 import { b64ToText } from './util.js';
@@ -8,14 +8,14 @@ const encodePath=path=>path.split('/').map(encodeURIComponent).join('/');
 async function gh(path,{method='GET',signal}={}) {
  if(method!=='GET')throw new Error('Use the confirmed branch + PR connector workflow.');
  const session=await ensureFreshToken();
- const response=await fetch('/api/connectors/github/request',{method:'POST',credentials:'same-origin',signal,headers:{Authorization:`Bearer ${session.access_token}`,'Content-Type':'application/json'},body:JSON.stringify({path,method:'GET'})});
+ const response=await fetch('/api/connectors/github/request?workspaceId='+encodeURIComponent(activeWorkspaceId()),{method:'POST',credentials:'same-origin',signal,headers:{Authorization:`Bearer ${session.access_token}`,'Content-Type':'application/json'},body:JSON.stringify({path,method:'GET'})});
  const result=await response.json();
  if(!response.ok){const error=new Error(result.error||'Reconnect GitHub and select this repository.');error.status=response.status;throw error;}
  return result;
 }
 export async function testGitHub(){return gh('/user');}
 function boundProfile(project){
- const conversation=state.conversations.find(c=>c.id===state.ui.conversationId&&(!project||c.project_id===project.id))||state.conversations.find(c=>project&&c.project_id===project.id&&c.mode==='build');
+ const conversation=workspaceRows('conversations').find(c=>c.id===state.ui.conversationId&&(!project||c.project_id===project.id))||workspaceRows('conversations').find(c=>project&&c.project_id===project.id&&c.mode==='build');
  const profiles=activeProfiles(conversation?.id).filter(p=>p.type==='github'&&p.config.oauth&&(!project?.github_repo||p.config.repo===project.github_repo));
  if(profiles.length!==1)throw new Error('اربط مستودع GitHub واحداً بمحادثة هذا المشروع عبر OAuth أولاً.');
  return profiles[0];

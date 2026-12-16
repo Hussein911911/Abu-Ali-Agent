@@ -16,7 +16,7 @@ import { ensureFreshToken } from './supabase.js';
  * and synced through the private Supabase settings row (secrets follow the
  * user's syncKeys preference, exactly like provider API keys).
  */
-import { state, setSettings } from './store.js';
+import { state, setSettings, activeWorkspaceId, getRow, sessionEpoch } from './store.js';
 import { uuid, nowISO, b64ToText, b64FromText, clamp } from './util.js';
 
 /* ================= catalog ================= */
@@ -84,9 +84,9 @@ export const CONNECTOR_CATALOG = {
     descAr: 'نشرات Pages، وWorkers، وحالة KV/R2',
     dashboardUrl: 'https://dash.cloudflare.com/profile/api-tokens',
     dashboardLabel: 'إنشاء API Token محدود',
-    guide: 'افتح Cloudflare → My Profile → API Tokens → Create Token (قالب Pages/Workers)، ثم انسخ Account ID من لوحة الحساب. للنشر التلقائي أضف Deploy Hook من مشروع Pages.',
+    guide: 'اضغط ربط Cloudflare الآمن، أدخل Account ID وAPI Token محدود الصلاحيات؛ يُحفظ مشفّراً في السيرفر. اختر هدفاً لهذه المساحة. النشر يحتاج تأكيدك.',
     securityNote: 'استخدم API Token محدود الصلاحيات — ممنوع Global API Key لأنه يفتح حسابك بالكامل.',
-    capabilities: 'list Pages projects & deployments, list Workers scripts, list KV namespaces and R2 buckets, trigger a Pages deploy hook',
+    capabilities: 'list Pages projects and Workers, deployments with status/branch/commit/created_at, env_names with masked values; trigger_deployment for selected Pages project only, optional deploymentId retries a failed deployment; no Worker deploy',
     fields: [
       { key: 'name', label: 'اسم الحساب', required: true, placeholder: 'حسابي على Cloudflare' },
       { key: 'accountId', label: 'Account ID', config: true, required: true, placeholder: 'a1b2c3d4…' },
@@ -94,6 +94,8 @@ export const CONNECTOR_CATALOG = {
       { key: 'deployHookUrl', label: 'Pages Deploy Hook URL (اختياري)', config: true, sensitive: true, placeholder: 'https://api.cloudflare.com/client/v4/pages/webhooks/deploy_hooks/…' },
     ],
     actions: {
+      trigger_deployment:{labelAr:'نشر أو إعادة محاولة Pages',write:true},
+      env_names:{labelAr:'أسماء المتغيرات (القيم محجوبة)',write:false},
       pages: { labelAr: 'عرض مشاريع Pages', write: false },
       deployments: { labelAr: 'مراجعة آخر النشرات', write: false },
       workers: { labelAr: 'عرض Workers', write: false },
@@ -187,11 +189,11 @@ export const CONNECTOR_TYPES = Object.keys(CONNECTOR_CATALOG);
 const connState = () => state.settings.connectors || { profiles: [], bindings: {} };
 
 export function getProfiles(type) {
-  const all = connState().profiles || [];
+  const all = (connState().profiles || []).filter(p=>(p.workspace_id||'primary')===activeWorkspaceId());
   return type ? all.filter((p) => p.type === type) : [...all];
 }
 export function getProfile(id) {
-  return (connState().profiles || []).find((p) => p.id === id) || null;
+  return getProfiles().find((p) => p.id === id) || null;
 }
 
 /** Decode a JWT payload safely (for role checks only — never trust it). */
@@ -210,7 +212,7 @@ export function validateProfile(type, { name, config = {}, secrets = {} }, { edi
   if (!cat) return { ok: false, error: 'نوع كونكتر غير معروف.' };
   if (!String(name || '').trim()) return { ok: false, error: 'أدخل اسماً للحساب.' };
   for (const f of cat.fields) {
-    if (!f.required || f.key === 'name' || (type === 'github' && config.authMode === 'oauth' && f.key === 'token')) continue;
+    if (!f.required || (type==='cloudflare'&&config.serverSide) || f.key === 'name' || (type === 'github' && config.authMode === 'oauth' && f.key === 'token')) continue;
     const val = f.secret ? secrets[f.key] : config[f.key];
     if (!String(val || '').trim() && !editing) {
       return { ok: false, error: `حقل «${f.label}» مطلوب.` };
@@ -254,17 +256,19 @@ export function validateProfile(type, { name, config = {}, secrets = {} }, { edi
  * the conversation passed in `bindTo`.
  */
 export function saveProfile({ id, type, name, config = {}, secrets = {}, bindTo = null } = {}) {
+  if(type==='cloudflare'&&!config.serverSide)return {ok:false,error:'استخدم ربط Cloudflare الآمن؛ لا تُحفظ التوكنات في المتصفح.'};
   const existing = id ? getProfile(id) : null;
-  const mergedSecrets = { ...(existing?.secrets || {}) };
+  const mergedSecrets = type==='cloudflare'?{}:{ ...(existing?.secrets || {}) };
   for (const [k, v] of Object.entries(secrets)) {
-    if (String(v || '').trim()) mergedSecrets[k] = String(v).trim();
+    if (type!=='cloudflare'&&String(v || '').trim()) mergedSecrets[k] = String(v).trim();
   }
-  const mergedConfig = { ...(existing?.config || {}), ...config };
+  const mergedConfig = type==='cloudflare'?{serverSide:true,project:config.project,kind:config.kind}:{ ...(existing?.config || {}), ...config };
   const check = validateProfile(type, { name, config: mergedConfig, secrets: mergedSecrets }, { editing: !!existing });
   if (!check.ok) return check;
   const profile = {
     id: existing?.id || `cp-${uuid()}`,
     type,
+    workspace_id:activeWorkspaceId(),
     name: String(name).trim(),
     config: mergedConfig,
     secrets: mergedSecrets,
@@ -280,6 +284,7 @@ export function saveProfile({ id, type, name, config = {}, secrets = {}, bindTo 
     bindings[bindTo] = [...new Set([...(bindings[bindTo] || []), profile.id])];
     patch.connectors.bindings = bindings;
   }
+  if(config.oauth||config.serverSide){patch.connectors.workspaceBindings={...(connState().workspaceBindings||{}),[activeWorkspaceId()]:[...new Set([...(connState().workspaceBindings?.[activeWorkspaceId()]||[]).filter(pid=>getProfile(pid)?.type!==type),profile.id])]};}
   setSettings(patch);
   return { ok: true, profile };
 }
@@ -296,17 +301,18 @@ export function deleteProfile(id) {
 /* ================= per-conversation bindings ================= */
 
 export function bindingsFor(convId) {
-  if (!convId) return [];
-  const ids = (connState().bindings || {})[convId] || [];
+  if(convId && !getRow('conversations',convId))return [];
+  const own=(connState().bindings||{})[convId];
+  const ids=own || (state.settings.handoffs?.[convId]?[]:(connState().workspaceBindings||{})[activeWorkspaceId()]||[]);
   return ids.filter((id) => getProfile(id));
 }
 export function isBound(convId, profileId) {
   return bindingsFor(convId).includes(profileId);
 }
 export function setBinding(convId, profileId, on) {
-  if (!convId || !getProfile(profileId)) return;
+  if (!convId || !getRow('conversations',convId) || !getProfile(profileId)) return;
   const bindings = { ...(connState().bindings || {}) };
-  const cur = new Set(bindings[convId] || []);
+  const cur = new Set(bindingsFor(convId));
   if (on) cur.add(profileId); else cur.delete(profileId);
   bindings[convId] = [...cur];
   setSettings({ connectors: { bindings } });
@@ -407,7 +413,8 @@ export function detectConnectorRequest(text, profiles) {
       return { profileId: p.id, action: 'tree', params: { repo: p.config.repo || '' } };
     }
     if (p.type === 'cloudflare' && has(/(cloudflare|كلود\s?فلير|كلاود\s?فلير|pages|workers|\bkv\b|\br2\b|deploy|نشر|انشر)/i)) {
-      if (has(/(انشر|طلق النشر|شغل النشر|trigger\s+deploy|deploy\s+now|new\s+deploy)/i)) return { profileId: p.id, action: 'deploy', params: {} };
+      if (has(/(انشر|طلق النشر|شغل النشر|trigger\s+deploy|deploy\s+now|new\s+deploy)/i)) return { profileId: p.id, action: 'trigger_deployment', params: {} };
+      if(has(/(env|متغيرات)/i))return {profileId:p.id,action:'env_names',params:{}};
       if (has(/(workers?)/i)) return { profileId: p.id, action: 'workers', params: {} };
       if (has(/(\bkv\b)/i)) return { profileId: p.id, action: 'kv', params: {} };
       if (has(/(\br2\b)/i)) return { profileId: p.id, action: 'r2', params: {} };
@@ -501,7 +508,7 @@ async function execGithub(profile, action, params, { signal, project, profiles }
   const api = async (path, opts = {}) => {
     if (runtime.publicMode && profile.config.authMode === 'oauth') {
       const session = await ensureFreshToken();
-      return timedFetch('/api/connectors/github/request', {method:'POST', headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`}, body:JSON.stringify({path,method:opts.method || 'GET',body:opts.body})}, {ms:30000,signal,profiles});
+      return timedFetch('/api/connectors/github/request?workspaceId='+encodeURIComponent(activeWorkspaceId()), {method:'POST', headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`}, body:JSON.stringify({path,method:opts.method || 'GET',body:opts.body})}, {ms:30000,signal,profiles});
     }
     return timedFetch(`https://api.github.com${path}`, {
     ...opts,
@@ -584,56 +591,13 @@ async function execSupabase(profile, action, params, { signal, profiles }) {
 }
 
 /* ---- Cloudflare executor (scoped API token only) ---- */
-async function execCloudflare(profile, action, params, { signal, profiles }) {
-  const acct = String(profile.config.accountId || '').trim();
-  const H = { Authorization: `Bearer ${profile.secrets.apiToken || ''}`, 'Content-Type': 'application/json' };
-  const cf = async (path) => {
-    const res = await timedFetch(`https://api.cloudflare.com/client/v4${path}`, { headers: H }, { ms: 20_000, signal, profiles });
-    await expectOk(res, profiles, 'Cloudflare');
-    const j = await res.json();
-    if (j.success === false) throw new Error(redactSecrets(`Cloudflare: ${j.errors?.[0]?.message || 'فشل الطلب'}`, profiles));
-    return j.result;
-  };
-  if (action === 'deploy') {
-    const hook = params.hook || profile.config.deployHookUrl;
-    if (!hook) throw new Error('أضف Deploy Hook URL من مشروع Pages (Settings → Builds & deployments) حتى أكدر أشغل النشر.');
-    const res = await timedFetch(hook, { method: 'POST' }, { ms: 25_000, signal, profiles });
-    await expectOk(res, profiles, 'Cloudflare');
-    return { data: true, summary: 'شغّلت نشر جديد عبر Deploy Hook ✓ — البناء ياخذ عادةً أقل من دقيقة.' };
-  }
-  if (!acct) throw new Error('أضف Account ID بإعدادات الكونكتر (من لوحة Cloudflare).');
-  if (action === 'pages') {
-    const r = await cf(`/accounts/${acct}/pages/projects`);
-    const rows = (r || []).map((p) => `${p.name} — ${p.subdomain || ''}`);
-    return { data: rows, summary: rows.length ? `مشاريع Pages:\n${rows.join('\n')}` : 'ماكو مشاريع Pages بهذا الحساب.' };
-  }
-  if (action === 'deployments') {
-    let project = params.project;
-    if (!project) {
-      const list = await cf(`/accounts/${acct}/pages/projects`);
-      project = list?.[0]?.name;
-      if (!project) return { data: [], summary: 'ماكو مشاريع Pages حتى أراجع نشراتها.' };
-    }
-    const r = await cf(`/accounts/${acct}/pages/projects/${encodeURIComponent(project)}/deployments?per_page=5`);
-    const rows = (r || []).map((d) => `${String(d.id || '').slice(0, 8)} — ${d.latest_stage?.name || '?'}: ${d.latest_stage?.status || '?'}`);
-    return { data: rows, summary: `آخر نشرات ${project}:\n${rows.join('\n') || 'ماكو نشرات بعد.'}` };
-  }
-  if (action === 'workers') {
-    const r = await cf(`/accounts/${acct}/workers/scripts`);
-    const rows = (r || []).map((w) => w.id || w.name);
-    return { data: rows, summary: rows.length ? `Workers:\n${rows.join('\n')}` : 'ماكو Workers بهذا الحساب.' };
-  }
-  if (action === 'kv') {
-    const r = await cf(`/accounts/${acct}/storage/kv/namespaces`);
-    const rows = (r || []).map((n) => n.title);
-    return { data: rows, summary: rows.length ? `KV namespaces:\n${rows.join('\n')}` : 'ماكو KV namespaces.' };
-  }
-  if (action === 'r2') {
-    const r = await cf(`/accounts/${acct}/r2/buckets`);
-    const rows = (r?.buckets || []).map((b) => b.name);
-    return { data: rows, summary: rows.length ? `R2 buckets:\n${rows.join('\n')}` : 'ماكو R2 buckets.' };
-  }
-  throw new Error('إجراء Cloudflare غير معروف.');
+async function execCloudflare(profile,action,params,{signal,profiles}){
+ if(!profile.config.serverSide)throw new Error('أعد ربط Cloudflare عبر الربط الآمن للسيرفر.');
+ const session=await ensureFreshToken();
+ const resource=['pages','workers'].includes(action);
+ const response=await timedFetch('/api/connectors/cloudflare/'+(resource?'resources':'read?action='+encodeURIComponent(action))+(resource?'?':'&')+'workspaceId='+encodeURIComponent(activeWorkspaceId()),{headers:{Authorization:'Bearer '+session.access_token}},{ms:30000,signal,profiles});
+ await expectOk(response,profiles,'Cloudflare');const result=await response.json();
+ return resource?{data:result.resources.filter(r=>r.kind===(action==='pages'?'pages':'worker')),summary:JSON.stringify(result.resources)}:{...result,summary:result.summary+'\n'+JSON.stringify(result.data)};
 }
 
 /* ---- n8n / webhook executor ---- */
@@ -732,13 +696,16 @@ export function connectorStatus(type, action) {
  * `confirm(details) → Promise<boolean>` is provided by the chat panel.
  */
 export async function runConnectorAction({ profile, action, params = {}, project, signal, onStatus, confirm } = {}) {
+  if(profile?.type==='cloudflare'&&action==='deploy')action='trigger_deployment';
+  if(profile && (profile.workspace_id||'primary')!==activeWorkspaceId())return {ok:false,message:'أبو علي: الهدف يتبع مساحة عمل أخرى.'};
+  const epoch=sessionEpoch;
   const cat = CONNECTOR_CATALOG[profile?.type];
   const act = cat?.actions?.[action];
   if (!cat || !act) return { ok: false, message: 'إجراء كونكتر غير معروف.' };
   const profiles = [profile];
   const write = typeof act.write === 'function' ? !!act.write(params, profile) : !!act.write;
   try {
-    if (write && ['github','supabase'].includes(profile.type)) {
+    if (write && ['github','supabase','cloudflare'].includes(profile.type)) {
       onStatus?.(connectorStatus(profile.type,action),cat.name);
       return await confirmedConnectorWrite({profile,action,params,project,confirm,signal});
     }
@@ -753,6 +720,7 @@ export async function runConnectorAction({ profile, action, params = {}, project
     onStatus?.(connectorStatus(profile.type, action), cat.name);
     onStatus?.('أبو علي يشغّل الأداة…', cat.name);
     const out = await EXECUTORS[profile.type](profile, action, params, { signal, project, profiles });
+    if(epoch!==sessionEpoch)throw new DOMException('Workspace changed','AbortError');
     return { ok: true, type: profile.type, action, write, name: profile.name, ...out };
   } catch (e) {
     if (e?.name === 'AbortError') throw e;
