@@ -1,3 +1,4 @@
+import {safeWorkspaceRules} from './workspace-rules-data.js';
 import { CONNECTOR_CATALOG } from './connectors.js';
 import { safeError } from './store.js';
 /**
@@ -62,6 +63,7 @@ async function pushSettings() {
   const epoch = sessionEpoch;
   if (!meta.settingsDirty) return;
   const payload = state.settings.sync.syncKeys ? deepClone(state.settings) : stripSecrets(state.settings);
+  for(const w of Object.values(payload.workspaces||{}))if(w&&typeof w==='object'&&Object.hasOwn(w,'rules'))w.rules=safeWorkspaceRules(w.rules);
   for(const p of payload.connectors?.profiles||[])if(p.type==='cloudflare'){p.secrets={};delete p.config.deployHookUrl;}
   await sb.rest('settings', {
     method: 'POST',
