@@ -1,3 +1,4 @@
+import { conversationTurns, budgetTurns, currentProjectContext, quotedThread, clipContext, textContext } from './conversation-context.js';
 import { cueLabel, imageSizeBadge, generatedImageMessage } from './media-cues.js';
 import { openImageViewer, closeImageViewer, downloadImage, copyImagePrompt } from './image-actions.js';
 import { prepareImageAttachment, validImageData } from './image-input.js';
@@ -640,13 +641,11 @@ export function renderChatPanel(root, opts = {}) {
     const renderAsBuild = route === 'code';
     let engineLabel = isAuto ? 'Groq' : (PROVIDERS[provider]?.label || provider);
 
-    let history = messagesFor(conv.id)
-      .filter((m) => m.id !== assistant.id && m.content && m.content.trim())
-      .slice(-24)
-      .map((m) => ({ role: m.role, content: m.content.replace(/!\[[^\]]*\]\(data:image\/[^)]+\)/g,'[Image attached]') }));
+    const threadProject=getRow('projects',opts.projectId||conv.project_id);
+    let history = conversationTurns(messagesFor(conv.id), { excludeId: assistant.id, images: state.images, project: threadProject });
 
     if (route === 'code') {
-      const currentCode = opts.getCurrentHtml?.() || '';
+      const currentCode = currentProjectContext(threadProject,opts.getCurrentHtml?.());
       if (currentCode.trim() && history.length) {
         const last = history[history.length - 1];
         if (last.role === 'user') {
@@ -680,14 +679,14 @@ export function renderChatPanel(root, opts = {}) {
     try {
       let visionResult=null;
       if(sentImage){
-        visionResult=await visionToUiTool({imageDataUrl:sentImage,request:text,general:route!=='code',...(isAuto?{}:{provider,model}),signal:controller.signal,onStatus:(s,tag)=>setAgentStatus(s,tag)});
+        visionResult=await visionToUiTool({imageDataUrl:sentImage,request:history.at(-1)?.content||text,history:history.slice(0,-1),general:route!=='code',...(isAuto?{}:{provider,model}),signal:controller.signal,onStatus:(s,tag)=>setAgentStatus(s,tag)});
         if(destroyed||controller.signal.aborted)throw new DOMException('Stopped','AbortError');
         if(!visionResult.ok)throw new Error(visionResult.message||'Could not analyze the image. Choose Auto or a vision-capable model.');
       }
       if(visionResult&&route==='chat'){
         acc=visionResult.brief;patchRow('messages',assistant.id,{content:acc});
       } else if (route === 'image') {
-        await runImageTool(visionResult?`${text}\nReference image description: ${visionResult.brief}`:text, assistant, forceImage);
+        await runImageTool(visionResult?`${text}\nReference image description: ${visionResult.brief}`:text, assistant, forceImage, history.slice(0,-1));
       } else {
         // Chat-mode code tool → create a project to build into, so Preview/Code
         // cards can open it in the Builder seamlessly.
@@ -756,7 +755,7 @@ export function renderChatPanel(root, opts = {}) {
           }
           // Groq plans/enhances specialized build requests.
           if (isAuto && route === 'code') {
-            const brief = await planAndEnhance({ kind: 'code', request: text, signal: controller.signal });
+            const brief = await planAndEnhance({ kind: 'code', request: quotedThread(history.slice(0,-1))+'\nCurrent request: '+text, signal: controller.signal });
             if (brief && engineMessages.length) {
               const last = engineMessages[engineMessages.length - 1];
               if (last.role === 'user') {
@@ -764,6 +763,10 @@ export function renderChatPanel(root, opts = {}) {
               }
             }
           }
+          // Keep the actual latest request at the tail even when tool/code context is large.
+          const latest=engineMessages.at(-1);
+          if(latest?.role==='user')engineMessages=[...engineMessages.slice(0,-1),{role:'user',content:latest.content+'\n[Current user request]\n'+clipContext(textContext(text),6000)}];
+          engineMessages=budgetTurns(engineMessages,{maxChars:40000,maxTurnChars:24000,maxTurns:24});
           const onToken = (t) => {
             if (destroyed) return;
             if (!firstToken) { firstToken = true; setAgentStatus(route === 'code' ? 'working' : 'writing', engineLabel); }
@@ -853,10 +856,10 @@ export function renderChatPanel(root, opts = {}) {
 
   /** Image tool: Groq enhances the prompt, Pollinations paints it, the result
    *  is inserted into the chat and saved to the Images gallery. */
-  async function runImageTool(request, assistant, reusePrompt = false) {
+  async function runImageTool(request, assistant, reusePrompt = false, history = []) {
     setAgentStatus('planning', 'Groq');
     let prompt = request;
-    const enhanced = reusePrompt ? null : await planAndEnhance({ kind: 'image', request, signal: controller.signal });
+    const enhanced = reusePrompt ? null : await planAndEnhance({ kind: 'image', request: quotedThread(history)+'\nCurrent image request: '+request, signal: controller.signal });
     if (enhanced) prompt = enhanced;
     if (controller.signal.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; throw e; }
     setAgentStatus('working', 'Image');

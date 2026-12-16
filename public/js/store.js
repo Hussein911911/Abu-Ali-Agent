@@ -1,3 +1,4 @@
+import { encodeMediaCache, decodeMediaCache } from './media-cache.js';
 import { scrub, runtime } from './security.js';
 /**
  * Local-first state store.
@@ -179,7 +180,7 @@ export function flushSave(force = false) {
   clearTimeout(saveTimer);
   if (storageMode === 'memory' && !force && Date.now() < memoryRetryAt) return;
   try {
-    localStorage.setItem(LS_KEY, JSON.stringify(fullSnapshot()));
+    localStorage.setItem(LS_KEY, JSON.stringify(encodeMediaCache(fullSnapshot())));
     setStorageMode('ok');
     return;
   } catch (e) {
@@ -187,7 +188,7 @@ export function flushSave(force = false) {
   }
   for (const level of [1, 2, 3]) {
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify(slimSnapshot(level)));
+      localStorage.setItem(LS_KEY, JSON.stringify(encodeMediaCache(slimSnapshot(level))));
       setStorageMode('pruned');
       return;
     } catch (e) {
@@ -203,7 +204,7 @@ export function load() {
     if (active?.user?.id) { state.session = active; LS_KEY = `abu-ali-studio:v1:user:${active.user.id}`; }
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return;
-    const data = JSON.parse(raw);
+    const data = decodeMediaCache(JSON.parse(raw));
     const needsAgentMigration = !!(data.settings && data.settings.agentV2 == null);
     if (data.settings) deepMerge(state.settings, data.settings);
     for (const k of ['conversations', 'messages', 'projects', 'images']) {
