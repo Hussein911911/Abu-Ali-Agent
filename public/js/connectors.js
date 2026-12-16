@@ -1,3 +1,4 @@
+import { confirmedConnectorWrite } from './connector-writes.js';
 import { runtime } from './security.js';
 import { ensureFreshToken } from './supabase.js';
 /**
@@ -27,9 +28,9 @@ export const CONNECTOR_CATALOG = {
     descAr: 'مستودعات، ملفات، коммиты وطلبات دمج (PRs)',
     dashboardUrl: 'https://github.com/settings/tokens?type=beta',
     dashboardLabel: 'إنشاء توكن Fine-grained',
-    guide: 'افتح GitHub → Settings → Developer settings → Fine-grained tokens، أنشئ توكن وحدّد المستودعات المطلوبة فقط (Contents: Read & Write للرفع).',
-    securityNote: 'استخدم توكن Fine-grained محدود الصلاحيات — لا توكن كلاسيكي يغطي كل حسابك.',
-    capabilities: 'inspect repo tree, read files, list recent commits, list open PRs, push/commit project files',
+    guide: 'اربط GitHub من Connect واختر المستودع. كل رفع ينشئ فرع عمل وطلب دمج بعد تأكيدك؛ الربط اليدوي للقراءة فقط.',
+    securityNote: 'الكتابة تحتاج OAuth وتأكيد السيرفر؛ لا رفع مباشر إلى الفرع الافتراضي ولا دمج تلقائي.',
+    capabilities: 'inspect repo tree, read files, list commits/PRs, create_branch (abu-ali/name), create_pull_request (head,title), push project via feature branch + PR; no automatic merge',
     fields: [
       { key: 'name', label: 'اسم الحساب', required: true, placeholder: 'حسابي الشخصي' },
       { key: 'repo', label: 'المستودع الافتراضي (owner/name)', config: true, placeholder: 'hussein/my-site' },
@@ -40,6 +41,8 @@ export const CONNECTOR_CATALOG = {
       read: { labelAr: 'قراءة ملف من المستودع', write: false },
       commits: { labelAr: 'عرض آخر الـ commits', write: false },
       prs: { labelAr: 'عرض طلبات الدمج المفتوحة', write: false },
+      create_branch: {labelAr:'إنشاء فرع عمل',write:true},
+      create_pull_request: {labelAr:'فتح طلب دمج',write:true},
       push: {
         labelAr: 'دفع ملفات المشروع', write: true,
         describe: (p, prof) => `دفع ملفات المشروع إلى ${p.repo || prof.config.repo || 'المستودع'} — قد يستبدل ملفات موجودة هناك`,
@@ -54,7 +57,7 @@ export const CONNECTOR_CATALOG = {
     dashboardLabel: 'اختيار المشروع من لوحة Supabase',
     guide: 'افتح لوحة Supabase واختر مشروعك → Settings → API، وانسخ Project URL والمفتاح العام (publishable / anon).',
     securityNote: 'استخدم المفتاح العام anon/publishable فقط — ممنوع مفتاح service_role لأنه يتجاوز كل الحماية.',
-    capabilities: 'inspect tables/schema, select rows (read-only queries), list storage buckets, insert rows, delete rows by filter',
+    capabilities: 'inspect tables/schema, select rows, list buckets, insert rows; update requires values + exact filter column=eq.value + integer limit 1..25; delete requires same filter and limit; protected tables denied',
     fields: [
       { key: 'name', label: 'اسم المشروع', required: true, placeholder: 'مشروع المتجر' },
       { key: 'url', label: 'Project URL', config: true, required: true, placeholder: 'https://xxxx.supabase.co' },
@@ -64,6 +67,7 @@ export const CONNECTOR_CATALOG = {
       tables: { labelAr: 'فحص الجداول والسكيمة', write: false },
       select: { labelAr: 'قراءة صفوف من جدول', write: false },
       storage: { labelAr: 'استعراض حاويات التخزين', write: false },
+      update: {labelAr:'تحديث صفوف بفلتر وحدّ صريح',write:true},
       insert: {
         labelAr: 'إضافة صفوف إلى جدول', write: true,
         describe: (p) => `إضافة ${Array.isArray(p.rows) ? p.rows.length : 1} صف إلى جدول «${p.table || '?'}» في قاعدة البيانات`,
@@ -377,8 +381,9 @@ export function detectConnectorRequest(text, profiles) {
   for (const p of profiles) {
     const has = (re) => re.test(t);
     if (p.type === 'supabase' && has(/(supabase|سوبابيس|سوبربيس|قاعدة البيانات|الجداول|جداول|tables?|schema|سكيمة|استعلام|query|صفوف|rows|باكت|buckets|حاويات)/i)) {
+      if(has(/(update|حدّث|حدث|عدّل|عدل)/i))return {profileId:p.id,action:'update',params:{table:tableFromText(t),filter:(t.match(/([A-Za-z_]+=eq\.[A-Za-z0-9_-]+)/)||[])[1]||'',limit:parseInt((t.match(/(?:limit|حد)\s*[:=]?\s*(\d+)/i)||[])[1],10),values:{}}};
       if (has(/(احذف|امسح|delete|remove)/i)) {
-        return { profileId: p.id, action: 'delete', params: { table: tableFromText(t), filter: (t.match(/([A-Za-z_]+=(?:eq|neq|gt|lt|gte|lte|like|ilike|is)\.[^\s]+)/i) || [])[1] || '' } };
+        return { profileId: p.id, action: 'delete', params: { table: tableFromText(t), limit:parseInt((t.match(/(?:limit|حد)\s*[:=]?\s*(\d+)/i)||[])[1],10), filter: (t.match(/([A-Za-z_]+=(?:eq|neq|gt|lt|gte|lte|like|ilike|is)\.[^\s]+)/i) || [])[1] || '' } };
       }
       if (has(/(أضف|اضف|insert|أدخل صف)/i)) {
         return { profileId: p.id, action: 'insert', params: { table: tableFromText(t), rows: [] } };
@@ -392,6 +397,8 @@ export function detectConnectorRequest(text, profiles) {
       return { profileId: p.id, action: 'tables', params: {} };
     }
     if (p.type === 'github' && has(/(github|جيت\s?ه[بب]|جيتهب|ريبو|مستودع|repo\b)/i)) {
+      if(has(/(create_pull_request|open.*pull request|افتح.*طلب دمج)/i))return {profileId:p.id,action:'create_pull_request',params:{repo:p.config.repo||'',head:(t.match(/abu-ali\/[a-z0-9-]+/)||[])[0],title:'Abu Ali Studio change'}};
+      if(has(/(create_branch|create.*branch|أنشئ.*فرع|انشئ.*فرع)/i))return {profileId:p.id,action:'create_branch',params:{repo:p.config.repo||'',branch:(t.match(/abu-ali\/[a-z0-9-]+/)||[])[0]}};
       if (has(/(ادفع|ارفع|push|commit|زامن|انشر)/i)) return { profileId: p.id, action: 'push', params: { repo: p.config.repo || '' } };
       const readPath = (t.match(/(?:اقرأ|اقرا|read|ملف)\s+([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)/i) || [])[1];
       if (readPath) return { profileId: p.id, action: 'read', params: { path: readPath, repo: p.config.repo || '' } };
@@ -532,33 +539,6 @@ async function execGithub(profile, action, params, { signal, project, profiles }
     const rows = (j || []).map((p) => `#${p.number} — ${p.title}`);
     return { data: rows, summary: rows.length ? `طلبات الدمج المفتوحة في ${repo}:\n${rows.join('\n')}` : `لا توجد طلبات دمج مفتوحة في ${repo}.` };
   }
-  if (action === 'push') {
-    const files = { 'index.html': project?.html || '', ...(project?.files || {}) };
-    const entries = Object.entries(files).filter(([, c]) => c && c.trim());
-    if (!entries.length) throw new Error('ماكو ملفات بالمشروع حتى أدفعها — ابنِ شي أولاً.');
-    const metaRes = await api(`/repos/${repo}`);
-    let branch = 'main';
-    if (metaRes.ok) { const mj = await metaRes.json(); branch = mj.default_branch || 'main'; }
-    else if (metaRes.status === 404) {
-      const create = await api('/user/repos', { method: 'POST', body: { name: repo.split('/')[1], private: true, auto_init: true } });
-      await expectOk(create, profiles, 'GitHub');
-      const cj = await create.json();
-      branch = cj.default_branch || 'main';
-    } else await expectOk(metaRes, profiles, 'GitHub');
-    let pushed = 0;
-    for (const [path, content] of entries) {
-      const enc = encodePath(path);
-      let sha;
-      const cur = await api(`/repos/${repo}/contents/${enc}?ref=${encodeURIComponent(branch)}`);
-      if (cur.ok) { const cj = await cur.json(); sha = cj.sha; }
-      const body = { message: `أبو علي Studio: update ${path}`, content: b64FromText(content), branch };
-      if (sha) body.sha = sha;
-      const put = await api(`/repos/${repo}/contents/${enc}`, { method: 'PUT', body });
-      await expectOk(put, profiles, 'GitHub');
-      pushed++;
-    }
-    return { data: { repo, pushed }, summary: `دفعت ${pushed} ملف إلى ${repo} ✓ (فرع ${branch})` };
-  }
   throw new Error('إجراء GitHub غير معروف.');
 }
 
@@ -566,6 +546,7 @@ async function execGithub(profile, action, params, { signal, project, profiles }
 async function execSupabase(profile, action, params, { signal, profiles }) {
   const base = trimBase(profile.config.url);
   const key = profile.secrets.anonKey || '';
+  if(key.startsWith('sb_secret_')||jwtRole(key)==='service_role')throw new Error('ممنوع استخدام مفتاح service_role أو secret.');
   // New publishable keys are apikey values, not JWT bearer tokens. Never send
   // the Studio user's JWT to a different selected project's origin.
   const H = { apikey: key, ...(!key.startsWith('sb_publishable_') ? { Authorization: `Bearer ${key}` } : {}) };
@@ -598,26 +579,6 @@ async function execSupabase(profile, action, params, { signal, profiles }) {
     const j = await res.json();
     const names = (j || []).map((b) => `${b.name}${b.public ? ' (عام)' : ' (خاص)'}`);
     return { data: names, summary: names.length ? `حاويات التخزين:\n${names.join('\n')}` : 'ماكو حاويات تخزين بهذا المشروع.' };
-  }
-  if (action === 'insert') {
-    if (!params.table) throw new Error('حدد اسم الجدول للإضافة.');
-    const rows = Array.isArray(params.rows) ? params.rows : (params.row ? [params.row] : []);
-    if (!rows.length) throw new Error('ماكو صفوف للإضافة — حدد البيانات.');
-    const res = await req(`${base}/rest/v1/${encodeURIComponent(params.table)}`, {
-      method: 'POST', body: rows, headers: { Prefer: 'return=representation' },
-    });
-    await expectOk(res, profiles, 'Supabase');
-    return { data: rows.length, summary: `أضفت ${rows.length} صف إلى جدول ${params.table} ✓` };
-  }
-  if (action === 'delete') {
-    if (!params.table) throw new Error('حدد اسم الجدول للحذف.');
-    const filter = String(params.filter || '').trim();
-    if (!filter || !filter.includes('=')) {
-      throw new Error('الحذف يحتاج فلتر محدد (مثل id=eq.5) — أبو علي ما يحذف جدول كامل أبداً.');
-    }
-    const res = await req(`${base}/rest/v1/${encodeURIComponent(params.table)}?${filter}`, { method: 'DELETE' });
-    await expectOk(res, profiles, 'Supabase');
-    return { data: { table: params.table, filter }, summary: `حذفت الصفوف المطابقة للفلتر ${filter} من جدول ${params.table} ✓` };
   }
   throw new Error('إجراء Supabase غير معروف.');
 }
@@ -777,6 +738,10 @@ export async function runConnectorAction({ profile, action, params = {}, project
   const profiles = [profile];
   const write = typeof act.write === 'function' ? !!act.write(params, profile) : !!act.write;
   try {
+    if (write && ['github','supabase'].includes(profile.type)) {
+      onStatus?.(connectorStatus(profile.type,action),cat.name);
+      return await confirmedConnectorWrite({profile,action,params,project,confirm,signal});
+    }
     if (write) {
       const description = act.describe ? act.describe(params, profile) : act.labelAr;
       const approved = confirm ? await confirm({ description, type: profile.type, action, profileName: profile.name, appName: cat.name }) : false;

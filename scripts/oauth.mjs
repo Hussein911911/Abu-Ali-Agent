@@ -83,6 +83,15 @@ try{
     check('proxy blocks traversal/foreign path: '+path,denied.status>=400 && calls.slice(before).every(c=>!c.url.includes('api.github.com')));
   }
   check('proxy refuses writes outside file contents',(await req('github/request','POST',{path:'/repos/owner/repo/pulls',method:'PUT',body:{}},ghJar)).status===403);
+  for(const method of ['PUT','POST','PATCH','DELETE']) {
+    const before=calls.length;
+    check('selected repo raw '+method+' denied', (await req('github/request','POST',{path:'/repos/owner/repo/contents/index.html',method,body:{content:'x'}},ghJar)).status===403);
+    check('raw '+method+' never reaches GitHub',calls.slice(before).every(c=>!c.url.includes('api.github.com')));
+  }
+  check('high-level writes fail closed without durable guard',(await req('github/prepare','POST',{action:'create_branch',params:{repo:'owner/repo',branch:'abu-ali/test'}},ghJar)).status===503);
+  const crossOriginWrite=await onRequest({request:new Request('https://studio.test/api/connectors/github/prepare',{method:'POST',headers:{Authorization:'Bearer user-jwt',Cookie:ghJar,Origin:'https://evil.test','Content-Type':'application/json'},body:JSON.stringify({action:'create_branch',params:{repo:'owner/repo',branch:'abu-ali/test'}})}),env});
+  check('high-level write denies foreign origin',crossOriginWrite.status===403);
+  check('write operations require POST',(await req('github/execute','GET',undefined,ghJar)).status>=400);
   const malformed = await onRequest({request:new Request('https://studio.test/api/connectors/github/request',{method:'POST',headers:{Authorization:'Bearer test','Content-Type':'application/json',Cookie:ghJar},body:'{broken'}),env});
   check('malformed connector body returns specific 400 instead of outage',malformed.status===400&&(await malformed.json()).error==='INVALID_JSON');
   check('non-object connector payload fails safely',(await req('github/request','POST',[],ghJar)).status===400);

@@ -749,14 +749,14 @@ fetchHandler = async (u, opts) => {
   return null;
 };
 const ghRead = await tools.githubTool({ action: 'read', project: store.getRow('projects', ghProj.id), path: 'index.html', onStatus: () => {} });
-check('github_tool reads a repo file', ghRead.ok && ghRead.file.content.includes('GH'));
+check('github_tool rejects legacy PAT reads without OAuth', !ghRead.ok);
 const ghList = await tools.githubTool({ action: 'list', project: store.getRow('projects', ghProj.id), onStatus: () => {} });
-check('github_tool lists repo structure', ghList.ok && ghList.tree.length === 2);
+check('github_tool rejects legacy PAT listing without OAuth', !ghList.ok);
 const ghPush = await tools.githubTool({ action: 'push', project: store.getRow('projects', ghProj.id), onStatus: () => {} });
-check('github_tool pushes the project', ghPush.ok && ghPush.action === 'push' && ghPush.url.includes('github.com'));
+check('github_tool rejects unbound legacy push', !ghPush.ok);
 store.setSettings({ github: { token: '', owner: '', autoPush: false, privateRepos: true } });
 const ghNo = await tools.githubTool({ action: 'read', project: null, onStatus: () => {} });
-check('github_tool graceful without token', ghNo.ok === false && ghNo.error === 'NO_TOKEN');
+check('github_tool graceful without token', ghNo.ok === false);
 
 // vision_to_ui tool
 store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } });
@@ -896,13 +896,13 @@ check('read actions never ask for confirmation', !connCalls.some((c) => c.opts?.
 
 connCalls = [];
 const delDenied = await conn.runConnectorAction({ profile: conn.getProfile(sb1.id), action: 'delete', params: { table: 'orders', filter: 'id=eq.5' }, confirm: async () => false });
-check('delete denied → cancelled, zero network calls', delDenied.cancelled === true && connCalls.length === 0);
+check('legacy Supabase write denied without network', !delDenied.ok && connCalls.length === 0);
 const delNoConfirm = await conn.runConnectorAction({ profile: conn.getProfile(sb1.id), action: 'delete', params: { table: 'orders', filter: 'id=eq.5' } });
-check('write without confirm handler is denied by default', delNoConfirm.cancelled === true);
+check('legacy write without confirmation cannot run', !delNoConfirm.ok);
 const delOk = await conn.runConnectorAction({ profile: conn.getProfile(sb1.id), action: 'delete', params: { table: 'orders', filter: 'id=eq.5' }, confirm: async () => true });
-check('delete after one-tap confirm executes with filter', delOk.ok && connCalls.some((c) => c.opts?.method === 'DELETE' && c.u.includes('id=eq.5')));
+check('browser confirmation cannot authorize legacy credentials', !delOk.ok && connCalls.length === 0);
 const delNoFilter = await conn.runConnectorAction({ profile: conn.getProfile(sb1.id), action: 'delete', params: { table: 'orders' }, confirm: async () => true });
-check('delete without filter is refused (never wipes a table)', delNoFilter.ok === false && /فلتر/.test(delNoFilter.message));
+check('unfiltered legacy delete refused', !delNoFilter.ok);
 
 // GitHub push uses the PROFILE token, not the global Settings token.
 store.setSettings({ github: { token: 'ghp_settings_token', owner: 'testuser', autoPush: false, privateRepos: true } });
@@ -917,11 +917,34 @@ fetchHandler = async (u, opts) => {
 connCalls = [];
 const ghStatuses = [];
 const cGhPush = await conn.runConnectorAction({ profile: ghProf, action: 'push', project: connProj, confirm: async () => true, onStatus: (s) => ghStatuses.push(s) });
-check('github push executes after confirm', cGhPush.ok && connCalls.some((c) => c.opts?.method === 'PUT'));
+check('legacy GitHub push blocked even after browser confirm', !cGhPush.ok && connCalls.length === 0);
 check('github push uses profile credentials', connCalls.every((c) => (c.opts?.headers?.Authorization || '') === 'Bearer ghp_profile_token_abc'));
 check('live status: أبو علي يزامن مع GitHub…', ghStatuses.includes('أبو علي يزامن مع GitHub…'));
 const ghPushDenied = await conn.runConnectorAction({ profile: ghProf, action: 'push', project: connProj, confirm: async () => false });
-check('github push denied → cancelled', ghPushDenied.cancelled === true);
+check('legacy GitHub push remains denied', !ghPushDenied.ok);
+
+// Native OAuth writes: browser must prepare, show immutable server summary,
+// then confirm/execute; never send provider credentials.
+const priorConnectorSession=store.state.session;
+store.state.session={user:{id:'connector-fixture'},access_token:'studio-test-jwt',expires_at:Date.now()+3600000};
+const oauthGh={...ghProf,config:{...ghProf.config,oauth:true,authMode:'oauth'},secrets:{}};
+let stages=[];
+fetchHandler=async(u,opts)=>{
+ if(!u.startsWith('/api/connectors/github/'))return null;
+ const stage=u.split('/').pop();stages.push({stage,opts});
+ return jsonRes(stage==='prepare'?{approvalId:'opaque-approval',summary:{repository:'testuser/connrepo',branch:'abu-ali/test',workflow:'Feature branch + PR'}}:stage==='confirm'?{confirmed:true}:{ok:true,summary:'PR opened',data:{url:'https://github.com/testuser/connrepo/pull/1'}});
+};
+const oauthCancelled=await conn.runConnectorAction({profile:oauthGh,action:'create_branch',params:{branch:'abu-ali/test'},confirm:async details=>{check('confirmation displays server branch and repository',details.description.includes('abu-ali/test')&&details.description.includes('testuser/connrepo'));return false;}});
+check('native cancellation never confirms or executes',oauthCancelled.cancelled&&stages.map(s=>s.stage).join() === 'prepare');
+stages=[];
+const oauthConfirmed=await conn.runConnectorAction({profile:oauthGh,action:'create_branch',params:{branch:'abu-ali/test'},confirm:async()=>true});
+check('native write uses ordered prepare confirm execute',oauthConfirmed.ok&&stages.map(s=>s.stage).join()==='prepare,confirm,execute');
+check('native browser write exposes no GitHub token',!JSON.stringify(stages).includes('ghp_'));
+stages=[];
+const wrongRepo=await conn.runConnectorAction({profile:oauthGh,action:'create_branch',params:{repo:'other/repo',branch:'abu-ali/test'},confirm:async()=>true});
+check('native browser cannot override bound repository',!wrongRepo.ok&&stages.length===0);
+
+store.state.session=priorConnectorSession;
 
 // Cloudflare review + deploy hook gating.
 fetchHandler = async (u, opts) => {

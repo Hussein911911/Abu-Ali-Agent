@@ -27,7 +27,7 @@ window.AbuAliOAuth = Object.freeze({
     }
     const target = provider==='github' ? selected.repository : selected.selected_project_ref;
     const existing = getProfiles(provider).find(p=>p.config.oauth && (provider==='github'?p.config.repo:p.config.projectRef)===target);
-    const result=saveProfile({id:existing?.id,type:provider,name:selected.name,config:provider==='github'?{repo:selected.repository,authMode:'oauth',oauth:true}:{url:selected.project_url,projectRef:selected.selected_project_ref,orgId:selected.selected_org_id,oauth:true},secrets:provider==='supabase'?{anonKey:selected.anon_key}:{},bindTo:conversationId});
+    const result=saveProfile({id:existing?.id,type:provider,name:selected.name,config:provider==='github'?{repo:selected.repository,authMode:'oauth',oauth:true}:{url:selected.project_url,projectRef:selected.selected_project_ref,orgId:selected.selected_org_id,projectStatus:selected.status||'UNKNOWN',oauth:true},secrets:provider==='supabase'?{anonKey:selected.anon_key}:{},bindTo:conversationId});
     if (!result.ok) throw new Error(result.error);
     setBinding(conversationId,result.profile.id,true);
     emit('oauth-connectors');

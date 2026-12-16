@@ -36,6 +36,18 @@ try{
   await page.goto(`http://studio.test:${server.address().port}/`);await page.waitForFunction(()=>!!window.studio);
   await page.evaluate(()=>window.AbuAliOAuth.openChat('thread'));
   await page.locator('img.md-img').evaluate(image=>image.decode());
+  await page.evaluate(()=>window.AbuAliOAuth.connectors());
+  await page.waitForSelector('.conn-live-status');
+  assert.ok((await page.locator('.conn-live-status').first().textContent()).includes('غير مرتبط'));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.locator('.modal-close').click();
+  await page.route('**/api/connectors/github/status',route=>route.fulfill({json:{configured:true,connected:true,guardReady:true,repositories:['fixture/mobile-repo']}}));
+  await page.evaluate(()=>{window.AbuAliOAuth.link('github',{repository:'fixture/mobile-repo',name:'Mobile repository'},'thread');window.AbuAliOAuth.connectors();});
+  await page.waitForFunction(()=>document.querySelector('.conn-live-status')?.textContent.includes('متصل؛ الكتابة بعد تأكيد'));
+  assert.ok((await page.locator('.conn-live-status').first().textContent()).includes('fixture/mobile-repo'));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.locator('.modal-close').click();
+
   const request=page.waitForRequest('**/api/ai/groq/chat/completions');
   await page.locator('.composer-input').fill('Make that greeting shorter, keep the same colors.');await page.locator('.send-btn').click();
   const payload=(await request).postDataJSON();

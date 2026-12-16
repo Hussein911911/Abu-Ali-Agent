@@ -15,7 +15,7 @@ const mf = new Miniflare({
   // npm's workerd currently supports dates through 2026-08-06. Keep the
   // redirect-error opt-in absent, as in the production wrangler.toml.
   compatibilityDate: '2026-08-06',
-  modules: [{type:'ESModule',path:'gateway.js',contents:`${gateway}\nexport default { fetch(request, env) { return onRequest({request, env}); } };`},{type:'ESModule',path:'connector-oauth.js',contents:fs.readFileSync('lib/connector-oauth.js','utf8')}],
+  modules: [{type:'ESModule',path:'gateway.js',contents:`${gateway}\nexport default { fetch(request, env) { return onRequest({request, env}); } };`},{type:'ESModule',path:'connector-oauth.js',contents:fs.readFileSync('lib/connector-oauth.js','utf8')},{type:'ESModule',path:'connector-operations.js',contents:fs.readFileSync('lib/connector-operations.js','utf8')}],
   bindings,
   outboundService: async request => {
     calls.push({url: request.url, apikey: request.headers.get('apikey'), auth: request.headers.get('Authorization')});

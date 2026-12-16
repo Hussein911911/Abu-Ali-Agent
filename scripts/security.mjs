@@ -166,12 +166,12 @@ try {
   const ghCookie = callback.headers.get('Set-Cookie').match(/studio_github=([^;]+)/)[0];
   currentIdentity = 'user-b';
   const mismatched = post({ path: '/user', method: 'GET' }); mismatched.headers.Cookie = ghCookie;
-  check('OAuth token cannot be used by a different Supabase account', (await req('github/request', mismatched)).status === 403);
+  check('OAuth token cannot be used by a different Supabase account', [401,403].includes((await req('github/request', mismatched)).status));
   currentIdentity = 'user-a';
   check('private limiter service binding supported', (await req('ai/groq/models', { headers: { Authorization: 'Bearer jwt' } }, { ...env, API_RATE_LIMITER: { fetch: async () => Response.json({ success: false }) } })).status === 429);
   const privateConfig = await req('config', {}, { ...env, SUPABASE_ANON_KEY: 'sb_secret_must_not_escape' });
   check('misconfigured private Supabase bootstrap key is withheld', !(await privateConfig.text()).includes('sb_secret_must_not_escape'));
-  check('missing OAuth cookie fails closed', (await req('github/request', post({ path: '/user', method: 'GET' }))).status === 503);
+  check('missing OAuth cookie fails closed', (await req('github/request', post({ path: '/user', method: 'GET' }))).status === 401);
   check('keys displayed last four only', maskKey('my-super-secret-1234') === '••••1234');
   const sanitized = scrub('Authorization: Bearer abcd.12345 https://user:pass@api.test/a?token=secret client_secret=shhh bot123456:abcdef', ['abcd.12345']);
   check('scrubber removes authorization, URL credentials/query and client secrets', !/abcd|user:pass|token=secret|shhh|bot123456/.test(sanitized));
