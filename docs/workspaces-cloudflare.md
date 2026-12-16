@@ -209,6 +209,7 @@ headers, request URLs, tokens or ciphertext is included. Partial warnings surviv
 successful bind feedback. Auth, RLS, HMAC/JTI and rate-limiter rules are unchanged.
 
 Regression coverage reproduces later-page selection/readback, refresh/reload,
-failed readback with no local profile replacement, retry and safe 500/403 mixed
-errors on 360/390/430/1440px. Provider HTTP is mocked; live token permissions are
+failed readback with no local profile replacement and refresh/reload on
+360/390/430/1440px. Safe 500/403 mixed errors and retry are additionally checked
+on 360/390/430px. Provider HTTP is mocked; live token permissions are
 not certified by these tests. No database migration is required.

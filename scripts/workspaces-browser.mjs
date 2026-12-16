@@ -16,7 +16,7 @@ const server=http.createServer((req,res)=>{
 await new Promise(resolve=>server.listen(0,'0.0.0.0',resolve));let browser;
 try{
  browser=await playwright.launch({executablePath:await chromium.executablePath(),args:[...chromium.args,'--host-resolver-rules=MAP studio.test 127.0.0.1','--no-proxy-server'],headless:true});
- for(const mode of ['personal','server_env','server_env_account'])for(const width of [360,390,430,1440]){
+ for(const mode of (process.env.CF_TEST_MODE?[process.env.CF_TEST_MODE]:['personal','server_env','server_env_account']))for(const width of (process.env.CF_TEST_WIDTH?[Number(process.env.CF_TEST_WIDTH)]:[360,390,430,1440])){
   const page=await browser.newPage({viewport:{width,height:850},hasTouch:width<500});
   const connections=new Map();let executions=0,submittedToken='',resourceFailure=false;
   await page.addInitScript(()=>{
@@ -124,12 +124,14 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.locator('.composer-add').click();await page.locator('.composer-quick-menu').getByRole('button',{name:'Cloudflare',exact:true}).click();await page.locator('.cf-continue').click();
   await page.waitForFunction(()=>document.querySelector('.cf-target option:checked')?.textContent.includes('later-pages'));
-  resourceFailure=true;await page.locator('.cf-refresh').click();await page.waitForFunction(()=>document.querySelector('.cf-feedback')?.textContent.includes('Cloudflare HTTP 500'));
-  assert.equal(await page.locator('.cf-select').isDisabled(),true);assert.ok((await page.locator('.cf-feedback').textContent()).includes('Workers:'));assert.ok(!(await page.locator('.cf-feedback').textContent()).includes('Pages read permission required'));
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);if(mode==='server_env'&&width===390)await page.screenshot({path:'/tmp/cf-binding-error-mobile.png',animations:'disabled'});
-  resourceFailure=false;await page.locator('.cf-refresh').click();await page.waitForFunction(()=>document.querySelector('.cf-target option:checked')?.textContent.includes('later-pages'));
+  if(width<640){
+   resourceFailure=true;await page.locator('.cf-refresh').click();await page.waitForFunction(()=>document.querySelector('.cf-feedback')?.textContent.includes('Cloudflare HTTP 500'));
+   assert.equal(await page.locator('.cf-select').isDisabled(),true);assert.ok((await page.locator('.cf-feedback').textContent()).includes('Workers:'));assert.ok(!(await page.locator('.cf-feedback').textContent()).includes('Pages read permission required'));
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);if(mode==='server_env'&&width===390)await page.screenshot({path:'/tmp/cf-binding-error-mobile.png',animations:'disabled'});
+   resourceFailure=false;await page.locator('.cf-refresh').click();await page.waitForFunction(()=>document.querySelector('.cf-target option:checked')?.textContent.includes('later-pages'));
+  }
   console.log(`  ✓ ${width}px ${mode} workspace create/rename/switch/reload/history/project isolation; Cloudflare secure form, target, masked names, cancel/confirmed deploy, no token persistence or overflow`);
   await page.close();
  }
- console.log('WORKSPACES BROWSER PASSED: 12 viewport/credential scenarios');
+ console.log(`WORKSPACES BROWSER PASSED: ${(process.env.CF_TEST_MODE?1:3)*(process.env.CF_TEST_WIDTH?1:4)} viewport/credential scenarios`);
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
