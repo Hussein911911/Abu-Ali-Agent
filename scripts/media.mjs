@@ -10,7 +10,7 @@ const store=await import('../public/js/store.js');const {runtime}=await import('
 const {visionAnalyze}=await import('../public/js/ai.js');const {generateImage}=await import('../public/js/pollinations.js');
 const {renderImagesView}=await import('../public/js/images.js');
 const {prepareImageAttachment}=await import('../public/js/image-input.js');const {renderChatPanel}=await import('../public/js/chat.js');
-const env={SUPABASE_URL:'https://auth.test',SUPABASE_ANON_KEY:'sb_publishable_test',GEMINI_API_KEY:'test-server-gemini-secret',POLLINATIONS_API_KEY:'test-server-image-secret',ALLOW_MISSING_API_RATE_LIMITER:'true'};
+const env={SUPABASE_URL:'https://auth.test',SUPABASE_ANON_KEY:'sb_publishable_test',GEMINI_API_KEY:'test-server-gemini-secret',POLLINATIONS_API_KEY:'test-server-image-secret',API_RATE_LIMITER:{limit:async()=>({success:true})}};
 const png=Uint8Array.from(Buffer.from(PNG_BASE64,'base64'));const data='data:image/png;base64,'+Buffer.from(png).toString('base64');
 let mode='ok',upstreamCalls=[],browserCalls=[],checks=0;
 const original=globalThis.fetch;

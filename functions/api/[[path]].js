@@ -1,3 +1,4 @@
+import {checkApiRateLimit,rateTier,limiterMode} from '../../lib/api-rate-limiter.js';
 import {cloudflareConnector} from '../../lib/cloudflare-connector.js';
 import { connectorOAuth } from '../../lib/connector-oauth.js';
 // Pages Functions: fixed upstreams, verified Supabase identity, no shared-secret anonymous access.
@@ -13,25 +14,6 @@ const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosnif
 export const json = (value, status = 200, extra = {}) => new Response(JSON.stringify(value), { status, headers: { ...headers, 'Content-Type': 'application/json', ...extra } });
 const failure = (status, code) => json({ error: code }, status);
 async function digest(value) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map(b => b.toString(16).padStart(2, '0')).join(''); }
-async function limited(env, key) {
-  // Temporary opt-in only for an absent binding. Existing bindings still enforce quotas
-  // and failures stay closed. Never replace this with an isolate-local counter.
-  const binding = env.API_RATE_LIMITER;
-  if (!binding && env.ALLOW_MISSING_API_RATE_LIMITER === 'true') return true;
-  const hashed = await digest(key);
-  if (binding?.limit) {
-    try { return (await binding.limit({ key: hashed })).success === true; }
-    catch { throw new Error('LIMITER_UNAVAILABLE'); }
-  }
-  if (binding?.fetch) {
-    try {
-      const res = await binding.fetch('https://limiter.internal/', { method: 'POST', body: hashed, signal: AbortSignal.timeout(3000) });
-      if (!res.ok) throw new Error('LIMITER_UNAVAILABLE');
-      return (await res.json()).success === true;
-    } catch { throw new Error('LIMITER_UNAVAILABLE'); }
-  }
-  throw new Error('RATE_LIMITER_REQUIRED');
-}
 class GatewayError extends Error {
   constructor(code, status = 503, upstreamStatus = null) { super(code); this.code = code; this.status = status; this.upstreamStatus = upstreamStatus; }
 }
@@ -73,16 +55,15 @@ async function health(env) {
   } catch (error) {
     supabaseCheck = error instanceof GatewayError ? error.code : 'AUTH_UNAVAILABLE';
   }
-  const binding = !!(env.API_RATE_LIMITER?.limit || env.API_RATE_LIMITER?.fetch);
-  const bypass = !env.API_RATE_LIMITER && env.ALLOW_MISSING_API_RATE_LIMITER === 'true';
+  const mode=limiterMode(env);
   return json({
-    ok: supabaseReachable && (binding || bypass),
+    ok: supabaseReachable && mode!=='unavailable',
     supabaseConfigured: Boolean(env.SUPABASE_URL && env.SUPABASE_ANON_KEY),
     supabaseReachable, supabaseStatus, supabaseCheck,
     providers: { groq: Boolean(env.GROQ_API_KEY), gemini: Boolean(env.GEMINI_API_KEY), openrouter: Boolean(env.OPENROUTER_API_KEY), nvidia: Boolean(env.NVIDIA_API_KEY?.trim()) },
     githubOAuthConfigured: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
-    rateLimiterMode: bypass ? 'bypass' : 'binding',
-    rateLimiterReady: binding || bypass,
+    rateLimiterMode: mode,
+    rateLimiterReady: mode!=='unavailable',
   });
 }
 async function identity(request, env) {
@@ -189,6 +170,10 @@ export async function onRequest({ request, env }) {
   try {
     const url = new URL(request.url); const path = url.pathname;
     if (request.method === 'GET' && path === '/api/health') return await health(env);
+    const tier=rateTier(path,request.method);
+    const denied=result=>json({error:'RATE_LIMITED',message:'أبو علي: طلبات كثيرة؛ حاول بعد '+result.retryAfter+' ثانية.',retryAfter:result.retryAfter},429,{'Retry-After':String(result.retryAfter)});
+    const ip=await checkApiRateLimit(env,{subject:request.headers.get('CF-Connecting-IP')||'unknown',tier,scope:'ip'});
+    if(!ip.allowed)return denied(ip);
     if (request.method === 'GET' && path === '/api/config') return json({
       publicMode: true, supabaseUrl: env.SUPABASE_URL || '', supabaseKey: publicKey(String(env.SUPABASE_ANON_KEY || '').trim()),
       githubOAuth: !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.SESSION_SECRET),
@@ -196,7 +181,6 @@ export async function onRequest({ request, env }) {
     if (Number(request.headers.get('Content-Length')) > 512000) return failure(413, 'REQUEST_TOO_LARGE');
     if (request.method !== 'GET' && request.method !== 'POST') return failure(405, 'METHOD_NOT_ALLOWED');
     if (request.headers.get('Origin') && request.headers.get('Origin') !== url.origin) return failure(403, 'ORIGIN_DENIED');
-    if (!await limited(env, `ip:${request.headers.get('CF-Connecting-IP') || 'unknown'}`)) return json({ error: 'RATE_LIMITED' }, 429, { 'Retry-After': '60' });
     const connectorContext = { request, env, helpers: { json, seal, cookie, setCookie, upstream, publicKey, bodyJSON } };
     if (request.method === 'GET' && /^\/api\/connectors\/(supabase|github)\/(authorize|callback)$/.test(path)) {
       return await connectorOAuth(connectorContext);
@@ -215,7 +199,8 @@ export async function onRequest({ request, env }) {
     }
     const uid = await identity(request, env);
     if (!uid) return failure(401, 'SIGN_IN_REQUIRED');
-    if (!await limited(env, `user:${uid}`)) return json({ error: 'RATE_LIMITED' }, 429, { 'Retry-After': '60' });
+    const userLimit=await checkApiRateLimit(env,{subject:uid,tier,scope:'user'});
+    if(!userLimit.allowed)return denied(userLimit);
     if (path.startsWith('/api/connectors/')) {
       return await cloudflareConnector({...connectorContext,uid}) || await connectorOAuth({ ...connectorContext, uid }) || failure(404, 'NOT_FOUND');
     }

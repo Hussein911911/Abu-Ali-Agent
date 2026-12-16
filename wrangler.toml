@@ -4,10 +4,7 @@ name = "abu-ali-agent"
 pages_build_output_dir = "dist"
 compatibility_date = "2026-12-01"
 
-# TEMPORARY: allow authenticated API use before provisioning the limiter Worker.
-# Remove this variable or set it to "false" to restore required-binding behavior.
-# An existing API_RATE_LIMITER binding is always enforced, even with this enabled.
-[vars]
-ALLOW_MISSING_API_RATE_LIMITER = "true"
+# API uses a bounded per-isolate limiter without a binding; see docs/api-rate-limiting.md.
+# Optional existing API_RATE_LIMITER native/service binding is always authoritative.
 
 # Connector confirmation runs inside Pages; no guard service binding needed.

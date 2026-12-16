@@ -8,7 +8,7 @@ Set these on the same Cloudflare Pages project and environment as the deployed U
 - `SUPABASE_ANON_KEY`: current publishable (`sb_publishable_...`) or legacy anon JWT key, never service_role.
 - `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `NVIDIA_API_KEY`: encrypted inference keys. At least one is required for AI.
 - Optional GitHub OAuth: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SESSION_SECRET`, with the exact production callback `/api/github/callback`.
-- `API_RATE_LIMITER` service binding, or the existing explicitly enabled temporary `ALLOW_MISSING_API_RATE_LIMITER="true"` setting.
+- `API_RATE_LIMITER` native/service binding when provisioned; otherwise the bounded per-isolate limiter enforces local quotas. The old `ALLOW_MISSING_API_RATE_LIMITER` flag is ignored. See `docs/api-rate-limiting.md` for limits and distributed-enforcement caveats.
 
 No migration or database permission change is required for this patch.
 

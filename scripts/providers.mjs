@@ -250,6 +250,9 @@ let manualAttempts=0;globalThis.fetch=async(url,options)=>{if(!String(url).inclu
 await assert.rejects(ai.streamChat({provider:'groq',model:'llama-3.3-70b-versatile',system:'test',messages:[],onToken(){}}),e=>e.status===429);
 check('explicit manual provider is not silently rerouted',manualAttempts===1);globalThis.fetch=matrixFetch;
 check('non-transient payload errors and shared auth gates are not retryable',!agent.retryableAutoError({status:400})&&!agent.retryableAutoError({status:429,code:'AUTH_RATE_LIMITED'})&&!agent.retryableAutoError({status:503,code:'LIMITER_UNAVAILABLE'}));
+const quotaFetch=globalThis.fetch;let quotaAttempts=0;globalThis.fetch=async()=>{quotaAttempts++;return Response.json({error:'RATE_LIMITED'},{status:429,headers:{'Retry-After':'37'}});};
+await assert.rejects(agent.agentStream({kind:'chat',system:'test',messages:[],onToken(){}}),e=>e.code==='RATE_LIMITED'&&e.message.includes('37')&&!e.message.includes('stack'));
+check('Studio quota shows polite retry seconds without provider fallback',quotaAttempts===1);globalThis.fetch=quotaFetch;
 const nimSettingsCleanup=renderSettingsView(root);
 check('no NVIDIA browser key entry field',!root.querySelector('[data-provider="nvidia"] .provider-key'));
 nimSettingsCleanup();root.replaceChildren();

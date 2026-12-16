@@ -178,9 +178,10 @@ try{
   await page.locator('[data-command="review"]').click();assert.equal(await page.locator('.composer-input').inputValue(),'/review ');
   await page.locator('.quick-command-trigger').click();await page.locator('[data-command="plan"]').click();
   assert.equal(await page.locator('.composer-input').inputValue(),'/plan ');
-  let autoRequests=[];
+  let autoRequests=[],gatewayLimited=false;
   await page.route('**/api/ai/**',r=>{
    autoRequests.push(r.request().url());assert.ok(!r.request().headers()['x-provider-key']);
+   if(gatewayLimited)return r.fulfill({status:429,headers:{'Retry-After':'37'},json:{error:'RATE_LIMITED',retryAfter:37}});
    const aiBody=r.request().postDataJSON();const system=aiBody.systemInstruction?.parts?.[0]?.text||aiBody.messages?.[0]?.content;assert.ok(system.includes('MOBILE_WORKSPACE_GUIDELINE'));
    if(r.request().url().includes('/ai/groq/'))return r.fulfill({status:429,json:{error:'PROVIDER_REQUEST_FAILED',upstreamStatus:429}});
    return r.fulfill({contentType:'text/event-stream',body:'data: '+JSON.stringify({candidates:[{content:{parts:[{text:'Fallback fulfilled safely.'}]},finishReason:'STOP'}]})+'\n\n'});
@@ -196,6 +197,10 @@ try{
   await page.locator('.composer-input').fill('/plan architecture before edits');await page.locator('.send-btn').click();
   await page.waitForFunction(n=>document.querySelectorAll('.response-provider').length>n,noteCount);
   assert.equal(await page.evaluate(()=>window.studio.state.projects.length),projectCount);
+  await page.waitForFunction(()=>!document.querySelector('.send-btn')?.classList.contains('stopping'));
+  gatewayLimited=true;const beforeQuota=autoRequests.length;await page.locator('.composer-input').fill('/plan quota test');await page.locator('.send-btn').click();
+  await page.waitForFunction(()=>document.querySelector('.chat-error')?.textContent.includes('37'));
+  assert.equal(autoRequests.length,beforeQuota+1);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.evaluate(()=>window.AbuAliOAuth.switchWorkspace('primary'));await page.waitForSelector('.composer-input');
   assert.ok(!(await page.evaluate(async()=>{const r=await import('/js/workspace-rules-context.js');return r.workspaceRulesContext();})).includes('MOBILE_WORKSPACE_GUIDELINE'));
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();

@@ -42,7 +42,7 @@ await db.exec(fs.readFileSync('supabase/migrations/20261206_workspaces_cloudflar
 await db.exec('GRANT TRUNCATE,TRIGGER,REFERENCES ON studio_cloudflare_connections TO authenticated');
 await db.exec(fs.readFileSync('supabase/migrations/20261207_cloudflare_vault_privileges.sql','utf8'));
 check('migration reruns without losing existing rows',(await db.query('SELECT count(*)::int AS n FROM projects')).rows[0].n===1);
-const env={SUPABASE_URL:'https://auth.test',SUPABASE_ANON_KEY:'sb_publishable_studio',SESSION_SECRET:'fixture-session-secret-with-more-than-32-characters',ALLOW_MISSING_API_RATE_LIMITER:'true'};
+const env={SUPABASE_URL:'https://auth.test',SUPABASE_ANON_KEY:'sb_publishable_studio',SESSION_SECRET:'fixture-session-secret-with-more-than-32-characters',API_RATE_LIMITER:{limit:async()=>({success:true})}};
 const serverToken='CF_server_environment_fixture_12345678901234567890',rotatedToken='CF_rotated_environment_fixture_12345678901234567890';
 const token='CF_fixture_very_scoped_token_12345678901234567890';
 const accountId='a'.repeat(32),deploymentId='33333333-3333-4333-8333-333333333333';
