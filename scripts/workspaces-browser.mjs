@@ -16,7 +16,7 @@ const server=http.createServer((req,res)=>{
 await new Promise(resolve=>server.listen(0,'0.0.0.0',resolve));let browser;
 try{
  browser=await playwright.launch({executablePath:await chromium.executablePath(),args:[...chromium.args,'--host-resolver-rules=MAP studio.test 127.0.0.1','--no-proxy-server'],headless:true});
- for(const width of [360,390,430,1440]){
+ for(const mode of ['personal','server_env','server_env_account'])for(const width of [360,390,430,1440]){
   const page=await browser.newPage({viewport:{width,height:850},hasTouch:width<500});
   const connections=new Map();let executions=0,submittedToken='';
   await page.addInitScript(()=>{
@@ -30,8 +30,9 @@ try{
   await page.route('**/api/connectors/*/status*',r=>r.fulfill({json:{configured:true,connected:false,selected:null}}));
   await page.route('https://auth.test/rest/v1/**',r=>r.request().method()==='GET'?r.fulfill({json:r.request().url().includes('/settings?')?[{key:'app',value:{agentV2:true},updated_at:'2000-01-01T00:00:00Z'}]:[]}):r.fulfill({status:204}));
   await page.route('**/api/connectors/cloudflare/**',r=>{
-   const url=new URL(r.request().url()),action=url.pathname.split('/').pop(),ws=url.searchParams.get('workspaceId');let connection=connections.get(ws)||{connected:false,selected:null};
-   if(action==='connect'){submittedToken=r.request().postDataJSON().token;connection={connected:true,selected:null};connections.set(ws,connection);return r.fulfill({json:connection});}
+   const url=new URL(r.request().url()),action=url.pathname.split('/').pop(),ws=url.searchParams.get('workspaceId');let connection=connections.get(ws)||{connected:mode!=='personal',source:mode==='personal'?null:'server_env',accountRequired:mode==='server_env_account',selected:null};
+   if(action==='accounts')return r.fulfill({json:{accounts:[{id:'a'.repeat(32),name:'Account A'},{id:'b'.repeat(32),name:'Account B'}]}});
+   if(action==='connect'){submittedToken=r.request().postDataJSON().token||'';connection={connected:true,source:submittedToken?'user_token':'server_env',accountRequired:false,selected:null};connections.set(ws,connection);return r.fulfill({json:connection});}
    if(action==='status')return r.fulfill({json:{...connection,configured:true,guardReady:true}});
    if(action==='resources')return r.fulfill({json:{resources:[{kind:'pages',name:'mobile-pages'},{kind:'worker',name:'mobile-worker'}],warnings:[]}});
    if(action==='select'){connection.selected={...r.request().postDataJSON(),workspaceId:ws};connections.set(ws,connection);return r.fulfill({json:connection});}
@@ -55,17 +56,28 @@ try{
   page.once('dialog',d=>d.accept('Renamed mobile workspace'));await page.locator('.workspace-selector button').nth(1).click();
   await page.getByRole('button',{name:'Collapse sidebar'}).click();
   await page.evaluate(()=>window.AbuAliOAuth.connectors());
-  await page.locator('.conn-cloudflare').click();await page.waitForSelector('.cf-token');
-  await page.locator('.cf-account').fill('a'.repeat(32));await page.locator('.cf-token').fill('CF_browser_fixture_secret_12345678901234567890');await page.locator('.cf-connect').click();
-  await page.waitForSelector('.cf-target option',{state:'attached'});assert.ok(submittedToken.startsWith('CF_browser_'));
-  assert.equal(await page.locator('.cf-token').count(),0);
+  await page.locator('.conn-cloudflare').click();
+  if(mode==='personal'){
+   await page.waitForSelector('.cf-token');
+   await page.locator('.cf-account').fill('a'.repeat(32));await page.locator('.cf-token').fill('CF_browser_fixture_secret_12345678901234567890');await page.locator('.cf-connect').click();
+   await page.waitForSelector('.cf-target option',{state:'attached'});assert.ok(submittedToken.startsWith('CF_browser_'));
+   assert.equal(await page.locator('.cf-token').count(),0);
+  }else{
+   await page.waitForSelector('.cf-personal-override');assert.equal(await page.locator('.cf-token').isVisible(),false);
+   assert.ok((await page.locator('.cf-feedback').textContent()).includes('بيئة السيرفر'));
+   if(mode==='server_env_account'){
+    await page.waitForSelector('.cf-env-accounts option[value="'+ 'a'.repeat(32)+'"]',{state:'attached'});
+    await page.locator('.cf-env-accounts').selectOption('a'.repeat(32));await page.locator('.cf-use-account').click();
+   }
+   await page.waitForSelector('.cf-target option',{state:'attached'});assert.equal(submittedToken,'');
+  }
   await page.locator('.cf-select').click();await page.waitForFunction(()=>document.querySelector('.cf-feedback')?.textContent.includes('mobile-pages'));
   await page.locator('.cf-env').click();await page.waitForFunction(()=>document.querySelector('.cf-output')?.textContent.includes('API_SECRET'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.locator('.cf-deploy').click();await page.getByRole('button',{name:'Cancel',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.modal-overlay').length===1);assert.equal(executions,0);
   await page.locator('.cf-deploy').click();await page.getByRole('button',{name:'تأكيد النشر',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.cf-output')?.textContent.includes('أرسل طلب النشر'));assert.equal(executions,1);
   await page.evaluate(()=>window.studio.flushSave());
-  assert.ok(!(await page.evaluate(()=>JSON.stringify(localStorage))).includes(submittedToken));
+  assert.ok(!(await page.evaluate(()=>JSON.stringify(localStorage))).includes('CF_browser_fixture_secret_12345678901234567890'));
   await page.evaluate(()=>window.AbuAliOAuth.switchWorkspace('primary'));await page.waitForSelector('.modal-overlay',{state:'detached'});
   assert.ok((await page.evaluate(()=>window.AbuAliOAuth.history())).every(c=>c.title!=='Secondary only'));
   assert.ok(!(await page.evaluate(()=>window.AbuAliOAuth.workspace().projects)).some(p=>p.name==='Secondary project'));
@@ -78,8 +90,8 @@ try{
   assert.equal(await page.evaluate(()=>window.AbuAliOAuth.workspaces().activeId),second);
   assert.ok((await page.evaluate(()=>window.AbuAliOAuth.workspaces().items)).some(w=>w.name==='Renamed mobile workspace'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  console.log(`  ✓ ${width}px workspace create/rename/switch/reload/history/project isolation; Cloudflare secure form, target, masked names, cancel/confirmed deploy, no token persistence or overflow`);
+  console.log(`  ✓ ${width}px ${mode} workspace create/rename/switch/reload/history/project isolation; Cloudflare secure form, target, masked names, cancel/confirmed deploy, no token persistence or overflow`);
   await page.close();
  }
- console.log('WORKSPACES BROWSER PASSED: 4 viewport scenarios');
+ console.log('WORKSPACES BROWSER PASSED: 12 viewport/credential scenarios');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

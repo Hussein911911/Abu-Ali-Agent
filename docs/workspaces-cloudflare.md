@@ -25,6 +25,46 @@ On another device, reconnect OAuth if that device lacks its private session.
 ## Cloudflare setup
 
 Connectors → **ربط Cloudflare الآمن** (also available in Builder next to Push).
+
+### Automatic Pages environment connection
+
+Configure **Production** Pages Functions secrets/variables `CLOUDFLARE_API_TOKEN`
+and optionally `CLOUDFLARE_ACCOUNT_ID`, then redeploy. They are read exclusively
+from the request's server `env`; no build-time/public JS injection, settings,
+localStorage, or `/api/config` export is used. A saved personal token for the same
+owner/workspace takes precedence; an invalid personal connection fails closed
+rather than silently switching accounts. Without one, authenticated status returns
+`connected: true, source: "server_env"` and safe selection/guard metadata. This
+means a credential is available, not a promise that its provider permissions are
+valid; actual reads verify Cloudflare access and report missing permissions.
+
+With an account ID, users immediately choose Pages/Worker targets without entering
+a token. Without it, the drawer lists accounts (requires Account Read permission),
+then accepts a selection or manual **Account ID only** if discovery is unavailable.
+A single discovered account is verified automatically. For later account pages,
+use the account ID field (`GET accounts?page=N` is also supported). Server-configured
+account IDs cannot be overridden without explicitly connecting a personal token.
+An optional collapsed personal-token form remains available.
+
+The environment credential is used only in memory for Cloudflare Authorization.
+It is **never persisted, even inside encrypted vault data**. Only an encrypted
+owner/workspace/account/target marker is stored in the existing RLS vault, with
+its normal 90-day expiry. Missing environment credentials disconnect that marker;
+expired/corrupt ciphertext requires clearing/reconnecting rather than ignoring
+vault errors. Each user/workspace gets an independent selection. Removing a
+personal connection restores the environment default; clearing an environment
+selection does not remove the deployment-wide secret. Environment rotation,
+account changes and target revisions invalidate outstanding approvals; HMAC and
+atomic single-use JTI deployment confirmation remain mandatory.
+
+**Sharing boundary:** the environment token grants every authenticated Studio user
+access to its permitted Cloudflare resources. Workspace isolation separates saved
+selections, not Cloudflare permissions. Use a narrowly scoped token and restrict
+Studio access accordingly; no anonymous access or new service-role key is added.
+No new database migration is required for this fallback.
+
+### Personal token option
+
 Supply Account ID and a user API Token, not an email/global API key. Grant only
 the necessary account resources: Cloudflare Pages Read/Edit to list/inspect/deploy
 Pages, Workers Scripts Read to inspect Workers; optional KV/R2 read permissions
@@ -79,11 +119,15 @@ excess grants, with no retained test credentials or changes to user content.
 legacy primary data, metadata restore, no client credential persistence, real
 PostgreSQL migrations/RLS/default-privilege hardening, authenticated HTTP routes,
 AES-GCM vault, permissions, safe response projection, HMAC/JTI guarded deployment,
-retry, replay and changed-target denial. Provider HTTP is mocked.
+retry, replay and changed-target denial, environment fallback/precedence, account
+discovery, credential-free encrypted markers, token rotation, account changes and
+owner/workspace isolation (56 checks). Provider HTTP is mocked. Real workerd also
+checks environment status/resources and upstream-only credential forwarding.
 
 `node scripts/workspaces-browser.mjs` covers real Chromium at 360/390/430/1440:
 sidebar create/rename/switch/reload, project/history isolation, Cloudflare token
-form, target selection, masked env names, cancel/confirmed deployment, no token
+form plus automatic server-env connection with/without account ID (12 scenarios),
+target selection, masked env names, cancel/confirmed deployment, no token
 in browser storage, and no document horizontal overflow. Existing context/cache
 browser scenarios and all regression suites are also run. Optional browser deps:
 `npm install --no-save --package-lock=false playwright-core @sparticuz/chromium`.
