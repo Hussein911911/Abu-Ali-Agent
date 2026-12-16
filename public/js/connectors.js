@@ -41,6 +41,7 @@ export const CONNECTOR_CATALOG = {
       read: { labelAr: 'قراءة ملف من المستودع', write: false },
       commits: { labelAr: 'عرض آخر الـ commits', write: false },
       prs: { labelAr: 'عرض طلبات الدمج المفتوحة', write: false },
+      merge_pull_request: {labelAr:'دمج PR بعد مراجعة رقم الطلب وSHA',write:true},
       create_branch: {labelAr:'إنشاء فرع عمل',write:true},
       create_pull_request: {labelAr:'فتح طلب دمج',write:true},
       push: {
