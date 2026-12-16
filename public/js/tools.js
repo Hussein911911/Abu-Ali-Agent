@@ -333,8 +333,7 @@ export function detectGithubAction(text) {
 }
 
 export async function githubTool({ action, project, path, ref, signal, onStatus }) {
-  const gh = state.settings.github || {};
-  if (!gh.token && !(runtime.publicMode && runtime.githubOAuth)) return { ok: false, error: 'NO_TOKEN', message: 'أضف مفتاح GitHub من الإعدادات (Settings → GitHub).' };
+
   const repo = project?.github_repo || null;
   onStatus?.('syncing', 'GitHub');
   const t = withTimeout(30_000, signal);

@@ -237,16 +237,10 @@ export async function onRequest({ request, env }) {
       return await connectorOAuth({ ...connectorContext, request: new Request(authorizeURL, request), uid });
     }
     if (path === '/api/github/request' && request.method === 'POST') {
-      const session = await seal(env, cookie(request, 'studio_github'), true);
-      if (session.uid !== uid) return failure(403, 'ACCOUNT_MISMATCH');
-      const b = await bodyJSON(request);
-      const ghURL = new URL(b.path, 'https://api.github.com');
-      if ([...ghURL.searchParams.keys()].some(k => !['ref', 'recursive'].includes(k))) return failure(400, 'INVALID_GITHUB_REQUEST');
-      const cleanPath = ghURL.pathname;
-      if (!['GET', 'POST', 'PUT'].includes(b.method) || !/^\/(?:user(?:\/repos)?|repos\/[\w.-]+\/[\w.-]+(?:\/(?:contents(?:\/[\w./-]+)?|git\/trees\/[\w.-]+|pages))?)$/.test(cleanPath) || !b.path.startsWith('/') || b.path.startsWith('//') || b.path.includes('..')) return failure(400, 'INVALID_GITHUB_REQUEST');
-      const res = await upstream(`https://api.github.com${b.path}`, { method: b.method, headers: { Authorization: `Bearer ${session.token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'Abu-Ali-Studio', 'Content-Type': 'application/json' }, body: b.method === 'GET' ? undefined : JSON.stringify(b.body) });
-      if (!res.ok) return failure(res.status === 404 ? 404 : 502, 'GITHUB_REQUEST_FAILED');
-      return new Response(res.body, { headers: { ...headers, 'Content-Type': 'application/json' } });
+      // Compatibility reads use the same selected-repository OAuth scope.
+      // All legacy writes must use prepare -> confirm -> execute instead.
+      const target=new URL('/api/connectors/github/request',url.origin);
+      return await connectorOAuth({...connectorContext,uid,request:new Request(target,request)});
     }
     if (path === '/api/images/generate' && request.method === 'POST') {
       const b=await bodyJSON(request);

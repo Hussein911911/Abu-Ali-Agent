@@ -39,9 +39,11 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
   const body = document.createElement('div');
   body.className = 'conn-drawer';
   body.setAttribute('dir', 'rtl');
+  let live={},closed=false;
+  const refresh=async()=>{for(const type of ['github','supabase']){try{live[type]=await window.AbuAliOAuth?.request(type,'status');}catch{live[type]={connected:false};}}if(!closed)render();};
   let off = () => {};
-  const m = modal({ title: 'الكونكترات — هذه المحادثة فقط', body, wide: true, onClose: () => off() });
-  off = on('oauth-connectors', () => render());
+  const m = modal({ title: 'الكونكترات — هذه المحادثة فقط', body, wide: true, onClose: () => {closed=true;off();} });
+  off = on('oauth-connectors', () => {render();void refresh();});
 
   function render() {
     body.innerHTML = `
@@ -61,6 +63,19 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
     onChange?.();
   }
 
+  function connectionStatus(type,profiles){
+    const bound=profiles.filter(p=>isBound(conversationId,p.id));
+    if(!bound.length)return 'غير مرتبط بهذه المحادثة — اختر مستودعاً أو مشروعاً عبر Connect ثم فعّل الربط هنا.';
+    const target=bound.map(p=>p.config.repo||p.config.projectRef||p.config.url).join(' · ');
+    const status=live[type];
+    if(bound.some(p=>!p.config.oauth))return target+' — ربط يدوي محفوظ؛ الكتابة تحتاج OAuth وتأكيد السيرفر.';
+    if(!status)return target+' — جاري التحقق من اتصال OAuth…';
+    if(!status.connected)return target+' — الجلسة غير متصلة؛ أعد ربط الحساب.';
+    if(type==='supabase'&&status.selected?.selected_project_ref!==bound[0].config.projectRef)return target+' — اختر هذا المشروع في OAuth قبل الكتابة.';
+    if(type==='supabase'&&status.selected?.status!=='ACTIVE_HEALTHY')return target+' — حالة المشروع غير نشطة أو غير متحققة؛ فعّله أو أعد اختيار المشروع.';
+    if(type==='github'&&!status.repositories?.includes(bound[0].config.repo))return target+' — أعد اختيار المستودع للسماح بالوصول.';
+    return target+(status.guardReady?' — متصل؛ الكتابة بعد تأكيد محدد.':' — متصل؛ القراءة متاحة. الكتابة تحتاج إعداد CONNECTOR_GUARD في Cloudflare.');
+  }
   function cardHtml(type) {
     const cat = CONNECTOR_CATALOG[type];
     const profiles = getProfiles(type);
@@ -75,6 +90,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
           </div>
           ${dash ? `<a class="btn btn-ghost btn-sm conn-open" href="${esc(dash)}" target="_blank" rel="noopener noreferrer" title="${esc(cat.dashboardLabel)}">${icon('external')}<span>اتصال</span></a>` : ''}
         </div>
+        ${['github','supabase'].includes(type)?`<div class="conn-guide conn-live-status" role="status" dir="auto">${esc(connectionStatus(type,profiles))}</div>`:''}
         <div class="conn-profiles">
           ${profiles.length ? profiles.map((p) => `
             <div class="conn-profile ${isBound(conversationId, p.id) ? 'on' : ''}" data-id="${p.id}">
@@ -172,5 +188,6 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
   }
 
   render();
+  void refresh();
   return m;
 }

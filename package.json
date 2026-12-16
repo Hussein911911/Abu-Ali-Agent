@@ -24,7 +24,8 @@
     "test:fresh-start": "node scripts/fresh-start.mjs",
     "test:media-cues": "node scripts/media-cues.mjs",
     "test:image-actions": "node scripts/image-actions.mjs",
-    "test:image-rendering": "node scripts/image-rendering.mjs"
+    "test:image-rendering": "node scripts/image-rendering.mjs",
+    "test:connector-operations": "node scripts/connector-operations.mjs"
   },
   "engines": {
     "node": ">=18"

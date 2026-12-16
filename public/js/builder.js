@@ -615,8 +615,8 @@ export function renderBuilderView(root) {
       try {
         const { url } = await pushProject(p);
         lastPushedHtml.set(project.id, JSON.stringify([p.html, p.files || {}]));
-        if (manual) toast(`Pushed to ${url.replace('https://github.com/', '')} ✓`, 'success');
-        else toast('Auto-pushed to GitHub ✓', 'success', 2200);
+        if (manual) toast(`PR opened: ${url.replace('https://github.com/', '')} ✓`, 'success');
+        else toast('Feature branch committed; PR opened for review ✓', 'success', 3000);
         renderRepoChip();
       } catch (err) {
         toast(err.message, 'error', 6000);
@@ -628,15 +628,8 @@ export function renderBuilderView(root) {
     }
 
     function scheduleAutoPush() {
-      if (!state.settings.github.token || !state.settings.github.autoPush) return;
-      clearTimeout(autoPushTimers.get(project.id));
-      autoPushTimers.set(project.id, setTimeout(() => {
-        const p = getRow('projects', project.id);
-        if (!p || destroyed) return;
-        const key = JSON.stringify([p.html, p.files || {}]);
-        const hasContent = (p.html && p.html.trim()) || Object.keys(p.files || {}).length;
-        if (hasContent && key !== lastPushedHtml.get(project.id)) doPush(false);
-      }, 6000));
+      // Background auto-push is disabled: every write requires explicit review.
+      return;
     }
 
     pushBtn.addEventListener('click', () => doPush(true));
