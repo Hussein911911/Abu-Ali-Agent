@@ -172,7 +172,7 @@ PostgreSQL migrations/RLS/default-privilege hardening, authenticated HTTP routes
 AES-GCM vault, permissions, safe response projection, HMAC/JTI guarded deployment,
 retry, replay and changed-target denial, environment fallback/precedence, account
 discovery, credential-free encrypted markers, token rotation, account changes and
-owner/workspace isolation (59 checks). Provider HTTP is mocked. Real workerd also
+owner/workspace isolation (65 checks). Provider HTTP is mocked. Real workerd also
 checks environment status/resources and upstream-only credential forwarding.
 
 `node scripts/workspaces-browser.mjs` covers real Chromium at 360/390/430/1440:
@@ -186,3 +186,29 @@ browser scenarios and all regression suites are also run. Optional browser deps:
 No actual customer Cloudflare token or live deployment through the NEW connector
 was available for testing. Local tests do not certify physical devices or account
 permissions. Deployment status for this Studio update is checked separately.
+
+## Binding readback and safe resource diagnostics
+
+The saved server selection is authoritative. Resource pagination pins that target
+in the selector even when it is absent from page one, including after reload or
+refresh. After select POST the UI reads status and checks workspace/name/kind and
+revision before changing local profile/bindings or acknowledging success. Failed
+resource loads clear stale choices and disable binding; retries remain available.
+A saved target absent from a list does not grant new access: the server still
+verifies the target live on select/read/write.
+
+Resource listing returns `resourceErrors` for partial failures and an allowlisted
+`CLOUDFLARE_RESOURCES_FAILED` response if both lists fail. Each diagnostic has
+`resource` (pages/workers), a fixed safe `code`, normalized `httpStatus`, and
+`upstreamStatus` only when a real upstream HTTP response exists. The UI displays
+the API response status for total failure and each resource diagnosis, including
+Cloudflare HTTP status where known. Permissions (401/403), throttling (429),
+not-found (404), service failures, network/timeout, denied redirects and malformed
+payloads are not all labeled permission errors. No raw provider error text,
+headers, request URLs, tokens or ciphertext is included. Partial warnings survive
+successful bind feedback. Auth, RLS, HMAC/JTI and rate-limiter rules are unchanged.
+
+Regression coverage reproduces later-page selection/readback, refresh/reload,
+failed readback with no local profile replacement, retry and safe 500/403 mixed
+errors on 360/390/430/1440px. Provider HTTP is mocked; live token permissions are
+not certified by these tests. No database migration is required.

@@ -18,7 +18,7 @@ try{
  browser=await playwright.launch({executablePath:await chromium.executablePath(),args:[...chromium.args,'--host-resolver-rules=MAP studio.test 127.0.0.1','--no-proxy-server'],headless:true});
  for(const mode of ['personal','server_env','server_env_account'])for(const width of [360,390,430,1440]){
   const page=await browser.newPage({viewport:{width,height:850},hasTouch:width<500});
-  const connections=new Map();let executions=0,submittedToken='';
+  const connections=new Map();let executions=0,submittedToken='',resourceFailure=false;
   await page.addInitScript(()=>{
    if(localStorage.getItem('ws-fixture'))return;
    const settings={agentV2:true,provider:'groq',model:'llama-3.3-70b-versatile'};
@@ -33,11 +33,13 @@ try{
    const url=new URL(r.request().url()),action=url.pathname.split('/').pop(),ws=url.searchParams.get('workspaceId');let connection=connections.get(ws)||{connected:mode!=='personal',source:mode==='personal'?null:'server_env',accountRequired:mode==='server_env_account',selected:null};
    if(action==='accounts')return r.fulfill({json:{accounts:[{id:'a'.repeat(32),name:'Account A'},{id:'b'.repeat(32),name:'Account B'}]}});
    if(action==='connect'){submittedToken=r.request().postDataJSON().token||'';connection={connected:true,source:submittedToken?'user_token':'server_env',accountRequired:false,selected:null};connections.set(ws,connection);return r.fulfill({json:connection});}
-   if(action==='status')return r.fulfill({json:{...connection,configured:true,guardReady:true}});
+   if(action==='status')return r.fulfill({json:{...connection,configured:true,guardReady:true,workspaceId:ws}});
+   if(action==='resources'&&resourceFailure)return r.fulfill({status:502,json:{error:'CLOUDFLARE_RESOURCES_FAILED',resourceErrors:[{resource:'pages',code:'CLOUDFLARE_API_FAILED',httpStatus:502,upstreamStatus:500},{resource:'workers',code:'CLOUDFLARE_TOKEN_PERMISSIONS_REQUIRED',httpStatus:403,upstreamStatus:403}]}});
+   if(action==='resources'&&url.searchParams.get('page')==='2')return r.fulfill({json:{resources:[{kind:'pages',name:'later-pages'}],warnings:[]}});
    if(action==='resources')return r.fulfill({json:{resources:[{kind:'pages',name:'mobile-pages'},{kind:'worker',name:'mobile-worker'}],warnings:[]}});
    if(action==='select'){connection.selected={...r.request().postDataJSON(),workspaceId:ws};connections.set(ws,connection);return r.fulfill({json:connection});}
    if(action==='read')return r.fulfill({json:{data:url.searchParams.get('action')==='env_names'?[{name:'API_SECRET',value:'••••'}]:[{status:'success',branch:'main',commit:'abc',created_at:'2026-12-03'}]}});
-   if(action==='prepare')return r.fulfill({json:{approvalId:'prepared',summary:{project:'mobile-pages',branch:'main',action:'trigger_deployment'}}});
+   if(action==='prepare')return r.fulfill({json:{approvalId:'prepared',summary:{project:'later-pages',branch:'main',action:'trigger_deployment'}}});
    if(action==='confirm')return r.fulfill({json:{confirmed:true,approvalId:'confirmed'}});
    if(action==='execute'){assert.equal(r.request().postDataJSON().approvalId,'confirmed');executions++;return r.fulfill({json:{ok:true,summary:'أبو علي أرسل طلب النشر؛ تابع النشرات.'}});}
    return r.fulfill({status:404,json:{error:'unexpected'}});
@@ -92,7 +94,10 @@ try{
    }
    await page.waitForSelector('.cf-target option',{state:'attached'});assert.equal(submittedToken,'');
   }
-  await page.locator('.cf-select').click();await page.waitForFunction(()=>document.querySelector('.cf-feedback')?.textContent.includes('mobile-pages'));
+  await page.locator('.cf-advanced > summary').click();await page.locator('.cf-more').click();await page.waitForSelector('.cf-target option[value="2"]',{state:'attached'});await page.locator('.cf-target').selectOption('2');
+  await page.locator('.cf-select').click();await page.waitForFunction(()=>document.querySelector('.cf-feedback')?.textContent.includes('تم حفظ'));
+  assert.ok((await page.locator('.cf-target option:checked').textContent()).includes('later-pages'));
+  await page.locator('.cf-refresh').click();await page.waitForFunction(()=>document.querySelector('.cf-target option:checked')?.textContent.includes('later-pages'));
   assert.ok((await page.locator('.cf-workspace-scope').textContent()).includes('Renamed mobile workspace'));
   assert.equal(await page.locator('.cf-deploy').isVisible(),false);
   await page.locator('.cf-advanced > summary').click();
@@ -117,6 +122,12 @@ try{
   assert.ok((await page.locator('.workspace-active-name').textContent()).includes('Renamed mobile workspace'));
   assert.ok((await page.evaluate(()=>window.AbuAliOAuth.workspaces().items)).some(w=>w.name==='Renamed mobile workspace'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.locator('.composer-add').click();await page.locator('.composer-quick-menu').getByRole('button',{name:'Cloudflare',exact:true}).click();await page.locator('.cf-continue').click();
+  await page.waitForFunction(()=>document.querySelector('.cf-target option:checked')?.textContent.includes('later-pages'));
+  resourceFailure=true;await page.locator('.cf-refresh').click();await page.waitForFunction(()=>document.querySelector('.cf-feedback')?.textContent.includes('Cloudflare HTTP 500'));
+  assert.equal(await page.locator('.cf-select').isDisabled(),true);assert.ok((await page.locator('.cf-feedback').textContent()).includes('Workers:'));assert.ok(!(await page.locator('.cf-feedback').textContent()).includes('Pages read permission required'));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);if(mode==='server_env'&&width===390)await page.screenshot({path:'/tmp/cf-binding-error-mobile.png',animations:'disabled'});
+  resourceFailure=false;await page.locator('.cf-refresh').click();await page.waitForFunction(()=>document.querySelector('.cf-target option:checked')?.textContent.includes('later-pages'));
   console.log(`  ✓ ${width}px ${mode} workspace create/rename/switch/reload/history/project isolation; Cloudflare secure form, target, masked names, cancel/confirmed deploy, no token persistence or overflow`);
   await page.close();
  }

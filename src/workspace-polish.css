@@ -140,3 +140,6 @@ body.has-oauth{background:#0b0f17;color:#dce3ee;--blue:#c5d2e5;--blue-deep:#b584
 .cf-connection-dialog details{margin-block:12px;padding:10px;border:1px solid #29384c;border-radius:10px;min-width:0;text-align:start}
 .cf-connection-dialog summary{font-size:12px;cursor:pointer;min-height:26px;line-height:26px;color:#98a8bf}
 .cf-connection-dialog .cf-output:empty{display:none}
+
+/* Keep per-resource, sanitized HTTP diagnostics readable on narrow cards. */
+.cf-connection-dialog .cf-feedback{white-space:pre-line;text-align:start;unicode-bidi:plaintext;line-height:1.8;overflow-wrap:anywhere}
