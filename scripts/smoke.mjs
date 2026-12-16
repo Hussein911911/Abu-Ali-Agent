@@ -932,13 +932,14 @@ let stages=[];
 fetchHandler=async(u,opts)=>{
  if(!u.startsWith('/api/connectors/github/'))return null;
  const stage=u.split('/').pop();stages.push({stage,opts});
- return jsonRes(stage==='prepare'?{approvalId:'opaque-approval',summary:{repository:'testuser/connrepo',branch:'abu-ali/test',workflow:'Feature branch + PR'}}:stage==='confirm'?{confirmed:true}:{ok:true,summary:'PR opened',data:{url:'https://github.com/testuser/connrepo/pull/1'}});
+ return jsonRes(stage==='prepare'?{approvalId:'opaque-approval',summary:{repository:'testuser/connrepo',branch:'abu-ali/test',workflow:'Feature branch + PR'}}:stage==='confirm'?{confirmed:true,approvalId:'confirmed-signed-token'}:{ok:true,summary:'PR opened',data:{url:'https://github.com/testuser/connrepo/pull/1'}});
 };
 const oauthCancelled=await conn.runConnectorAction({profile:oauthGh,action:'create_branch',params:{branch:'abu-ali/test'},confirm:async details=>{check('confirmation displays server branch and repository',details.description.includes('abu-ali/test')&&details.description.includes('testuser/connrepo'));return false;}});
 check('native cancellation never confirms or executes',oauthCancelled.cancelled&&stages.map(s=>s.stage).join() === 'prepare');
 stages=[];
 const oauthConfirmed=await conn.runConnectorAction({profile:oauthGh,action:'create_branch',params:{branch:'abu-ali/test'},confirm:async()=>true});
 check('native write uses ordered prepare confirm execute',oauthConfirmed.ok&&stages.map(s=>s.stage).join()==='prepare,confirm,execute');
+check('native execute sends confirmed token rather than prepared token',JSON.parse(stages[2].opts.body).approvalId==='confirmed-signed-token');
 check('native browser write exposes no GitHub token',!JSON.stringify(stages).includes('ghp_'));
 stages=[];
 const wrongRepo=await conn.runConnectorAction({profile:oauthGh,action:'create_branch',params:{repo:'other/repo',branch:'abu-ali/test'},confirm:async()=>true});

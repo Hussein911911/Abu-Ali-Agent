@@ -4,10 +4,11 @@ import { onRequest } from '../functions/api/[[path]].js';
 let count=0;
 const check=(name,ok)=>{assert.ok(ok,name);console.log(`  ✓ ${name}`);count++;};
 const env={SUPABASE_URL:'https://auth.test',SUPABASE_ANON_KEY:'sb_publishable_test',SUPABASE_OAUTH_CLIENT_ID:'sb-client',SUPABASE_OAUTH_CLIENT_SECRET:'test-sb-oauth-secret',GITHUB_CLIENT_ID:'gh-client',GITHUB_CLIENT_SECRET:'test-gh-oauth-secret',SESSION_SECRET:'test-encryption-key-at-least-32-characters',ALLOW_MISSING_API_RATE_LIMITER:'true'};
-let uid='owner-a',calls=[],tokenCalls=0;
+let uid='owner-a',calls=[],tokenCalls=0,replayReady=true;
 const original=globalThis.fetch;
 globalThis.fetch=async(url,options={})=>{
   calls.push({url:String(url),options});
+  if(String(url)==='https://auth.test/rest/v1/rpc/studio_confirmation_ready'){assert.equal(options.headers.Authorization,'Bearer user-jwt');return replayReady?Response.json(true):new Response('',{status:404});}
   if(String(url)==='https://auth.test/auth/v1/user') return Response.json({id:uid});
   if(String(url).includes('/oauth/token') || String(url).endsWith('/login/oauth/access_token')) {tokenCalls++;return Response.json({access_token:'test-management-access-token',refresh_token:'test-management-refresh-token',expires_in:3600});}
   if(String(url).endsWith('/v1/organizations')) return Response.json([{id:'org-a',name:'My Org',slug:'my-org'}]);
@@ -65,6 +66,11 @@ try{
     uid='owner-a';
     if(provider==='supabase')sbJar=jar;else ghJar=jar;
   }
+  check('Pages readiness probes Studio RPC without Worker binding',(await (await req('github/status','GET',undefined,ghJar)).json()).guardReady===true);
+  replayReady=false;
+  const unavailable=await (await req('github/status','GET',undefined,ghJar)).json();
+  check('missing migration leaves OAuth connected and reports store not ready',unavailable.connected===true&&unavailable.guardReady===false&&unavailable.guardMode==='pages-hmac-studio-replay');
+  replayReady=true;
   const list=await (await req('supabase/projects','GET',undefined,sbJar)).json();
   check('projects/orgs return only public selector metadata',list.organizations[0].name==='My Org' && !JSON.stringify(list).includes('token'));
   check('arbitrary project selection denied',(await req('supabase/select','POST',{org_id:'org-b',project_ref:'abcdefghijklmno'},sbJar)).status===403);
@@ -88,7 +94,7 @@ try{
     check('selected repo raw '+method+' denied', (await req('github/request','POST',{path:'/repos/owner/repo/contents/index.html',method,body:{content:'x'}},ghJar)).status===403);
     check('raw '+method+' never reaches GitHub',calls.slice(before).every(c=>!c.url.includes('api.github.com')));
   }
-  check('high-level writes fail closed without durable guard',(await req('github/prepare','POST',{action:'create_branch',params:{repo:'owner/repo',branch:'abu-ali/test'}},ghJar)).status===503);
+  check('Pages signs prepare without a Worker binding',(await req('github/prepare','POST',{action:'create_branch',params:{repo:'owner/repo',branch:'abu-ali/test'}},ghJar)).status===200);
   const crossOriginWrite=await onRequest({request:new Request('https://studio.test/api/connectors/github/prepare',{method:'POST',headers:{Authorization:'Bearer user-jwt',Cookie:ghJar,Origin:'https://evil.test','Content-Type':'application/json'},body:JSON.stringify({action:'create_branch',params:{repo:'owner/repo',branch:'abu-ali/test'}})}),env});
   check('high-level write denies foreign origin',crossOriginWrite.status===403);
   check('write operations require POST',(await req('github/execute','GET',undefined,ghJar)).status>=400);

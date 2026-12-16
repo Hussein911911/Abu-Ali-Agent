@@ -8,7 +8,7 @@ const check=(name,ok)=>{assert.ok(ok,name);count++;console.log('  ✓',name);};
 const A='11111111-1111-4111-8111-111111111111', B='22222222-2222-4222-8222-222222222222';
 const P='33333333-3333-4333-8333-333333333333', C='44444444-4444-4444-8444-444444444444';
 const versions=fs.readdirSync('supabase/migrations').filter(f=>f.endsWith('.sql')).sort().map(f=>f.split('_')[0]);
-check('migration versions are unique and reconciliation sorts last', new Set(versions).size===versions.length && versions.at(-1)==='20261204');
+check('migration versions are unique and replay migration sorts last', new Set(versions).size===versions.length && versions.at(-1)==='20261205');
 const db=new PGlite();
 await db.exec(`
 CREATE ROLE anon NOLOGIN NOSUPERUSER NOBYPASSRLS;

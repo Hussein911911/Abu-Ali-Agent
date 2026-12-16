@@ -1,50 +1,44 @@
-# Connector write safety validation
+# Pages-native connector confirmations
 
-Implementation: scoped native OAuth writes, immutable five-minute Durable Object
-approvals, explicit browser confirmation, consume-before-write, feature-branch/PR
-GitHub workflow, public-key-only Supabase insert/update/delete, guarded targets and
-bounded filtered updates/deletes. Legacy raw GitHub writes and manual-token
-Supabase writes are blocked. Background GitHub auto-push is disabled.
+Supersedes the original separate Durable Object Worker design. No guard Worker,
+CONNECTOR_GUARD service binding, CLI deployment, or extra Cloudflare secret is
+needed. The user approved using the existing Studio DB for atomic replay
+protection: fully stateless single-use tokens are not possible.
 
-## Executed locally
+Pages signs HMAC-SHA256 tokens with the existing SESSION_SECRET. Tokens carry
+owner, provider/target/action/payload, SHA-256 payload hash, OAuth session binding,
+random JTI, stage and five-minute issue/expiry times. Prepare/confirm do not store
+payloads. Confirm signs the confirmed stage without extending expiry or changing
+JTI. The browser sends that returned token to execute. Signature/claims/scope and
+health are validated before the Studio RPC atomically consumes JTI, before any
+external write. Parallel execution/replays fail closed; no automatic retries.
 
-- `npm run build` (TypeScript and Vite)
-- `npm run test:connector-operations`: 31 checks; actual workerd Durable Object
-  integration plus mocked provider operations, expiry unit test, concurrent
-  consume, replay, changed targets/rows, inactive project, public credentials,
-  branch/PR/file workflow, partial failures, no default-branch writes.
-- `npm run test:oauth`: 60 checks
-- `npm run smoke`: passed, including native prepare/confirm/execute and cancel
-- `npm run test:security`: 88 checks
-- `npm run test:providers`: 62 checks
-- `npm run test:media`: 40 checks
-- `npm run test:context-cache`: 29 checks
-- `npm run test:oauth-ui`: 28 checks
-- `npm run test:connection-cards`: 6 checks
-- `npm run test:fresh-start`: 5 scenarios
-- `npm run test:media-cues`: 37 checks
-- `npm run test:image-actions`: 12 checks
-- `npm run test:image-rendering`: 12 checks
-- `npm run test:migration`: 30 checks
-- `npm run test:schema`: 43 local PostgreSQL checks
-- `npm run test:workerd`: 19 checks
-- `node scripts/context-browser.mjs`: Chromium 360/390/430/1440 px; drawer
-  unlinked guidance, OAuth-bound repository and confirmed-write readiness,
-  no document horizontal overflow, plus existing context/cache/reload scenarios.
+The Studio JWT is sent ONLY to the fixed deployment SUPABASE_URL RPC endpoint.
+External Supabase REST operations still receive public keys only, subject to RLS.
+GitHub writes remain feature-branch/PR-only, without default-branch updates or
+automatic merge. Supabase update/delete still require exact equality filters,
+row limits 1–25 and unique IDs. Secret/service-role keys remain rejected.
 
-All provider requests above are mocked. These results are not live provider
-write tests, physical-device certification or proof of production deployment.
+## One-time database prerequisite
 
-## Deployment gate
+Apply `supabase/migrations/20261205_connector_confirmation_replay.sql` to the
+verified Studio auth DB. See `workers/connector-guard/README.md` for RPC/security
+and maintenance details. The old Worker source/config are removed. Migration
+preserves existing tables/policies and adds only the spent-JTI ledger and two
+narrow RPC functions. Authenticated clients have no direct ledger privileges;
+only the owner-bound consume RPC can insert. No service key is needed.
 
-See `workers/connector-guard/README.md`. The private Worker must be provisioned
-and bound as `CONNECTOR_GUARD` on Pages. No Cloudflare deployment credential is
-available in this workspace. The root config deliberately does not reference a
-nonexistent Worker, which could prevent Pages deployment entirely. Until bound,
-server-side writes fail closed with 503; status/drawer explain the dependency.
+**Live migration has not been applied**: the connected project is inactive and
+not verified as the deployment's Studio database. Without that migration writes
+fail safely with an actionable database setup message, not a Worker binding
+error. GitHub/Pages deployment does not automatically execute SQL migrations.
 
-No production database changes, project activation, RLS changes or external
-repository test writes have been performed. External-project operations use
-public keys and remain subject to anonymous-role RLS; the Studio JWT is not an
-external-project authentication mechanism. Update/delete currently require a
-unique `id`, one constrained equality filter, and an explicit limit 1–25.
+## Validation
+
+`npm run test:connector-operations` exercises HMAC integrity/expiry/owner/stage,
+real PostgreSQL replay RPC and privileges, concurrent claims, provider workflows,
+filters, target/row changes, public credentials, partial failures and no main
+writes. `test:workerd` checks real Cloudflare runtime; OAuth, security, smoke and
+UI/browser regressions protect existing auth/images/model routing and mobile
+360/390/430 behavior. Tests mock provider HTTP: no live external writes, database
+activation or physical-device certification is implied.

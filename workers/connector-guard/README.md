@@ -1,46 +1,36 @@
-# Private write confirmation service
+# Retired external guard
 
-Deploy **before** enabling the Pages binding, using an authorized Cloudflare
-account (never commit credentials):
+The separate Worker and CONNECTOR_GUARD binding are no longer used. Do not deploy
+this directory. Pages Functions sign/verify confirmations with SESSION_SECRET;
+the existing Studio database atomically consumes spent JTIs.
 
-```
-npx wrangler deploy --config workers/connector-guard/wrangler.jsonc
-```
+Apply `supabase/migrations/20261205_connector_confirmation_replay.sql` once to
+**the Studio authentication database configured by Pages SUPABASE_URL**, not a
+user-selected external connector project. No service-role key, Worker, service
+binding or additional Cloudflare secret is required. Existing Supabase public key
+and the authenticated Studio JWT authorize the narrowly scoped RPC under RLS.
 
-Then add this service binding to the root `wrangler.toml`, or equivalently to
-Pages production/preview service bindings, and redeploy Pages:
+The RPC table is inaccessible to anon/authenticated clients. The security-definer
+consume RPC fixes search_path, obtains the owner only from auth.uid(), inserts
+using a unique (owner, jti) key, and never permits live tombstone deletion. Old
+expired rows for that owner are cleaned on the next consumption. Inactive users'
+expired rows remain until an administrator's maintenance job removes them; there
+is deliberately no public cleanup endpoint. Ledger contains only owner/JTI/expiry,
+not payloads or provider credentials.
 
-```toml
-[[services]]
-binding = "CONNECTOR_GUARD"
-service = "abu-ali-connector-guard"
-```
+Prepare and confirm are stateless HMAC-SHA256 stages. Confirm returns a new signed
+confirmed-stage token with the SAME JTI and original expiry. Execute verifies it,
+rechecks OAuth scope and project/repository status, then atomically claims the JTI
+before any external write. The signed record binds owner, provider, action,
+target, full payload hash, OAuth session and five-minute validity. A lost response
+or partial failure must not trigger automatic retries: prepare a new operation
+and explicitly confirm it again after reviewing the provider state.
 
-The root configuration intentionally does not reference a not-yet-provisioned
-Worker: an absent target can block the entire Pages deployment. Until provisioned,
-all new write operations return `503 CONNECTOR_GUARD_NOT_CONFIGURED`; existing
-read/auth/image routes remain available. Do not enable workers.dev or public
-routes: this service trusts the authenticated Pages caller's owner ID.
+Before migration or during Studio DB outage, reads remain available; write
+execution fails closed with CONFIRMATION_STORE_UNAVAILABLE. Status and drawer
+report replay-store readiness rather than a missing Worker binding.
 
-Records expire after five minutes, are scoped to owner/provider/OAuth session
-and selection, and are consumed transactionally before writes. No retry after
-consumption; a GitHub partial workflow returns its branch for manual review.
-A maximum of 20 pending approvals per owner bounds storage use. Browser explicit
-consent is followed by a server confirmation transition; no shared client secret.
-
-Supabase writes use public keys only, so external-project RLS must explicitly
-permit the intended anonymous operation. The Studio login JWT and management
-OAuth token are never forwarded to the project's REST API. No policy is relaxed
-by this connector. Update/delete require an exact equality filter, a row limit
-1–25, and unique `id` values. Protected Studio/system tables and id/user_id
-mutation are denied. Projects must be ACTIVE_HEALTHY at prepare/confirm/execute.
-
-Verification: `npm run test:connector-operations` exercises the actual Durable
-Object on local workerd, with mocked provider HTTP. Local runtime compatibility
-is pinned to 2026-08-06 (installed binary maximum), while deployment config uses
-2026-12-01. No live provider writes are performed by the tests.
-
-After deployment, verify authenticated status reports `guardReady: true`, cancel
-a prepared write (no external change), and use a disposable repository/table to
-verify explicit confirmation, single-use execution, PR-only commits, and RLS.
-Production deployment/live-write verification is a separate required step.
+A merge triggers the usual Pages deployment, but repository SQL files are NOT
+applied to a live Supabase database by Pages. Verify the database identity before
+applying the migration. No live migration has been applied in this implementation
+session: the connected project is inactive and production identity is unverified.

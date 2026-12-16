@@ -10,6 +10,4 @@ compatibility_date = "2026-12-01"
 [vars]
 ALLOW_MISSING_API_RATE_LIMITER = "true"
 
-# Connector writes fail closed until the private guard Worker is provisioned.
-# Deploy/bind in the order documented in workers/connector-guard/README.md.
-# Do not add an active [[services]] target before that Worker exists.
+# Connector confirmation runs inside Pages; no guard service binding needed.

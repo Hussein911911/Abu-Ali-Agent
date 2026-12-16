@@ -11,7 +11,7 @@ export async function confirmedConnectorWrite({profile,action,params,project,con
   const response=await fetch(`/api/connectors/${profile.type}/${stage}`,{method:'POST',credentials:'same-origin',signal,headers:{Authorization:`Bearer ${session.access_token}`,'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await response.json().catch(()=>({}));
   if(epoch!==sessionEpoch)throw new DOMException('Session changed','AbortError');
-  if(!response.ok){const message=data.error==='CONNECTOR_GUARD_NOT_CONFIGURED'?'حماية تأكيد الكتابة تحتاج تفعيل CONNECTOR_GUARD في Cloudflare؛ القراءة متاحة.':data.error==='PROJECT_INACTIVE_OR_UNAVAILABLE'?'مشروع Supabase غير نشط أو غير متاح. فعّله وأعد الربط.':data.error==='ROW_LIMIT_OR_MATCH_CHANGED'?'عدد الصفوف تجاوز الحد أو تغيّر؛ حدّد فلتر أدق وأعد التأكيد.':data.error==='GITHUB_WORKFLOW_PARTIAL'?`لم يكتمل رفع المشروع. راجع الفرع ${data.branch}؛ لم يتغير الفرع الافتراضي.`:data.error||'Connector request failed';throw new Error(message);}
+  if(!response.ok){const message=data.error==='CONFIRMATION_STORE_UNAVAILABLE'?'أبو علي يحتاج تهيئة سجل التأكيد في قاعدة Studio أو استعادة اتصالها؛ القراءة متاحة.':data.error==='PROJECT_INACTIVE_OR_UNAVAILABLE'?'مشروع Supabase غير نشط أو غير متاح. فعّله وأعد الربط.':data.error==='ROW_LIMIT_OR_MATCH_CHANGED'?'عدد الصفوف تجاوز الحد أو تغيّر؛ حدّد فلتر أدق وأعد التأكيد.':data.error==='GITHUB_WORKFLOW_PARTIAL'?`لم يكتمل رفع المشروع. راجع الفرع ${data.branch}؛ لم يتغير الفرع الافتراضي.`:data.error||'Connector request failed';throw new Error(message);}
   return data;
  };
  const target=profile.type==='github'?{repo:profile.config.repo}:{projectRef:profile.config.projectRef};
@@ -21,7 +21,7 @@ export async function confirmedConnectorWrite({profile,action,params,project,con
  const prepared=await request('prepare',{action,params:payload});
  const approved=confirm?await confirm({description:JSON.stringify(prepared.summary,null,2),type:profile.type,action,profileName:profile.name,appName:profile.type==='github'?'GitHub':'Supabase'}):false;
  if(!approved)return {ok:false,cancelled:true,write:true,message:'أبو علي ألغى العملية بأمان؛ لم تنفذ كتابة.'};
- await request('confirm',{approvalId:prepared.approvalId});
- const result=await request('execute',{approvalId:prepared.approvalId});
+ const approvedToken=await request('confirm',{approvalId:prepared.approvalId});
+ const result=await request('execute',{approvalId:approvedToken.approvalId});
  return {ok:true,write:true,type:profile.type,action,name:profile.name,...result};
 }
