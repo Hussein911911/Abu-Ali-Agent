@@ -1,3 +1,4 @@
+import {taskHandle,taskStep} from './task-state.js';
 import { state, patchRow, workspaceRows, activeWorkspaceId } from './store.js';
 import { activeProfiles, runConnectorAction } from './connectors.js';
 import { ensureFreshToken } from './supabase.js';
@@ -22,9 +23,10 @@ function boundProfile(project){
 }
 export async function ensureRepo(project){const profile=boundProfile(project);return gh('/repos/'+profile.config.repo);}
 export async function pushProject(project,{onStatus}={}){
- const profile=boundProfile(project);onStatus?.('أبو علي يزامن مع GitHub… بانتظار تأكيد الفرع وطلب الدمج.');
- const result=await runConnectorAction({profile,action:'push',params:{repo:profile.config.repo,title:'Update '+project.name},project,confirm:details=>confirmModal(details.description,{title:'Confirm GitHub branch + PR',confirmLabel:'Confirm changes'})});
- if(!result.ok)throw new Error(result.message||'Operation cancelled safely.');
+ const profile=boundProfile(project);const conversation=workspaceRows('conversations').find(c=>c.id===state.ui.conversationId&&c.project_id===project.id);const task=taskHandle(conversation?.id,'workflow');onStatus?.('أبو علي يزامن مع GitHub… بانتظار تأكيد الفرع وطلب الدمج.');
+ const result=await runConnectorAction({profile,action:'push',params:{repo:profile.config.repo,title:'Update '+project.name},project,confirm:details=>{taskStep(task,'pr','waiting');return confirmModal(details.description,{title:'Confirm GitHub branch + PR',confirmLabel:'Confirm changes'});}});
+ if(!result.ok){taskStep(task,'pr',result.cancelled?'cancelled':'unknown');throw new Error(result.message||'Operation cancelled safely.');}
+ taskStep(task,'pr','opened');
  patchRow('projects',project.id,{github_repo:profile.config.repo});
  return {repo:{full_name:profile.config.repo},url:result.data.url,branch:result.data.branch};
 }

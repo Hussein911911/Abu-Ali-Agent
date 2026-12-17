@@ -1,3 +1,4 @@
+import {taskHandle,taskStep,mountTaskState,taskSnapshot} from './task-state.js';
 import {freshChatWorkspace,openChatWorkspace,chatHistory,activeWorkspaceId} from './store.js';
 import {mountClarification} from './clarification.js';
 import {mountGitHubCI} from './github-ci.js';
@@ -151,6 +152,7 @@ export function renderChatPanel(root, opts = {}) {
         <button class="btn btn-ghost btn-sm handoff-btn" title="ربط بمشروع/محادثة سابقة">${cueLabel('link', 'ربط السياق')}</button>
 
       </div>
+      <p class="task-state-line" role="status" aria-live="polite" dir="rtl" hidden></p>
       <div class="messages" aria-live="polite"></div>
       <div class="closed-loop-host" hidden></div>
       <div class="background-jobs" hidden aria-label="Background tasks" dir="rtl"></div>
@@ -196,6 +198,7 @@ export function renderChatPanel(root, opts = {}) {
       </div>
     </div>`;
 
+  offs.push(mountTaskState(root.querySelector('.task-state-line'),()=>conv?.id));
   const messagesEl = root.querySelector('.messages');
   messagesEl.addEventListener('error',event=>{
     const image=event.target;if(destroyed||!image.matches?.('img.md-img,img.message-attachment'))return;
@@ -709,6 +712,7 @@ export function renderChatPanel(root, opts = {}) {
     const { provider, model } = currentProviderModel();
     const isAuto = provider === AUTO;
     const intent=forceImage?'image':routeRequest(text,mode);
+    const task=(intent==='code'||command||!taskSnapshot(conv.id))?taskHandle(conv.id,'chat',{fresh:true}):null;taskStep(task,'draft','working');
     if(!closedLoop&&!command&&(intent==='code'||/(?:deploy|نشر|pull request|طلب دمج)/i.test(text)))openClosedLoop(assistant.id);
     const route = command?'chat':intent==='image'?'image':sentImage?(mode==='build'?'code':'chat'):isAuto?intent:(mode==='build'?'code':'chat');
     activityStep(assistant.id,'intent',{kind:route==='code'?'code':command?.id==='plan'?'reason':'analysis'});
@@ -879,7 +883,7 @@ export function renderChatPanel(root, opts = {}) {
             // Guaranteed final pass: extract every artifact from the COMPLETE
             // response (fences, <file> tags, bare HTML) into the project.
             const artifacts = extractCodeArtifacts(acc);
-            if (artifacts.found){activityStep(assistant.id,'draft',draftStats({'index.html':threadProject?.html||'',...(threadProject?.files||{})},{...(artifacts.html!==null?{'index.html':artifacts.html}:{}),...(artifacts.files||{})}));applyCode(artifacts, { streaming: false });}
+            if (artifacts.found){taskStep(task,'draft','ready');activityStep(assistant.id,'draft',draftStats({'index.html':threadProject?.html||'',...(threadProject?.files||{})},{...(artifacts.html!==null?{'index.html':artifacts.html}:{}),...(artifacts.files||{})}));applyCode(artifacts, { streaming: false });}
             if (mode === 'build') {
               const trunc = detectTruncation(acc, result.finishReason, artifacts);
               if (trunc.truncated) { showWarn(trunc.message); emitBuildStatus('truncated'); }
@@ -929,6 +933,7 @@ export function renderChatPanel(root, opts = {}) {
       }
     } finally {
       if(destroyed)return;
+      taskStep(task,'draft',activityOutcome==='done'?'ready':activityOutcome);
       activityStep(assistant.id,activityOutcome);foregroundActivityId=null;
       resolveConnectorConfirm(false); // unblock any pending external-action confirmation
       setAgentStatus(null);

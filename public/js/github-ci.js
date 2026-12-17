@@ -1,3 +1,4 @@
+import {taskHandle,taskStep,taskSnapshot} from './task-state.js';
 import {ensureFreshToken} from './supabase.js';
 import {activeWorkspaceId,sessionEpoch} from './store.js';
 import {activeProfiles} from './connectors.js';
@@ -6,6 +7,7 @@ const statusText=value=>({queued:'Queued · بالدور',in_progress:'Running �
 const duration=value=>Number.isFinite(value)?Math.floor(value/60)+'m '+value%60+'s':'—';
 /** Ephemeral safe metadata only; no raw Actions logs, artifacts or provider tokens. */
 export function mountGitHubCI(host,{conversationId,confirm,cancelConfirm=()=>{}}){
+ const task=taskHandle(conversationId,'ci');
  const epoch=sessionEpoch,workspace=activeWorkspaceId(),profile=activeProfiles(conversationId).find(p=>p.type==='github'&&p.config.oauth),repo=profile?.config.repo;
  const controller=new AbortController();let disposed=false,busy=false;
  const card=document.createElement('section');card.className='ci-card';card.dir='rtl';
@@ -16,7 +18,7 @@ export function mountGitHubCI(host,{conversationId,confirm,cancelConfirm=()=>{}}
  const ref=document.createElement('input');ref.className='ci-ref';ref.value=profile?.config.branch||'main';ref.maxLength=160;ref.dir='ltr';label.append(ref);
  const actions=document.createElement('div');actions.className='workflow-actions';
  const refresh=document.createElement('button');refresh.type='button';refresh.className='btn btn-ghost btn-sm';refresh.textContent='تحديث CI — قراءة فقط';
- const dispatch=document.createElement('button');dispatch.type='button';dispatch.className='btn btn-ghost btn-sm ci-dispatch';dispatch.textContent='طلب تشغيل studio-check.yml';
+ const dispatch=document.createElement('button');dispatch.type='button';dispatch.className='btn btn-ghost btn-sm ci-dispatch';dispatch.textContent='مراجعة وتأكيد تشغيل studio-check.yml';
  const runs=document.createElement('div');runs.className='ci-runs';actions.append(refresh,dispatch);card.append(heading,note,label,actions,feedback,runs);host.replaceChildren(card);
  function valid(){if(disposed||controller.signal.aborted||epoch!==sessionEpoch||workspace!==activeWorkspaceId()||!activeProfiles(conversationId).some(p=>p.id===profile?.id&&p.config.repo===repo))throw new DOMException('Scope changed','AbortError');}
  function errorMessage(error){return error?.name==='AbortError'?'أبو علي: توقفت المتابعة أو تغيّر الربط؛ لا إعادة تشغيل تلقائية.':error?.code==='CI_WORKFLOW_OR_RUN_NOT_FOUND'?'أبو علي: workflow غير موجود أو غير متاح. أضف studio-check.yml بحدث workflow_dispatch إلى المستودع أولاً.':error?.code==='CI_ACTIONS_PERMISSION_REQUIRED'?'أبو علي: GitHub رفض صلاحية Actions لهذا المستودع؛ راجع نطاق الربط وسياسة المؤسسة.':error?.code==='CI_BRANCH_CHANGED_RECONFIRM'?'أبو علي: تغيّر commit الفرع؛ راجع النسخة الحالية واطلب تأكيداً جديداً.':error?.code==='CI_DISPATCH_NOT_SUPPORTED'?'أبو علي: هذا workflow أو الفرع لا يدعم workflow_dispatch؛ راجع ملف الفحص.':error?.code==='CI_WORKFLOW_NOT_ACTIVE'?'أبو علي: workflow غير نشط في GitHub؛ فعّله وراجع الفرع قبل طلب جديد.':error?.status===429?'أبو علي: حد طلبات CI؛ انتظر ثم حدّث.':'أبو علي: تعذّرت قراءة أو متابعة CI. راجع الربط والفرع وملف workflow ثم حدّث؛ لا تفترض تشغيل الفحص.';}
@@ -36,15 +38,15 @@ export function mountGitHubCI(host,{conversationId,confirm,cancelConfirm=()=>{}}
    runs.append(detail);
   }
  }
- async function run(task){if(busy||disposed)return;busy=true;refresh.disabled=dispatch.disabled=true;try{await task();}catch(error){if(!disposed)feedback.textContent=errorMessage(error);}finally{busy=false;if(!disposed)refresh.disabled=dispatch.disabled=!profile;}}
- const load=async()=>{feedback.textContent='أبو علي: أقرأ حالات workflow — ما أرسلت طلب تشغيل.';const data=await read();render(data);feedback.textContent='أبو علي: هاي حالات حقيقية من GitHub Actions. حدّث حتى تتابع التغيّر.';};
+ async function run(operation){if(busy||disposed)return;busy=true;refresh.disabled=dispatch.disabled=true;try{await operation();}catch(error){if(!disposed){taskStep(task,'checks',error.name==='AbortError'?'cancelled':'unknown');feedback.textContent=errorMessage(error);}}finally{busy=false;if(!disposed)refresh.disabled=dispatch.disabled=!profile;}}
+ const load=async()=>{feedback.textContent='أبو علي: أقرأ حالات workflow — ما أرسلت طلب تشغيل.';const data=await read();render(data);if(taskSnapshot(conversationId)?.steps.checks==='pending')taskStep(task,'checks','metadata');feedback.textContent='أبو علي: هاي حالات حقيقية من GitHub Actions. حدّث حتى تتابع التغيّر.';};
  refresh.onclick=()=>void run(load);
  dispatch.onclick=()=>void run(async()=>{
-  valid();feedback.textContent='أبو علي: أجهّز ملخص التأكيد؛ ما شغّلت workflow بعد.';
+  valid();taskStep(task,'checks','waiting');feedback.textContent='أبو علي: أجهّز ملخص التأكيد؛ ما شغّلت workflow بعد.';
   const result=await confirmedConnectorWrite({profile,action:'dispatch_checks',params:{workflow:'studio-check.yml',ref:ref.value.trim()},signal:controller.signal,guard:valid,confirm:async details=>{valid();const approved=await confirm({...details,description:details.description+' — راجع ملف workflow وكود الفرع. التنفيذ قد يستهلك دقائق Actions ويستخدم إعدادات صلاحيات المستودع في GitHub.'});valid();return approved;}});
-  valid();feedback.textContent=result.cancelled?'أبو علي: أُلغي الطلب؛ ما شغّلت CI.':'أبو علي: GitHub قَبِل طلب التشغيل، مو تأكيد نجاح. حدّث القائمة وتحقق من الفرع والـcommit ووقت التشغيل؛ ما أربط الطلب تلقائياً بأي تشغيل آخر.';
+  valid();taskStep(task,'checks',result.cancelled?'cancelled':result.ok?'requested':'unknown');feedback.textContent=result.cancelled?'أبو علي: أُلغي الطلب؛ ما شغّلت CI.':!result.ok?'أبو علي: تعذّر تأكيد قبول طلب CI؛ راجع الحالة، ولا تعِد التشغيل تلقائياً.':'أبو علي: GitHub قَبِل طلب التشغيل، مو تأكيد نجاح. حدّث القائمة وتحقق من الفرع والـcommit ووقت التشغيل؛ ما أربط الطلب تلقائياً بأي تشغيل آخر.';
  });
- if(!profile){refresh.disabled=dispatch.disabled=true;feedback.textContent='أبو علي: اربط مستودع GitHub OAuth لهذه المحادثة من + أولاً.';}
+ if(!profile){refresh.disabled=dispatch.disabled=true;feedback.textContent='أبو علي: اربط مستودع GitHub OAuth لهذه المحادثة من «الربط» أولاً.';}
  else void run(load);
  return {cleanup(){disposed=true;controller.abort();cancelConfirm();host.replaceChildren();}};
 }

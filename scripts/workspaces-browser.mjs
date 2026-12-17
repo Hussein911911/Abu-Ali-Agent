@@ -20,6 +20,8 @@ try{
   const page=await browser.newPage({viewport:{width,height:850},hasTouch:width<500});
   const connections=new Map();let executions=0,submittedToken='',resourceFailure=false;
   await page.addInitScript(()=>{
+   // Exercise real controls without compositor/transition timing in headless Chromium.
+   document.addEventListener('DOMContentLoaded',()=>{const style=document.createElement('style');style.textContent='*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}';document.head.append(style);},{once:true});
    if(localStorage.getItem('ws-fixture'))return;
    const settings={agentV2:true,provider:'groq',model:'llama-3.3-70b-versatile'};
    localStorage.setItem('abu-ali-studio:session',JSON.stringify({user:{id:'workspace-browser'},access_token:'fixture-jwt',expires_at:Date.now()+3600000}));

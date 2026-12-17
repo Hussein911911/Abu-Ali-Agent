@@ -26,6 +26,7 @@ try{
   await page.locator('.composer-input').fill('/plan queued task');await page.locator('.composer-add').click();await page.locator('.composer-quick-menu').last().getByRole('button',{name:'مهمة بالخلفية',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.background-jobs')?.textContent.includes('Queued'));
   assert.equal(nimCalls,2);const chips=page.locator('.background-job');await chips.filter({hasText:'Queued'}).getByRole('button').click();await chips.filter({hasText:'Running'}).getByRole('button').click();releases.shift()();await page.waitForFunction(()=>!document.querySelector('.background-jobs')?.textContent.includes('Running'));assert.equal(nimCalls,2);
   assert.ok((await page.locator('.messages').textContent()).includes('توقفت مهمة الخلفية'));
+  assert.ok((await page.locator('.task-state-line').textContent()).includes('مسودة مكتملة — لا تطبيق أو نشر'));assert.ok(!(await page.locator('.task-state-line').textContent()).includes('نجاح مطابق'));
   assert.equal(writes,0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.ok(!(await page.locator('.activity-steps').allTextContents()).join('').includes('fixture-jwt'));
   assert.ok((await page.locator('.background-jobs').textContent()).includes('GitHub Actions'));
   await page.screenshot({path:`/tmp/background-${width}.png`,animations:'disabled'});console.log(` ✓ ${width}px: background Auto planning, concurrent foreground answer, collapsible steps, bounded queue, cancellation, no writes/overflow`);await page.close();

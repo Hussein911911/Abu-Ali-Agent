@@ -1,3 +1,4 @@
+import {backgroundTaskState} from './task-state.js';
 import {createTaskQueue} from './task-queue.js';
 import {state,sessionEpoch,activeWorkspaceId,on,getRow,messagesFor,addMessage,patchRow,removeRow} from './store.js';
 import {agentStream,classifyTask,routeRequest} from './agent.js';
@@ -50,4 +51,4 @@ export function submitBackground({text,conversationId,projectId,provider='auto',
   failed:()=>{if(!alive())return;activityStep(message.id,'failed');patchRow('messages',message.id,{content:'أبو علي: تعذّرت مهمة الخلفية. راجع الاتصال أو حدود الطلبات وحاول لاحقاً؛ ما أعدت تنفيذ أي كتابة.'});},
  });}catch(error){removeRow('messages',message.id);throw error;}
 }
-backgroundTasks.subscribe(jobs=>{for(const job of jobs)if(job.status==='cancelled'&&getRow('messages',job.messageId)){activityStep(job.messageId,'cancelled');const row=getRow('messages',job.messageId);if(!row.content.startsWith('أبو علي: توقفت'))patchRow('messages',job.messageId,{content:'أبو علي: توقفت مهمة الخلفية بطلبك؛ ما أرسلت أي كتابة أو دمج.'});}});
+backgroundTasks.subscribe(jobs=>{const ids=new Set(jobs.map(j=>getRow('messages',j.messageId)?.conversation_id).filter(Boolean));for(const id of ids)backgroundTaskState(id,jobs.filter(j=>getRow('messages',j.messageId)?.conversation_id===id).map(j=>j.status));for(const job of jobs)if(job.status==='cancelled'&&getRow('messages',job.messageId)){activityStep(job.messageId,'cancelled');const row=getRow('messages',job.messageId);if(!row.content.startsWith('أبو علي: توقفت'))patchRow('messages',job.messageId,{content:'أبو علي: توقفت مهمة الخلفية بطلبك؛ ما أرسلت أي كتابة أو دمج.'});}});

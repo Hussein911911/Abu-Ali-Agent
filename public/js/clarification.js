@@ -1,3 +1,4 @@
+import {taskHandle,taskStep} from './task-state.js';
 import {state,sessionEpoch,activeWorkspaceId,getRow,addMessage,on} from './store.js';
 import {activeProfiles,redactSecrets} from './connectors.js';
 import {scrub} from './security.js';
@@ -52,7 +53,7 @@ export function mountClarification({messages,conversation,ensureConversation,dra
  }
  function context(){return 'المهمة الأصلية: '+flow.request+'\n'+flow.answers.map(a=>a.question+' '+a.text).join('\n');}
  function summary(skipped=false){
-  flow.custom=false;flow.done=true;
+  flow.custom=false;flow.done=true;taskStep(flow.task,'draft','ready');
   const plan=context()+(skipped?'\nالمتبقي: استخدم افتراضات محافظة واذكرها بوضوح.':'');
   const message=add('assistant','أبو علي: هذا ملخّص النطاق المتفق عليه:\n\n'+plan+'\n\nهذا نطاق أولي، مو إثبات تنفيذ أو تشخيص نهائي. أزرار المتابعة تجهّز مسودة فقط؛ الإرسال بيدك. أي كتابة خارجية أو دمج أو نشر يحتاج تأكيد مستقل.');
   controls.set(message.id,{type:'summary',owner:flow,active:true});redraw();
@@ -77,8 +78,8 @@ export function mountClarification({messages,conversation,ensureConversation,dra
     button('جواب مخصص',()=>{flow.custom=true;flow.customEntry=entry;draft('');render();},!entry.active);
     button('جهّز مسودة بأفضل تقدير',()=>skip(entry),!entry.active).classList.add('clarification-skip');
    }else{
-    button('جهّز /plan',()=>draft('/plan '+context()));
-    button('جهّز /workflow',()=>draft('/workflow'));
+    button('مسودة /plan',()=>draft('/plan '+context()));
+    button('مسودة أمر النشر',()=>draft('/workflow'));
     button('مسودة مباشرة',draftDirect);
    }
    host.append(group);
@@ -87,7 +88,7 @@ export function mountClarification({messages,conversation,ensureConversation,dra
  }
  function start(text,kind){
   reset();const c=ensureConversation();if(!c)return false;
-  flow={conversationId:c.id,epoch:sessionEpoch,workspace:activeWorkspaceId(),kind,request:'',answers:[],custom:false,done:false};flow.request=safe(text);add('user',flow.request);question();return true;
+  flow={conversationId:c.id,epoch:sessionEpoch,workspace:activeWorkspaceId(),kind,request:'',answers:[],custom:false,done:false};flow.task=taskHandle(c.id,'clarify',{fresh:true});taskStep(flow.task,'draft','working');flow.request=safe(text);add('user',flow.request);question();return true;
  }
  const changed=()=>{if(scopeEpoch!==sessionEpoch){scopeEpoch=sessionEpoch;reset();render();}};
  const offs=[on('session',changed),on('workspace',changed)];

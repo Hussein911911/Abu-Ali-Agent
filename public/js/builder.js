@@ -1,16 +1,17 @@
+import {taskHandle,taskStep} from './task-state.js';
 import {activeProfiles,runConnectorAction} from './connectors.js';
 import {openCloudflare} from './cloudflare-ui.js';
 import { safeError } from './store.js';
 /**
  * Website Builder: prompt chat + live preview (desktop/tablet/mobile) + code
- * editor, with automatic GitHub push and one-click GitHub Pages publishing.
+ * editor, with confirmed branch/PR writes and explicit deployment actions.
  */
 import { state, on, emit, setUI, getRow, patchRow, sortedRows, createProject, deleteProject } from './store.js';
 import { esc, debounce, throttle, downloadText, slugify, isMobileViewport, copyText } from './util.js';
 import { icon } from './icons.js';
 import { toast, confirmModal, promptModal, modal } from './ui.js';
 import { renderChatPanel } from './chat.js';
-import { pushProject, enablePages } from './github.js';
+import { pushProject } from './github.js';
 import { composeProjectHtml } from './codeextract.js';
 import { syncNow } from './sync.js';
 import { AGENT_STAGES, isImageGenerationRequest } from './agent.js';
@@ -181,7 +182,7 @@ export function renderBuilderView(root) {
           <span class="repo-chip-slot"></span>
           <div class="builder-actions">
             <button class="btn btn-ghost btn-sm cloudflare-deploy-btn" title="Cloudflare Pages deployment">${icon('cloud')}<span class="btn-label">Cloudflare</span></button>
-            <button class="btn btn-blue btn-sm push-btn" title="Push to GitHub">${icon('github')}<span class="btn-label">Push</span></button>
+            <button class="btn btn-blue btn-sm push-btn" title="مراجعة وتأكيد إنشاء فرع وPR">${icon('github')}<span class="btn-label">إنشاء PR…</span></button>
             <span class="pages-slot"></span>
             <button class="icon-btn download-btn" title="Download index.html">${icon('download')}</button>
             <button class="icon-btn open-btn" title="Open preview in new tab">${icon('external')}</button>
@@ -239,7 +240,7 @@ export function renderBuilderView(root) {
     const chatEl = root.querySelector('.builder-chat');
     const codeWrap = root.querySelector('.code-editor-host');
     const pushBtn = root.querySelector('.push-btn');
-    root.querySelector('.cloudflare-deploy-btn').addEventListener('click',async()=>{const profiles=activeProfiles(state.ui.conversationId).filter(p=>p.type==='cloudflare'&&p.config.serverSide);if(profiles.length!==1){openCloudflare();return;}const result=await runConnectorAction({profile:profiles[0],action:'trigger_deployment',confirm:details=>confirmModal(details.description,{title:'تأكيد نشر Cloudflare',confirmLabel:'تأكيد النشر'}),onStatus:s=>toast(s)});if(!destroyed)toast(result.summary||result.message,result.ok?'success':'error',7000);});
+    root.querySelector('.cloudflare-deploy-btn').addEventListener('click',async()=>{const profiles=activeProfiles(state.ui.conversationId).filter(p=>p.type==='cloudflare'&&p.config.serverSide);if(profiles.length!==1){openCloudflare();return;}const task=taskHandle(state.ui.conversationId,'workflow');taskStep(task,'deploy','waiting');const result=await runConnectorAction({profile:profiles[0],action:'trigger_deployment',confirm:details=>confirmModal(details.description,{title:'تأكيد نشر Cloudflare',confirmLabel:'تأكيد النشر'}),onStatus:s=>toast(s)});taskStep(task,'deploy',result.ok?'requested':result.cancelled?'cancelled':'unknown');if(!destroyed)toast(result.summary||result.message,result.ok?'success':'error',7000);});
 
     /* ----- preview (composes index.html + any css/js files) ----- */
     const fileSelect = root.querySelector('.file-select');
@@ -595,18 +596,9 @@ export function renderBuilderView(root) {
         : '';
       pagesSlot.innerHTML = p.github_pages_url
         ? `<a class="btn btn-gold btn-sm" href="${esc(p.github_pages_url)}" target="_blank" rel="noopener" title="Open live site">${icon('globe')}<span class="btn-label">Live site</span></a>`
-        : `<button class="btn btn-ghost btn-sm publish-btn" title="Publish with GitHub Pages">${icon('globe')}<span class="btn-label">Publish</span></button>`;
-      pagesSlot.querySelector('.publish-btn')?.addEventListener('click', async (e) => {
-        const btn = e.currentTarget;
-        btn.disabled = true;
-        try {
-          const pp = getRow('projects', project.id);
-          if (!pp.github_repo) await doPush(false);
-          const url = await enablePages(getRow('projects', project.id));
-          toast(`Published! Live at ${url} (first build takes ~1 minute)`, 'success', 7000);
-        } catch (err) {
-          toast(err.message, 'error', 6000);
-        } finally { btn.disabled = false; }
+        : `<button class="btn btn-ghost btn-sm publish-btn" title="إرشادات GitHub Pages — لا ينفّذ نشراً">${icon('globe')}<span class="btn-label">إرشادات Pages</span></button>`;
+      pagesSlot.querySelector('.publish-btn')?.addEventListener('click', () => {
+        toast('أبو علي: النشر المباشر القديم مقفل. راجع PR وادمجه بتأكيد مستقل، ثم فعّل GitHub Pages من إعدادات المستودع. هذا الزر إرشادات فقط.', 'info', 7000);
       });
     }
     renderRepoChip();
@@ -615,7 +607,7 @@ export function renderBuilderView(root) {
       const p = getRow('projects', project.id);
       if (!p) return;
       pushBtn.disabled = true;
-      pushBtn.innerHTML = `<span class="spinner"></span><span class="btn-label">Pushing…</span>`;
+      pushBtn.innerHTML = `<span class="spinner"></span><span class="btn-label">بانتظار نتيجة PR…</span>`;
       try {
         const { url } = await pushProject(p);
         lastPushedHtml.set(project.id, JSON.stringify([p.html, p.files || {}]));
@@ -627,7 +619,7 @@ export function renderBuilderView(root) {
         if (err.code === 'NO_TOKEN') window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'settings' }));
       } finally {
         pushBtn.disabled = false;
-        pushBtn.innerHTML = `${icon('github')}<span class="btn-label">Push</span>`;
+        pushBtn.innerHTML = `${icon('github')}<span class="btn-label">إنشاء PR…</span>`;
       }
     }
 
