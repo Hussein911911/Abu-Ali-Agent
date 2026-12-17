@@ -1,3 +1,4 @@
+import {freshChatWorkspace,openChatWorkspace,chatHistory,activeWorkspaceId} from './store.js';
 import {mountClarification} from './clarification.js';
 import {mountGitHubCI} from './github-ci.js';
 import {beginActivity,activityStep,activityHTML,onActivity,draftStats} from './activity.js';
@@ -420,8 +421,8 @@ export function renderChatPanel(root, opts = {}) {
 
   function currentProviderModel() {
     return {
-      provider: conv?.provider || state.settings.provider,
-      model: conv?.model || state.settings.model,
+      provider: conv?.provider || (state.settings.workspaces?.[activeWorkspaceId()]?.kind==='chat'?AUTO:state.settings.provider),
+      model: conv?.model || (state.settings.workspaces?.[activeWorkspaceId()]?.kind==='chat'?AUTO:state.settings.model),
     };
   }
 
@@ -1044,7 +1045,7 @@ export function renderChatView(root) {
   }
 
   function renderList() {
-    const convs = sortedRows('conversations');
+    const convs = chatHistory();
     const activeId = panel?.getConversation()?.id;
     listEl.innerHTML = convs.length ? convs.map((c) => `
       <div class="conv-item ${c.id === activeId ? 'active' : ''}" data-id="${c.id}">
@@ -1059,10 +1060,7 @@ export function renderChatView(root) {
     listEl.querySelectorAll('.conv-item').forEach((item) => {
       item.addEventListener('click', (e) => {
         if (e.target.closest('.conv-del')) return;
-        setUI({ conversationId: item.dataset.id });
-        mountPanel();
-        renderList();
-        openDrawer(false);
+        openChatWorkspace(item.dataset.id);
       });
     });
     listEl.querySelectorAll('.conv-del').forEach((btn) => {
@@ -1073,7 +1071,7 @@ export function renderChatView(root) {
         if (await confirmModal(`Delete “${c?.title || 'this conversation'}” and all its messages?`, { confirmLabel: 'Delete' })) {
           const wasActive = panel?.getConversation()?.id === id;
           deleteConversation(id);
-          if (wasActive) { setUI({ conversationId: null }); mountPanel(); }
+          if (wasActive) { freshChatWorkspace(); return; }
           renderList();
           toast('Conversation deleted', 'success', 2000);
         }
@@ -1102,10 +1100,7 @@ export function renderChatView(root) {
   }
 
   root.querySelector('.new-chat-btn').addEventListener('click', () => {
-    setUI({ conversationId: null });
-    mountPanel();
-    openDrawer(false);
-    panel.focus();
+    freshChatWorkspace();
   });
   backdrop.addEventListener('click', () => openDrawer(false));
   const showConversations=()=>openDrawer(true);window.addEventListener('studio:conversations',showConversations);offs.push(()=>window.removeEventListener('studio:conversations',showConversations));

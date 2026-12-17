@@ -30,7 +30,7 @@ try{
  w.eval(fs.readFileSync('dist/assets/connector-ui.js','utf8'));
  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));await wait();await wait();
  check('React connector pills mount in workspace header',w.document.querySelectorAll('.oauth-pill').length===2);
- check('workspace identity is separate from chat/project title',w.document.querySelector('.workspace-active-name')?.textContent.includes('Design workspace')&&w.document.querySelector('.workspace-chat-title')?.textContent.includes('Active workspace'));
+ check('account identity is separate from chat/project title',w.document.querySelector('.workspace-active-name')?.textContent.includes('owner@test.local')&&w.document.querySelector('.workspace-chat-title')?.textContent.includes('Active workspace'));
  check('single header contains active workspace title',w.document.querySelector('.workspace-title').textContent.includes('Active workspace')&&!w.document.querySelector('.oauth-modes'));
  w.document.querySelector('.workspace-panel-toggle').click();await wait();check('workspace button opens existing panel through bridge',workspaceAction==='panel');
  w.dispatchEvent(new w.CustomEvent('studio:mode',{detail:'builder'}));await wait();w.document.querySelector('.workspace-title').click();await wait();

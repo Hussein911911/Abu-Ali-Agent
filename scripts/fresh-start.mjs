@@ -23,10 +23,10 @@ if(!scenario){
   if(scenario!=='signed-out')localStorage.setItem('abu-ali-studio:session',JSON.stringify(session));
   const partition=scenario==='signed-out'?'abu-ali-studio:v1':'abu-ali-studio:v1:user:fresh-test';
   localStorage.setItem(partition,JSON.stringify(rows));
-  let writes=0, visionSystem='';
+  let writes=[], visionSystem='';
   globalThis.fetch=async(url,options={})=>{
     const target=String(url);
-    if((options.method||'GET')!=='GET')writes++;
+    if((options.method||'GET')!=='GET')writes.push(target);
     if(target.startsWith('/api/ai/gemini/')){visionSystem=JSON.parse(options.body).systemInstruction.parts[0].text;return Response.json({candidates:[{content:{parts:[{text:'A fixture rose.'}]}}]});}
     if(target==='/api/config')return Response.json({publicMode:true,supabaseUrl:'https://auth.test',supabaseKey:'sb_publishable_fixture'});
     if(target==='/api/providers/status')return Response.json({gemini:true,groq:true,openrouter:true});
@@ -43,7 +43,7 @@ if(!scenario){
     assert.ok(RESPONSE_STYLE.includes('Match the user\'s language')&&RESPONSE_STYLE.includes('at most one or two'));
     assert.ok(RESPONSE_STYLE.includes('specific next step')&&RESPONSE_STYLE.includes('never claim a deployment'));
     assert.ok(RESPONSE_STYLE.includes('exact-format outputs')&&BUILD_SYSTEM.includes('1–3 short sentences'));
-    assert.equal(writes,0,'opening the app must not write remote data');
+    assert.ok(writes.every(url=>url.startsWith('https://auth.test/rest/v1/settings')),'startup may sync only owner workspace metadata, never create projects/chats or dispatch writes');
     if(scenario==='signed-out'){
       assert.equal(document.querySelector('#view').dataset.view,'settings','existing public sign-in gate retained');
       assert.equal(store.state.session,null);
@@ -52,7 +52,7 @@ if(!scenario){
     }else{
       assert.equal(document.querySelector('#view').dataset.view,'chat');
       assert.equal(store.state.ui.conversationId,null);
-      assert.equal(store.state.ui.projectId,'saved-project');
+      assert.equal(store.state.ui.projectId,null,'new chat never inherits prior project selection');
       assert.ok(document.querySelector('.chat-empty'));
       assert.ok(!document.querySelector('.conv-sidebar.open'));
       assert.deepEqual(store.state.conversations,rows.conversations,'history unchanged, no empty row created');
@@ -76,7 +76,7 @@ if(!scenario){
       const saved=JSON.parse(localStorage.getItem(partition));
       assert.equal(saved.ui.conversationId,null);assert.equal(saved.messages[0].content,rows.messages[0].content);
     }
-    console.log(`  ✓ ${scenario}: clean boot/sign-in gate, preserved history/configuration, style contracts, zero startup writes`);
+    console.log(`  ✓ ${scenario}: clean boot/sign-in gate, preserved history/configuration, style contracts, metadata-only startup sync`);
     dom.window.close();process.exit(0);
   }catch(error){console.error(error);dom.window.close();process.exit(1);}
 }

@@ -13,7 +13,7 @@ try{
   await page.route('https://auth.test/**',r=>r.request().method()==='GET'?r.fulfill({json:[]}):r.fulfill({status:204}));
   await page.route('**/api/providers/status',r=>r.fulfill({json:{groq:true}}));
   await page.route('**/api/connectors/**',r=>{
-   const u=new URL(r.request().url()),action=u.pathname.split('/').pop();assert.equal(u.searchParams.get('workspaceId'),'primary');
+   const u=new URL(r.request().url()),action=u.pathname.split('/').pop();if(action!=='status')assert.match(u.searchParams.get('workspaceId')||'',/^[a-f0-9-]{36}$/);
    if(u.pathname.includes('/cloudflare/')){
     if(action==='status')return r.fulfill({json:{connected:true,selected:{kind:'pages',name:'loop-pages',revision:'v1'}}});
     if(action==='read'){reads++;return r.fulfill({json:{data:u.searchParams.get('commit')==='0'.repeat(40)?[]:[{id:'d'.repeat(36),status:'failure',stage:'build',commit:'b'.repeat(40)}]}});}

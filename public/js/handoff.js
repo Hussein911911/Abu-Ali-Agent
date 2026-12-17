@@ -1,10 +1,11 @@
+import {activeWorkspaceId,freshChatWorkspace} from './store.js';
 /** Compact, credential-free project handoffs. Links sync in the existing settings row. */
 import { state, setSettings, createConversation, getRow, messagesFor, patchRow } from './store.js';
-import { activeProfiles, getProfiles, redactSecrets } from './connectors.js';
+import { activeProfiles, redactSecrets } from './connectors.js';
 import { patchCodeTool } from './tools.js';
 
 export function cleanContext(text) {
-  let s = redactSecrets(String(text || ''), getProfiles());
+  let s = redactSecrets(String(text || ''), state.settings.connectors?.profiles||[]);
   for (const key of [...Object.values(state.settings.keys || {}), state.settings.github?.token]) {
     if (key) s = s.split(key).join('[REDACTED]');
   }
@@ -13,13 +14,14 @@ export function cleanContext(text) {
   }).replace(/((?:api[_-]?key|authorization|password|secret|token)\s*[=:]\s*)[^\s,;<>]+/gi, '$1[REDACTED]');
 }
 export function getHandoff(id) { return state.settings.handoffs?.[id] || null; }
+function referenceRow(table,id,workspaceId){return getRow(table,id)||(workspaceId?state[table].find(r=>r.id===id&&(r.workspace_id||'primary')===workspaceId&&(!r.user_id||r.user_id===state.session?.user?.id)):null)||null;}
 export function linkedProject(id) {
   const link = getHandoff(id);
-  return link?.parentProjectId ? getRow('projects', link.parentProjectId) : null;
+  return link?.parentProjectId ? referenceRow('projects', link.parentProjectId,link.parentWorkspaceId) : null;
 }
-export function generateSummary({ parentProjectId = null, linkedChatId = null }) {
-  const chat = linkedChatId ? getRow('conversations', linkedChatId) : null;
-  const project = getRow('projects', parentProjectId || chat?.project_id);
+export function generateSummary({ parentProjectId = null, linkedChatId = null, parentWorkspaceId = null }) {
+  const chat = linkedChatId ? referenceRow('conversations', linkedChatId,parentWorkspaceId) : null;
+  const project = referenceRow('projects', parentProjectId || chat?.project_id,parentWorkspaceId);
   const messages = chat ? messagesFor(chat.id).filter(m => ['user', 'assistant'].includes(m.role)).slice(-8) : [];
   const files = project ? { 'index.html': project.html || '', ...(project.files || {}) } : {};
   const code = Object.values(files).join('\n');
@@ -37,14 +39,16 @@ export function refreshHandoff(id, onStatus) {
   setSettings({ handoffs: { [id]: next } });
   return next;
 }
-export function createLinkedChat({ parentProjectId = null, linkedChatId = null, title = 'محادثة مرتبطة' } = {}) {
+export function createLinkedChat({ parentProjectId = null, linkedChatId = null, title = 'محادثة مرتبطة', dedicated=false } = {}) {
   const parent = linkedChatId ? getRow('conversations', linkedChatId) : null;
   if (linkedChatId && !parent) throw new Error('المحادثة السابقة غير موجودة');
   parentProjectId ||= parent?.project_id || null;
   if (parentProjectId && !getRow('projects', parentProjectId)) throw new Error('المشروع غير موجود');
   if (!parentProjectId && !linkedChatId) throw new Error('اختر مشروعاً أو محادثة');
+  const parentWorkspaceId=activeWorkspaceId();
+  if(dedicated)freshChatWorkspace({notify:false});
   const chat = createConversation({ title }); // deliberately no project_id or connector bindings
-  setSettings({ handoffs: { [chat.id]: { parentProjectId, linkedChatId } } });
+  setSettings({ handoffs: { [chat.id]: { parentProjectId, linkedChatId, ...(dedicated?{parentWorkspaceId}:{}) } } });
   refreshHandoff(chat.id);
   return chat;
 }

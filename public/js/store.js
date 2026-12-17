@@ -322,17 +322,19 @@ export function setUI(patch) {
 /* ---------- domain helpers ---------- */
 
 export function createConversation({ mode = 'chat', projectId = null, title = 'New chat', provider, model } = {}) {
-  return putRow('conversations', {
-    id: uuid(),
+  const row=putRow('conversations', {
+    id: state.settings.workspaces?.[activeWorkspaceId()]?.kind==='chat'&&!workspaceRows('conversations').length?activeWorkspaceId():uuid(),
     title,
     mode,
     workspace_id: activeWorkspaceId(),
     project_id: projectId,
-    provider: provider || state.settings.provider,
-    model: model || state.settings.model,
+    provider: provider || (state.settings.workspaces?.[activeWorkspaceId()]?.kind==='chat'?'auto':state.settings.provider),
+    model: model || (state.settings.workspaces?.[activeWorkspaceId()]?.kind==='chat'?'auto':state.settings.model),
     created_at: nowISO(),
     updated_at: nowISO(),
   });
+  if(state.settings.workspaces?.[row.workspace_id]?.kind==='chat')setSettings({workspaces:{[row.workspace_id]:{used:true,updated_at:nowISO()}}});
+  return row;
 }
 
 export function messagesFor(conversationId) {
@@ -443,7 +445,7 @@ export function clearLocalAccount() {
  * Row ownership remains account-based; workspaces isolate context, not users.
  */
 export function workspaceList() {
-  return Object.values(state.settings.workspaces || {}).filter(w => w && typeof w.id === 'string' && typeof w.name === 'string');
+  return Object.values(state.settings.workspaces || {}).filter(w => w && typeof w.id === 'string' && typeof w.name === 'string').map(w=>w.kind==='chat'?{...w,name:state.conversations.find(c=>c.id===w.id)?.title||w.name}:w);
 }
 export function activeWorkspaceId() {
   return state.settings.workspaces?.[state.ui.workspaceId]?.id || 'primary';
@@ -456,7 +458,7 @@ export function workspaceRows(table) {
 export function createWorkspace(name) {
   const clean = String(name || '').trim().slice(0, 80);
   if (!clean) throw new Error('أدخل اسم مساحة العمل.');
-  if (workspaceList().length >= 50) throw new Error('الحد الأقصى 50 مساحة.');
+  if (workspaceList().filter(w=>w.kind!=='chat').length >= 50) throw new Error('الحد الأقصى 50 مساحة.');
   const id = uuid();
   setSettings({workspaces: {[id]: {id, name: clean, updated_at: nowISO()}}});
   switchWorkspace(id);
@@ -471,6 +473,52 @@ export function switchWorkspace(id) {
   if (!state.settings.workspaces?.[id] || id === activeWorkspaceId()) return;
   // Existing async account guards also invalidate stale workspace operations.
   sessionEpoch++;
-  setUI({workspaceId: id, conversationId: null, projectId: null, tab: 'chat'});
+  const chat=state.conversations.find(c=>c.workspace_id===id&&c.id===id);
+  setUI({workspaceId: id, conversationId: chat?.id||null, projectId: chat?.project_id||null, tab: 'chat'});
   emit('workspace', id);
+}
+
+/** Account-owned history is navigation only. Never use this to resolve tool context. */
+export function chatHistory() {
+  return state.conversations.filter(c=>!c.user_id||c.user_id===state.session?.user?.id)
+    .map(c=>({id:c.id,title:c.title,created_at:c.created_at,updated_at:c.updated_at,workspace_id:c.workspace_id||'primary'}))
+    .sort((a,b)=>String(b.updated_at).localeCompare(String(a.updated_at)));
+}
+
+/** Reserve a clean scope before rendering/connecting; no empty DB chat is created. */
+export function freshChatWorkspace({notify=true}={}) {
+  const current=state.settings.workspaces?.[activeWorkspaceId()];
+  // Reuse an unused empty reservation rather than producing workspaces on every reload.
+  const reusable=current?.kind==='chat'&&!current.used&&!state.conversations.some(c=>c.workspace_id===current.id)
+    &&!state.projects.some(p=>p.workspace_id===current.id)&&!current.rules
+    &&!(state.settings.connectors?.profiles||[]).some(p=>p.workspace_id===current.id);
+  const id=reusable?current.id:uuid();
+  if(!reusable)setSettings({workspaces:{[id]:{id,name:'محادثة جديدة',kind:'chat',updated_at:nowISO()}}});
+  sessionEpoch++;
+  setUI({workspaceId:id,conversationId:null,projectId:null,tab:'chat'});
+  if(notify)emit('workspace',id);
+  return id;
+}
+
+/** Old shared-workspace chats are isolated lazily, without copying any credentials.
+ * Existing thread bindings stay in the old scope; reconnect is explicit in the new one.
+ * Project content is cloned, never moved out from under another conversation.
+ */
+export function openChatWorkspace(id,{notify=true}={}) {
+  const c=state.conversations.find(c=>c.id===id&&(!c.user_id||c.user_id===state.session?.user?.id));
+  if(!c)return false;
+  let workspaceId=c.workspace_id||'primary';
+  if(workspaceId!==c.id||state.settings.workspaces?.[workspaceId]?.kind!=='chat'){
+    workspaceId=c.id;
+    setSettings({workspaces:{[workspaceId]:{id:workspaceId,name:c.title||'محادثة',kind:'chat',used:true,updated_at:nowISO()}}});
+    const oldProject=state.projects.find(p=>p.id===c.project_id&&(!p.user_id||p.user_id===state.session?.user?.id));
+    let projectId=null;
+    if(oldProject){const copy={...deepClone(oldProject),id:uuid(),workspace_id:workspaceId,github_repo:null,github_pages_url:null,created_at:nowISO(),updated_at:nowISO()};putRow('projects',copy);projectId=copy.id;}
+    patchRow('conversations',id,{workspace_id:workspaceId,project_id:projectId});
+  }
+  if(!state.settings.workspaces?.[workspaceId]?.used)setSettings({workspaces:{[workspaceId]:{used:true,updated_at:nowISO()}}});
+  sessionEpoch++;
+  setUI({workspaceId,conversationId:id,projectId:c.project_id||null,tab:'chat'});
+  if(notify)emit('workspace',workspaceId);
+  return true;
 }
