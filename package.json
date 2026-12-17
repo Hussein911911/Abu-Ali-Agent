@@ -35,7 +35,8 @@
     "test:api-rate-limiter": "node scripts/api-rate-limiter.mjs",
     "test:closed-loop": "node scripts/closed-loop.mjs",
     "test:background-tasks": "node scripts/background-tasks.mjs",
-    "test:github-ci": "node scripts/github-ci.mjs"
+    "test:github-ci": "node scripts/github-ci.mjs",
+    "test:clarification": "node scripts/clarification.mjs"
   },
   "engines": {
     "node": ">=18"
