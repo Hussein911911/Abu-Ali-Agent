@@ -268,3 +268,4 @@ html[data-theme=light] .has-oauth :is(.studio-menu-toggle,.workspace-panel-toggl
 .conn-saved-options .conn-profiles { margin-top:8px; }
 .conn-guidance { flex-basis:100%; }
 .conn-cards > .conn-card .conn-card-foot { gap:6px; }
+.task-state-line { margin:0; padding:6px 12px; font-size:11px; line-height:1.65; color:var(--muted); overflow-wrap:anywhere; flex-shrink:0; max-width:100%; }
