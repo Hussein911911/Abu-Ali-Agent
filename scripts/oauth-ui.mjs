@@ -39,6 +39,7 @@ try{
 
  w.document.querySelector('.studio-menu-toggle').click();await wait();
  check('navigation drawer is chat-first without legacy modes',!w.document.querySelector('.studio-nav-drawer')?.textContent.includes('Image Studio')&&!w.document.querySelector('.studio-nav-drawer')?.textContent.includes('Builder')&&!!w.document.querySelector('[aria-label="Conversation history"]'));
+ check('sidebar has no workspace management card',!w.document.querySelector('.workspace-selector'));
  check('drawer has a single primary New Chat action and no duplicate history card',w.document.querySelectorAll('.sidebar-new').length===1&&!w.document.querySelector('.studio-nav-drawer').textContent.includes('Conversation history /'));
  check('history grouped by local calendar date',[...w.document.querySelectorAll('.sidebar-history h2')].map(e=>e.textContent).join(',')==='Today,Yesterday,Older');
  check('chat titles rendered safely',w.document.querySelector('.sidebar-history').textContent.includes('<script>')&&!w.document.querySelector('.sidebar-history script'));
