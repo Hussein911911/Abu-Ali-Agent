@@ -1,3 +1,4 @@
+import {anchorProjectTask} from './project-snapshot.js';
 import {activeProfiles} from './connectors.js';
 import {on,getRow,activeWorkspaceId,sessionEpoch} from './store.js';
 
@@ -18,6 +19,7 @@ function localState(id){const p=getRow('projects',getRow('conversations',id)?.pr
 function row(id){if(!id||!getRow('conversations',id))return null;const r=records.get(key(id));if(r&&(r.fingerprint!==fingerprint(id)||r.bindings!==bindings(id))){const edited=r.fingerprint!==fingerprint(id);r.fingerprint=fingerprint(id);r.bindings=bindings(id);r.revision++;if(edited)r.steps.local=localState(id);for(const s of ['checks','pr','deploy'])r.steps[s]='pending';}return r;}
 export function taskHandle(id,flow='chat',{fresh=false}={}){
  if(!id||!getRow('conversations',id)||!Object.hasOwn(flows,flow))return null;
+ if(fresh)anchorProjectTask(id);
  let r=row(id);if(!r||fresh){r={id:++serial,revision:0,flow,fingerprint:fingerprint(id),bindings:bindings(id),steps:{draft:'pending',local:localState(id),checks:'pending',pr:'pending',deploy:'pending'}};records.set(key(id),r);if(records.size>100)records.delete(records.keys().next().value);}
  r.flow=flow;notify();return {key:key(id),conversation:id,id:r.id,revision:r.revision};
 }
@@ -30,7 +32,7 @@ export function taskSnapshot(id){const r=row(id);return r?{id:r.id,revision:r.re
 export function backgroundTaskState(id,statuses){if(!id)return;background.set(key(id),statuses.filter(s=>['queued','running','done','failed','cancelled'].includes(s)).slice(0,16));if(background.size>100)background.delete(background.keys().next().value);notify();}
 export function mountTaskState(host,conversation){
  function render(){const id=conversation(),r=taskSnapshot(id),jobs=background.get(key(id))||[];host.hidden=!r&&!jobs.length;if(!r&&!jobs.length){host.textContent='';return;}host.textContent=(r?`أبو علي: ${flows[r.flow]} · `+Object.entries(stages).map(([s,label])=>`${label}: ${labels[r.steps[s]]}`).join(' ← '):'أبو علي: لا تنفيذ أمامي مثبت')+(jobs.length?` · الخلفية: ${jobs.filter(s=>['queued','running'].includes(s)).length} نشطة/بالانتظار، ${jobs.filter(s=>s==='done').length} مسودة مكتملة — لا تطبيق أو نشر`: '');host.title='حالة مؤقتة لهذا التبويب؛ غياب الإثبات مو نجاح. تعديل المشروع يلغي ربط نتائج CI وPR والنشر بالنسخة المحلية. الخلفية مسودة فقط، وطلب CI مو نجاح فحص.';}
- listeners.add(render);const stops=['projects','conversations','ui','settings','oauth-connectors'].map(e=>on(e,render));render();return()=>{listeners.delete(render);stops.forEach(fn=>fn());};
+ listeners.add(render);const stops=['project-snapshot','projects','conversations','ui','settings','oauth-connectors'].map(e=>on(e,render));render();return()=>{listeners.delete(render);stops.forEach(fn=>fn());};
 }
 let observedScope=scope();
 for(const event of ['session','workspace'])on(event,()=>{if(observedScope!==scope()){observedScope=scope();records.clear();background.clear();notify();}});
