@@ -1,3 +1,4 @@
+import {mountGitHubCI} from './github-ci.js';
 import {beginActivity,activityStep,activityHTML,onActivity,draftStats} from './activity.js';
 import {submitBackground,backgroundTasks} from './background-tasks.js';
 import {mountClosedLoop} from './closed-loop.js';
@@ -118,6 +119,8 @@ export function renderChatPanel(root, opts = {}) {
   let destroyed = false;
   let foregroundActivityId=null;
   const offs = [];
+  const ciViews=new Map();
+  offs.push(()=>{for(const view of ciViews.values())view.cleanup();ciViews.clear();});
   offs.push(on('session', () => { controller?.abort(); destroyed = true; closeImageViewer(); root.replaceChildren(); }));
 
   function resolveConversation() {
@@ -339,8 +342,8 @@ export function renderChatPanel(root, opts = {}) {
   root.querySelector('.conn-confirm-yes').addEventListener('click', () => resolveConnectorConfirm(true));
   root.querySelector('.conn-confirm-no').addEventListener('click', () => resolveConnectorConfirm(false));
   /** Shows the banner and resolves true/false on the user's single tap. */
-  function confirmConnectorAction({ description, appName, type }) {
-    if(['github','cloudflare'].includes(type)){if(!closedLoop)openClosedLoop();closedLoop.waiting();}
+  function confirmConnectorAction({ description, appName, type, action }) {
+    if(['github','cloudflare'].includes(type)&&action!=='dispatch_checks'){if(!closedLoop)openClosedLoop();closedLoop.waiting();}
     resolveConnectorConfirm(false); // never stack two confirmations
     connConfirmText.textContent = `أبو علي يريد إجراءً خارجياً عبر ${appName}: ${description}`;
     connConfirmBar.hidden = false;
@@ -467,6 +470,7 @@ export function renderChatPanel(root, opts = {}) {
         <div class="msg-body">
           <div class="msg-activity">${activityHTML(m.id)}</div>
           <div class="msg-content" dir="auto">${body}${generated ? `<details class="generated-image-prompt"><summary title="Show or hide image prompt" aria-label="Show or hide image prompt">${cueLabel('edit', 'Prompt')}${icon('chevronDown', 'ui-cue prompt-chevron')}</summary><p dir="auto">${esc(generated.prompt)}</p></details>` : ''}</div>
+          <div class="msg-ci"></div>
           ${hasImage ? `<div class="message-image-actions" role="group" aria-label="Image actions">
             <button type="button" class="generated-image-open" title="Open image" aria-label="Open image">${cueLabel('external', generated ? 'Open' : 'Open image')}</button>
             <button type="button" class="generated-image-download" title="Download image" aria-label="Download image">${cueLabel('download', generated ? 'Save' : 'Download')}</button>
@@ -524,6 +528,7 @@ export function renderChatPanel(root, opts = {}) {
     if (!msgs.length) { renderEmpty(); return; }
     messagesEl.classList.remove('is-new-chat');
     messagesEl.innerHTML = msgs.map(messageHtml).join('');
+    for(const node of messagesEl.querySelectorAll('.msg')){const view=ciViews.get(node.dataset.id);if(view)node.querySelector('.msg-ci').append(view.host);}
     scrollBottom(true);
   }
   function refreshActivity(id){if(destroyed)return;for(const node of messagesEl.querySelectorAll('.msg')){if(id&&node.dataset.id!==id)continue;const target=node.querySelector('.msg-activity');if(target){const open=[...target.querySelectorAll('details[open]')].map(d=>d.dataset.step);target.innerHTML=activityHTML(node.dataset.id);target.querySelectorAll('details').forEach(d=>{d.open=open.includes(d.dataset.step);});}}}
@@ -657,7 +662,17 @@ export function renderChatPanel(root, opts = {}) {
     let text = (rawText ?? input.value).trim()||(attachment?'Describe this image. / صف هذه الصورة.':'');
     const background=text.match(/^\/(?:background|bg)\s+([\s\S]+)$/i);if(background){dispatchBackground(background[1]);return;}
     if(/^\/workflow\s*$/i.test(text)){if(!streaming){input.value='';openClosedLoop();}return;}
-    const command=parseQuickCommand(text);if(command)text=quickCommandPrompt(command);
+    const command=parseQuickCommand(text);
+    if(command?.id==='ci'){
+      if(streaming)return;
+      if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}
+      input.value='';quickMenu.hide();autosize();addMessage(conv.id,'user','/ci');
+      const message=addMessage(conv.id,'assistant','أبو علي: راح أقرأ حالات GitHub Actions فقط. أي تشغيل جديد يحتاج تأكيدك. تفاصيل CI مؤقتة؛ أرسل /ci للتحديث بعد إعادة الفتح.');
+      beginActivity(message.id);activityStep(message.id,'analysis');
+      if(ciViews.size>=3){const first=ciViews.keys().next().value;ciViews.get(first).cleanup();ciViews.delete(first);}
+      const host=document.createElement('div');const view=mountGitHubCI(host,{conversationId:conv.id,confirm:confirmConnectorAction,cancelConfirm:()=>resolveConnectorConfirm(false)});ciViews.set(message.id,{host,...view});renderMessages();scrollBottom(true);return;
+    }
+    if(command)text=quickCommandPrompt(command);
     if (!text || streaming) return;
     if (!conv) {
       conv = createConversation({ mode, projectId: opts.projectId || null });

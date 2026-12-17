@@ -37,6 +37,7 @@ export const CONNECTOR_CATALOG = {
       { key: 'token', label: 'Personal Access Token', secret: true, required: true, placeholder: 'github_pat_…' },
     ],
     actions: {
+      ci: {labelAr:'حالة GitHub Actions — قراءة فقط',write:false},
       tree: { labelAr: 'استعراض هيكل المستودع', write: false },
       read: { labelAr: 'قراءة ملف من المستودع', write: false },
       commits: { labelAr: 'عرض آخر الـ commits', write: false },
@@ -518,6 +519,11 @@ async function execGithub(profile, action, params, { signal, project, profiles }
   }, { ms: 30_000, signal, profiles });
   };
 
+  if(action==='ci'){
+    if(!profile.config.oauth)throw new Error('اربط GitHub OAuth أولاً.');
+    const session=await ensureFreshToken();const response=await timedFetch('/api/connectors/github/ci?'+new URLSearchParams({workspaceId:activeWorkspaceId(),repo}),{headers:{Authorization:'Bearer '+session.access_token}},{ms:20000,signal,profiles});
+    await expectOk(response,profiles,'GitHub Actions');const data=await response.json();return {data,summary:JSON.stringify(data)};
+  }
   if (action === 'tree') {
     const res = await api(`/repos/${repo}/git/trees/HEAD?recursive=1`);
     await expectOk(res, profiles, 'GitHub');
