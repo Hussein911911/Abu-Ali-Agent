@@ -246,3 +246,25 @@ html[data-theme=light] .has-oauth :is(.studio-menu-toggle,.workspace-panel-toggl
 .chat-artifact-panel > *, .artifact-files-section { min-width:0; max-width:100%; }
 .artifact-baseline-note summary { cursor:pointer; }
 .chat-artifact-panel .artifact-source { flex:none; min-height:120px; }
+/* One visible connector entry; account identity belongs to the sidebar footer. */
+.workspace-connectors-toggle { width:36px; height:38px; flex:none; border:0; background:transparent; color:var(--muted); cursor:pointer; display:grid; place-items:center; }
+.workspace-connectors-toggle:focus-visible { outline:2px solid var(--gold); border-radius:8px; }
+.workspace-title-wrap { width:min(440px,calc(100% - 176px)); }
+.workspace-panel-toggle { margin-left:0; }
+.has-oauth .background-dispatch,.has-oauth .composer-context { display:none!important; }
+.composer-quick-menu > small { color:var(--muted); padding:5px 8px 0; font-size:10px; }
+.has-oauth .quick-command-trigger { min-height:30px; padding:4px 8px; font-size:11px; }
+@media(max-width:430px) { .has-oauth .composer { padding-bottom:max(6px,env(safe-area-inset-bottom)); } .workspace-title { font-size:12px; } }
+.workspace-connectors-toggle { margin-left:auto; }
+.conn-extra { grid-column:1/-1; min-width:0; }
+.conn-extra > summary { color:var(--muted); cursor:pointer; padding:12px 0; }
+.conn-extra .conn-card { margin-bottom:10px; }
+.workspace-connectors-toggle { width:auto; min-width:48px; display:flex; align-items:center; gap:3px; padding:6px; font-size:11px; }
+.provider-default-note { color:var(--muted); font-size:12px; line-height:1.7; margin:6px 0; }
+.conn-security summary,.conn-saved-options summary,.conn-guidance summary { cursor:pointer; color:var(--muted); font-size:11px; padding:5px 0; }
+.conn-security p { margin:8px 0 0; }
+.conn-cards > .conn-card .conn-card-titles > small { display:none; }
+.conn-saved-options { margin-top:6px; }
+.conn-saved-options .conn-profiles { margin-top:8px; }
+.conn-guidance { flex-basis:100%; }
+.conn-cards > .conn-card .conn-card-foot { gap:6px; }

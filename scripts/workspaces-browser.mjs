@@ -65,9 +65,9 @@ try{
   await page.evaluate(()=>window.AbuAliOAuth.renameWorkspace(window.AbuAliOAuth.workspaces().activeId,'Renamed mobile workspace'));
   await page.waitForFunction(()=>window.AbuAliOAuth.workspaces().items.find(w=>w.id===window.AbuAliOAuth.workspaces().activeId)?.name.includes('Renamed mobile workspace'));
   await page.locator('.composer-add').click();
-  const menu=page.locator('.composer-quick-menu');assert.deepEqual(await menu.locator('button').allTextContents(),['حوار التوضيح التفاعلي','مهمة بالخلفية','خط أنابيب التنفيذ المغلق','Connections / الربط','Supabase','GitHub','Cloudflare','Attach image or file / إرفاق ملف','ربط السياق']);
+  const menu=page.locator('.composer-quick-menu');assert.deepEqual(await menu.locator('button').allTextContents(),['إرفاق صورة أو ملف','توضيح المهمة','مهمة بالخلفية','نشر المشروع','ربط السياق']);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  await menu.getByRole('button',{name:'Cloudflare',exact:true}).click();
+  await page.keyboard.press('Escape');await page.locator('.workspace-connectors-toggle').click();await page.locator('.conn-cloudflare').click();
   await page.waitForSelector('.cf-connection-dialog .cf-primary:not(:disabled)');
   assert.ok((await page.locator('.oauth-eyebrow').textContent()).includes('ABU ALI STUDIO · SECURE CONNECTION'));
   assert.equal(await page.locator('.cf-connection-dialog .oauth-brands .oauth-mark.cloudflare').count(),1);
@@ -125,7 +125,7 @@ try{
   assert.ok((await page.evaluate(()=>window.AbuAliOAuth.workspaces().items.find(w=>w.id===window.AbuAliOAuth.workspaces().activeId)?.name))==='Renamed mobile workspace');
   assert.ok((await page.evaluate(()=>window.AbuAliOAuth.workspaces().items)).some(w=>w.name==='Renamed mobile workspace'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  await page.locator('.composer-add').click();await page.locator('.composer-quick-menu').getByRole('button',{name:'Cloudflare',exact:true}).click();await page.waitForSelector('.cf-continue:not(:disabled)');await page.locator('.cf-continue').click({noWaitAfter:true});
+  await page.locator('.workspace-connectors-toggle').click();await page.locator('.conn-cloudflare').click();await page.waitForSelector('.cf-continue:not(:disabled)');await page.locator('.cf-continue').click({noWaitAfter:true});
   await page.waitForFunction(()=>document.querySelector('.cf-target option:checked')?.textContent.includes('later-pages'));
   if(width<640){
    resourceFailure=true;await page.locator('.cf-refresh').click();await page.waitForFunction(()=>document.querySelector('.cf-feedback')?.textContent.includes('Cloudflare HTTP 500'));

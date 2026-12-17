@@ -184,7 +184,7 @@ export function renderChatPanel(root, opts = {}) {
         <div class="attach-preview" hidden></div>
         <div class="composer-box">
           <button class="model-pill" title="Switch model">${icon('bolt')}<span class="model-pill-text"></span>${icon('chevronDown')}</button>
-          <button class="composer-add icon-btn" aria-label="Connectors and attachments" title="Connectors & attachments">＋</button><button class="conn-btn icon-btn" title="الكونكترات — اربط خدماتك الخارجية بهذه المحادثة">${icon('plug')}<span class="conn-badge" hidden></span></button>
+          <button class="composer-add icon-btn" aria-label="الإرفاق وإجراءات المحادثة" title="الإرفاق وإجراءات المحادثة">＋</button><button class="conn-btn icon-btn" title="الكونكترات — اربط خدماتك الخارجية بهذه المحادثة">${icon('plug')}<span class="conn-badge" hidden></span></button>
           <button class="attach-btn icon-btn" title="أرفق صورة — لقطة شاشة أو مخطط UI">${icon('image')}</button>
           <input type="file" class="attach-input" accept="image/*,.html,.css,.js,.ts,.tsx,.json,.md,.txt" hidden>
           <textarea class="composer-input" rows="1" dir="auto" aria-label="Prompt / رسالتك"
@@ -300,7 +300,8 @@ export function renderChatPanel(root, opts = {}) {
 
   root.querySelector('.composer-add').addEventListener('click',e=>{
     const menu=document.createElement('div');menu.className='composer-quick-menu';
-    [['حوار التوضيح التفاعلي',()=>{const value=input.value.trim();if(value&&!streaming&&!attachment){if(clarification.handle(value,{force:true})){input.value='';quickMenu.hide();autosize();}}else toast('أبو علي: اكتب المهمة أولاً؛ الحوار يوضّحها بدون تنفيذ.','warn');}],['مهمة بالخلفية',()=>dispatchBackground()],['خط أنابيب التنفيذ المغلق',()=>openClosedLoop()],['Connections / الربط',()=>root.querySelector('.conn-btn').click()],['Supabase',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:conv?.id}}))],['GitHub',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:conv?.id}}))],['Cloudflare',()=>openCloudflare()],['Attach image or file / إرفاق ملف',()=>attachInput.click()],['ربط السياق',()=>root.querySelector('.handoff-btn').click()]].forEach(([label,run])=>{const button=document.createElement('button');button.textContent=label;button.onclick=()=>{closePopovers();run();};menu.append(button);});popover(e.currentTarget,menu,{width:240});
+    const groups=[['إرفاق',[['إرفاق صورة أو ملف',()=>attachInput.click()]]],['إجراءات سريعة',[['توضيح المهمة',()=>{const value=input.value.trim();if(value&&!streaming&&!attachment&&clarification.handle(value,{force:true})){input.value='';quickMenu.hide();autosize();}else toast('أبو علي: اكتب المهمة أولاً.','warn');}],['مهمة بالخلفية',()=>dispatchBackground()],['نشر المشروع',()=>openClosedLoop()]]],['سياق المحادثة',[['ربط السياق',()=>root.querySelector('.handoff-btn').click()]]]];
+    for(const [label,items]of groups){const heading=document.createElement('small');heading.textContent=label;menu.append(heading);for(const [text,run]of items){const button=document.createElement('button');button.textContent=text;button.onclick=()=>{closePopovers();run();};menu.append(button);}}popover(e.currentTarget,menu,{width:240});
   });
   const connBtn = root.querySelector('.conn-btn');
   const connBadge = root.querySelector('.conn-badge');
@@ -308,7 +309,7 @@ export function renderChatPanel(root, opts = {}) {
     const profiles=conv?activeProfiles(conv.id):[];
     const n = profiles.length;
     const context=root.querySelector('.composer-context');
-    context.replaceChildren();profiles.filter(p=>['github','supabase'].includes(p.type)).forEach(p=>{const badge=document.createElement('span');badge.textContent=(p.type==='github'?'⌘ ':'ϟ ')+(p.config.repo||p.config.projectRef||p.name);badge.title=p.name;context.append(badge);});const project=getRow('projects',opts.projectId||conv?.project_id);if(project?.github_repo&&!profiles.some(p=>p.config.repo===project.github_repo)){const badge=document.createElement('span');badge.textContent='⌘ '+project.github_repo;context.append(badge);}context.hidden=!context.children.length;
+    context.replaceChildren();profiles.filter(p=>['github','supabase'].includes(p.type)).forEach(p=>{const badge=document.createElement('span');badge.textContent=(p.type==='github'?'⌘ ':'ϟ ')+(p.config.repo||p.config.projectRef||p.name);badge.title=p.name;context.append(badge);});const project=getRow('projects',opts.projectId||conv?.project_id);if(project?.github_repo&&!profiles.some(p=>p.config.repo===project.github_repo)){const badge=document.createElement('span');badge.textContent='⌘ '+project.github_repo;context.append(badge);}context.hidden=true;
     connBadge.hidden = !n;
     connBadge.textContent = String(n);
     connBtn.classList.toggle('active', n > 0);
@@ -430,7 +431,7 @@ export function renderChatPanel(root, opts = {}) {
     const { provider, model } = currentProviderModel();
     modelPill.title=provider===AUTO?'Auto · Groq / Gemini / NVIDIA NIM / OpenRouter':`${PROVIDERS[provider]?.label||provider} · ${model}`;
     modelText.textContent = provider === AUTO
-      ? 'أبو علي · Auto (Groq)'
+      ? 'Auto'
       : `${PROVIDERS[provider]?.label || provider} · ${model}`;
   }
   updateModelPill();

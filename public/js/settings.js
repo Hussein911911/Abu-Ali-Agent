@@ -10,7 +10,6 @@ import { safeError } from './store.js';
 import { state, meta, on, setSettings, defaultSettings, replaceAll, clearLocalAccount } from './store.js';
 import { esc, timeAgo, downloadText, deepClone } from './util.js';
 import { icon, LOGO_SVG } from './icons.js';
-import { mountConnectionCards } from './connection-cards.js';
 import { toast, confirmModal } from './ui.js';
 import { PROVIDERS, modelsFor, testProvider } from './ai.js';
 import * as sb from './supabase.js';
@@ -55,7 +54,7 @@ export function renderSettingsView(root) {
         <p class="card-sub">Use Cloudflare server providers without entering a browser key. A personal key is optional and overrides the server default for your requests. Personal keys are stored on this device${s.sync.syncKeys ? ' and synced to your private Supabase row' : ''}.</p>
         <div class="providers-grid" hidden inert>${Object.keys(PROVIDERS).map(keyCard).join('')}</div>
         <div class="settings-row">
-          <label class="field-label">Default provider &amp; model</label>
+          <label class="field-label">تفضيل المزوّد للمسارات القديمة</label><p class="provider-default-note">المحادثات الجديدة تبدأ بـ Auto؛ تقدر تختار موديل خاص داخل المحادثة.</p>
           <div class="settings-inline">
             <select class="inp default-provider" aria-label="Default AI provider">
               <option value="auto" ${s.provider === 'auto' ? 'selected' : ''}>Auto · أبو علي</option>
@@ -176,7 +175,7 @@ export function renderSettingsView(root) {
   githubCard.insertBefore(ghAdvanced,githubCard.querySelector('.settings-grid-2'));
   ['.settings-grid-2','.settings-actions','.gh-status'].forEach(selector=>ghAdvanced.append(githubCard.querySelector(selector)));
   const connections=document.createElement('section');connections.className='connection-cards';settingsView.insertBefore(connections,githubCard);
-  offs.push(mountConnectionCards(connections));
+  connections.innerHTML='<p>إدارة GitHub وSupabase وCloudflare لهذه المحادثة من زر «اتصالات المحادثة» أعلى الشاشة.</p>';
   const loginForm=document.createElement('form');loginForm.className='studio-login-form';loginForm.noValidate=true;loginForm.autocomplete='on';
   configFields.before(loginForm);loginForm.append(configFields,authCard.querySelector('.settings-actions'));
   loginForm.querySelectorAll('button').forEach(button=>button.type='button');

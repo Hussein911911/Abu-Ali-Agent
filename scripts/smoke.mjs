@@ -581,7 +581,7 @@ const autoConv = store.createConversation({ mode: 'chat', title: 'Agent test', p
 store.setUI({ conversationId: autoConv.id });
 window.studio.switchTab('chat');
 await wait(80);
-check('model pill shows أبو علي Auto', (doc.querySelector('.chat-main .model-pill-text')?.textContent || '').includes('أبو علي'));
+check('model pill shows concise Auto', (doc.querySelector('.chat-main .model-pill-text')?.textContent || '')==='Auto');
 fetchHandler = async (u) => (u.includes('api.groq.com') && u.includes('chat/completions')
   ? sseDelayed(['مرحبا! أنا أبو علي. ', 'كيف أقدر ', 'أساعدك اليوم؟']) : null);
 const cInput = doc.querySelector('.chat-main .composer-input');

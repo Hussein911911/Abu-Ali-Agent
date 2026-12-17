@@ -9,7 +9,7 @@ const abort=()=>new DOMException('Workflow stopped','AbortError');
 export function mountClosedLoop(host,{conversationId,project,confirm,draft,cancelConfirm=()=>{},onProgress=()=>{},api:customAPI,write=confirmedConnectorWrite,pause=ms=>new Promise(r=>setTimeout(r,ms))}={}){
  let controller,disposed=false,busy=false,current=0,profile,repo='',pr,commit='',base='',deploymentId='',selected=null,epoch,workspace;
  const card=document.createElement('section');card.className='closed-loop-card';card.dir='rtl';
- const title=document.createElement('strong');title.textContent='أبو علي: خط أنابيب التنفيذ المغلق';
+ const title=document.createElement('strong');title.textContent='أبو علي: نشر المشروع';
  const list=document.createElement('ol');const rows=stages.map(label=>{const li=document.createElement('li');li.textContent=label;list.append(li);return li;});
  const info=document.createElement('p');info.className='workflow-info';info.setAttribute('role','status');info.setAttribute('aria-live','polite');
  const actions=document.createElement('div');actions.className='workflow-actions';card.append(title,list,info,actions);host.replaceChildren(card);
