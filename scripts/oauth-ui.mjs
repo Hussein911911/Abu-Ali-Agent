@@ -29,8 +29,8 @@ const change=(select,value)=>{select.value=value;select.dispatchEvent(new w.Even
 try{
  w.eval(fs.readFileSync('dist/assets/connector-ui.js','utf8'));
  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));await wait();await wait();
- check('React connector pills mount in workspace header',w.document.querySelectorAll('.oauth-pill').length===2);
- check('account identity is separate from chat/project title',w.document.querySelector('.workspace-active-name')?.textContent.includes('owner@test.local')&&w.document.querySelector('.workspace-chat-title')?.textContent.includes('Active workspace'));
+ check('header has one connector entry, no service pills',w.document.querySelectorAll('.workspace-connectors-toggle').length===1&&!w.document.querySelector('.oauth-pill'));
+ check('account identity is separate from chat/project title',w.document.querySelector('.workspace-active-name')?.textContent.includes('Active workspace')&&!w.document.querySelector('.workspace-title').textContent.includes('owner@test.local'));
  check('single header contains active workspace title',w.document.querySelector('.workspace-title').textContent.includes('Active workspace')&&!w.document.querySelector('.oauth-modes'));
  w.document.querySelector('.workspace-panel-toggle').click();await wait();check('workspace button opens existing panel through bridge',workspaceAction==='panel');
  w.dispatchEvent(new w.CustomEvent('studio:mode',{detail:'builder'}));await wait();w.document.querySelector('.workspace-title').click();await wait();
@@ -52,12 +52,12 @@ try{
  check('rename delegates to existing conversation bridge',renamedChat==='today'&&w.document.querySelector('.sidebar-chat-title').textContent==='Renamed project');
  w.document.querySelector('.sidebar-chat-more').click();await wait();click('Delete');await wait();
  check('confirmed delete removes the selected history row',deletedChat==='today'&&w.document.querySelectorAll('.sidebar-chat').length===2);
- check('footer displays current account and utilities',w.document.querySelector('.sidebar-footer').textContent.includes('owner@test.local')&&w.document.querySelector('.sidebar-utilities').textContent.includes('Connectors'));
+ check('footer is account-only',w.document.querySelector('.sidebar-footer').textContent.includes('owner@test.local')&&!w.document.querySelector('.sidebar-utilities'));
  w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait();
  check('navigation drawer closes with Escape',!w.document.querySelector('.studio-nav-drawer'));
  w.document.querySelector('.studio-menu-toggle').click();await wait();w.document.querySelector('.sidebar-chat-title').click();await wait();check('chat row opens existing conversation and closes drawer',openedChat==='yesterday'&&!w.document.querySelector('.studio-nav-drawer'));
  w.document.querySelector('.studio-menu-toggle').click();await wait();w.document.querySelector('.sidebar-new').click();await wait();check('New Chat delegates without copying connector bindings',newChats===1&&!w.document.querySelector('.studio-nav-drawer'));
- click('Supabase');await wait();
+ w.dispatchEvent(new w.CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:'conv-a'}}));await wait();
  check('light launcher shows exact copy and prominent action',w.document.querySelector('.oauth-dialog.light') && w.document.body.textContent.includes('Log in to Supabase') && w.document.body.textContent.includes('You will be prompted to log in and connect your account'));
  click('Open window');await wait();
  check('popup starts from same-origin server launch ticket',popup.location.href.includes('/api/connectors/supabase/authorize'));
@@ -73,13 +73,13 @@ try{
  check('changing organization updates project choices',selects[1].textContent.includes('Beta Project')&&!selects[1].textContent.includes('Alpha Project'));
  change(selects[0],'a');await wait();selects=w.document.querySelectorAll('.oauth-field select');change(selects[1],'aaa');await wait();click('Connect Project');await wait();await wait();
  check('Connect Project links only captured workspace scope',links[0][0]==='supabase'&&links[0][2]==='conv-a'&&links[0][1].selected_project_ref==='aaa');
- connected=false;w.dispatchEvent(new w.CustomEvent('studio:connector-updated'));await wait();click('GitHub');await wait();blockPopup=true;click('Open window');await wait();
+ connected=false;w.dispatchEvent(new w.CustomEvent('studio:connector-updated'));await wait();w.dispatchEvent(new w.CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:'conv-a'}}));await wait();blockPopup=true;click('Open window');await wait();
  check('blocked popup displays actionable error',w.document.querySelector('[role=alert]').textContent.includes('Popup blocked'));
  blockPopup=false;click('Open window');await wait();connected=true;message('https://studio.test',popup,'github');await wait();await wait();
  check('GitHub picker shows private repository name',w.document.querySelector('select').textContent.includes('owner/private-repo'));
  change(w.document.querySelector('select'),'owner/private-repo');await wait();click('Connect Repository');await wait();await wait();
  check('GitHub links repository without a browser token',links[1][0]==='github'&&links[1][1].repository==='owner/private-repo'&&!JSON.stringify(links[1]).includes('access_token'));
- click('GitHub');await wait();await wait();click('Disconnect');await wait();await wait();
+ w.dispatchEvent(new w.CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:'conv-a'}}));await wait();await wait();click('Disconnect');await wait();await wait();
  check('disconnect returns to launcher without deleting external data',w.document.querySelector('.oauth-dialog.light')&&requests.some(r=>r.a==='disconnect'));
  ctx={...ctx,signedIn:false,epoch:2};subscribers.forEach(cb=>cb());await wait();
  check('account changes close OAuth modal and clear visible session state',!w.document.querySelector('.oauth-dialog'));

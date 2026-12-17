@@ -1,5 +1,5 @@
 import {bindingFeedback} from './binding-feedback.js';
-import {activeWorkspaceId,workspaceList} from './store.js';
+import {sessionEpoch,activeWorkspaceId,workspaceList} from './store.js';
 import {openCloudflare,cloudflareRequest} from './cloudflare-ui.js';
 import { runtime } from './security.js';
 import { on } from './store.js';
@@ -42,10 +42,11 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
   const body = document.createElement('div');
   body.className = 'conn-drawer';
   body.setAttribute('dir', 'rtl');
-  let live={},closed=false;
-  const refresh=async()=>{for(const type of ['github','supabase','cloudflare']){try{live[type]=type==='cloudflare'?await cloudflareRequest('status'):await window.AbuAliOAuth?.request(type,'status');}catch{live[type]={connected:false};}}if(!closed)render();};
+  let live={},closed=false;const epoch=sessionEpoch,workspace=activeWorkspaceId();
+  const valid=()=>!closed&&epoch===sessionEpoch&&workspace===activeWorkspaceId();
+  const refresh=async()=>{for(const type of ['github','supabase','cloudflare']){if(!valid())return;try{live[type]=type==='cloudflare'?await cloudflareRequest('status'):await window.AbuAliOAuth?.request(type,'status');}catch{live[type]={connected:false};}}if(valid())render();};
   let off = () => {};let offScope=()=>{};
-  const m = modal({ title: 'الكونكترات — مساحة العمل والمحادثة' , body, wide: true, onClose: () => {closed=true;off();offScope();} });
+  const m = modal({ title: 'اتصالات هذه المحادثة' , body, wide: true, onClose: () => {closed=true;off();offScope();} });
   const stops=[on('workspace',()=>m.close()),on('session',()=>m.close())];offScope=()=>stops.forEach(stop=>stop());
   off = on('oauth-connectors', () => {render();void refresh();});
 
@@ -55,13 +56,13 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
         ${icon('info')}
         <span>التفعيل هنا يخص محادثة <b dir="auto">«${esc(conversationTitle || 'الجديدة')}»</b> فقط — كل محادثة إلها كونكتراتها المستقلة.</span>
       </div>
-      <div class="conn-security">
-        🔒 المفاتيح تنحفظ مقنّعة (آخر 4 أحرف فقط) وما تظهر بالسجلات أو الرسائل.
+      <details class="conn-security"><summary>الأمان والتأكيدات</summary><p>
+        🔒 المفاتيح تُعرض مقنّعة (آخر 4 أحرف فقط) وما تظهر بالسجلات أو الرسائل.
         استخدم توكنات محدودة الصلاحيات — <b>أبداً</b> مفتاح <code>service_role</code> من Supabase أو <code>Global API Key</code> من Cloudflare.
         إجراءات الكتابة والنشر تحتاج تأكيدك بضغطة وحدة.
-      </div>
+      </p></details>
       <div class="conn-cards">
-        ${CONNECTOR_TYPES.map((type) => cardHtml(type)).join('')}
+        ${['github','supabase','cloudflare'].map(type=>cardHtml(type)).join('')}<details class="conn-extra"><summary>تكاملات إضافية ومتقدمة</summary>${CONNECTOR_TYPES.filter(type=>!['github','supabase','cloudflare'].includes(type)).map(type=>cardHtml(type)).join('')}</details>
       </div>`;
     wire();
     onChange?.();
@@ -71,7 +72,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
     const bound=profiles.filter(p=>isBound(conversationId,p.id));
     if(type==='cloudflare'&&live[type]?.connected&&live[type]?.source==='server_env'&&!bound.length)return 'متصل عبر بيئة السيرفر — اختر مشروع Pages أو Worker لهذه المساحة؛ لا تحتاج إدخال توكن.';
     if(!bound.length)return 'غير مرتبط بهذه المحادثة — اختر مستودعاً أو مشروعاً عبر Connect ثم فعّل الربط هنا.';
-    const target=bound.map(p=>p.config.repo||p.config.projectRef||p.config.project||p.config.url).join(' · ');
+    const target=bound.map(p=>(p.config.repo?(p.config.repo+(p.config.branch?' · '+p.config.branch:'')):p.config.projectRef||p.config.project||p.config.url)).join(' · ');
     const status=live[type];
     if(bound.some(p=>!p.config.oauth&&!p.config.serverSide))return target+' — ربط يدوي محفوظ؛ الكتابة تحتاج OAuth وتأكيد السيرفر.';
     if(!status)return target+' — جاري التحقق من اتصال OAuth…';
@@ -94,10 +95,10 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
             <b>${esc(cat.name)} <small>${esc(cat.nameAr)}</small></b>
             <small>${esc(cat.descAr)}</small>
           </div>
-          ${dash ? `<a class="btn btn-ghost btn-sm conn-open" href="${esc(dash)}" target="_blank" rel="noopener noreferrer" title="${esc(cat.dashboardLabel)}">${icon('external')}<span>اتصال</span></a>` : ''}
+          ${dash ? `<a class="btn btn-ghost btn-sm conn-open" href="${esc(dash)}" target="_blank" rel="noopener noreferrer" title="${esc(cat.dashboardLabel)}">${icon('external')}<span>لوحة الخدمة</span></a>` : ''}
         </div>
         ${['github','supabase','cloudflare'].includes(type)?`<div class="conn-guide conn-live-status" role="status" dir="auto">${esc(connectionStatus(type,profiles))}</div>`:''}
-        <div class="conn-profiles">
+        <details class="conn-saved-options" ${profiles.length?'':'hidden'}><summary>خيارات الربط المحفوظ</summary><div class="conn-profiles">
           ${profiles.length ? profiles.map((p) => `
             <div class="conn-profile ${isBound(conversationId, p.id) ? 'on' : ''}" data-id="${p.id}">
               <label class="toggle-row conn-toggle" title="تفعيل/إيقاف لهذه المحادثة">
@@ -112,11 +113,11 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
             </div>`).join('')
           : `<div class="conn-none">ماكو حساب محفوظ بعد — اضغط «اتصال» لفتح لوحة الخدمة، ثم «إضافة حساب».</div>`}
         </div>
-        <div class="conn-card-foot">
+        </details><div class="conn-card-foot">
           ${runtime.publicMode && ['supabase','github'].includes(type) ? `<button class="btn btn-gold btn-sm conn-oauth">${icon('link')} Connect ${esc(cat.name)}</button>` : ''}
           ${type==='cloudflare'?`<button class="btn btn-gold btn-sm conn-cloudflare">ربط Cloudflare الآمن</button>`:''}
           ${type!=='cloudflare'?`<details class="advanced-connection"><summary>الربط اليدوي المتقدم</summary><button class="btn btn-blue btn-sm conn-add">${icon('plus')} إضافة حساب</button></details>`:''}
-          <span class="conn-guide">${esc(cat.guide)}</span>
+          <details class="conn-guidance"><summary>تفاصيل الاستخدام</summary><span class="conn-guide">${esc(cat.guide)}</span></details>
         </div>
         <div class="conn-form" hidden></div>
       </div>`;
@@ -174,7 +175,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
     body.querySelector('.conn-cloudflare')?.addEventListener('click',()=>{m.close();openCloudflare();});
     for (const card of body.querySelectorAll('.conn-card')) {
       const type = card.dataset.type;
-      card.querySelector('.conn-oauth')?.addEventListener('click', () => window.dispatchEvent(new CustomEvent('studio:oauth', {detail:{provider:type,conversationId}})));
+      card.querySelector('.conn-oauth')?.addEventListener('click', () => {if(!valid())return;m.close();window.dispatchEvent(new CustomEvent('studio:oauth', {detail:{provider:type,conversationId}}));});
       card.querySelector('.conn-add')?.addEventListener('click', () => openForm(card, type, null));
       for (const row of card.querySelectorAll('.conn-profile')) {
         const id = row.dataset.id;

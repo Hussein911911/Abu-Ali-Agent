@@ -60,7 +60,7 @@ window.AbuAliOAuth = Object.freeze({
   openChat(id) {const c=chatHistory().find(c=>c.id===id);const migrating=c&&c.workspace_id!==c.id;if(openChatWorkspace(id)&&migrating)toast('أبو علي: عزلت المحادثة بمساحة خاصة. اختر ربطها من جديد، ويمكنك نسخ القواعد من المساحة السابقة.','info',6500);},
   renameChat(id,title) {const row=chatHistory().find(c=>c.id===id);if(row&&title.trim())patchRow('conversations',id,{title:title.trim().slice(0,200)});},
   deleteChat(id) {const row=chatHistory().find(c=>c.id===id);if(!row)return;const selected=state.ui.conversationId===id;deleteConversation(id);if(selected)freshChatWorkspace();},
-  connectors() {let id=state.ui.conversationId;if(!id){id=createConversation({title:'Connected workspace'}).id;setUI({conversationId:id});}openConnectorsDrawer({conversationId:id,conversationTitle:getRow('conversations',id)?.title});},
+  connectors() {let id=state.ui.conversationId;if(!id){id=createConversation({title:'New chat'}).id;setUI({conversationId:id});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));}openConnectorsDrawer({conversationId:id,conversationTitle:getRow('conversations',id)?.title});},
   async logout() { await signOut(); },
 });
 window.dispatchEvent(new CustomEvent('studio:bridge-ready'));

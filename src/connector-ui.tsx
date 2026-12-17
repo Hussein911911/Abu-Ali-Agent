@@ -95,10 +95,6 @@ function App(){
   <button className="studio-menu-toggle" aria-label="Open navigation" aria-expanded={navOpen} onClick={()=>setNavOpen(!navOpen)}>☰</button>
   {navOpen&&createPortal(<SidebarDrawer mode={mode} onClose={()=>setNavOpen(false)}/>,document.body)}
   <WorkspaceHeader mode={mode}/>
-  <div className="oauth-header-tools" aria-label="Workspace connections">
-   {(['supabase','github'] as Provider[]).map(p=><button key={p} className={`oauth-pill ${statuses[p]?.connected?'connected':''}`} onClick={()=>void open(p)} aria-label={`Connect ${names[p]}`} title={statuses[p]?.selected?.name||`Connect ${names[p]}`}><span className="oauth-dot"/><span className="connection-label">{names[p]}</span></button>)}
-   <div className="oauth-profile-wrap"><button className="oauth-avatar" aria-label="Account menu" aria-expanded={profileMenu} onClick={()=>setProfileMenu(!profileMenu)}>{context?.signedIn?(context.email[0]||'A').toUpperCase():'⋯'}</button>{profileMenu&&<div className="oauth-profile-menu"><strong>{context?.displayName||context?.email||'Sign in to Studio'}</strong><button onClick={()=>{window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'settings'}));setProfileMenu(false);}}>Account settings</button>{context?.signedIn&&<button onClick={()=>{void bridge().logout().catch(e=>setError(friendly(e)));}}>Sign out / خروج</button>}</div>}</div>
-  </div>
   {provider&&createPortal(<div className="oauth-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)close();}}><div ref={dialog} className={`oauth-dialog ${phase==='launcher'?'light':'dark'}`} role="dialog" aria-modal="true" aria-labelledby="oauth-title" aria-describedby="oauth-description">
    <button className="oauth-close" aria-label="Close connector" onClick={close}>×</button>
    <div className="oauth-brands"><span className="oauth-studio-mark" aria-label="Abu Ali Studio">ϟ</span><span className="oauth-link-line">↔</span><Mark provider={provider}/></div>

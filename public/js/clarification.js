@@ -75,7 +75,7 @@ export function mountClarification({messages,conversation,ensureConversation,dra
    if(entry.type==='question'){
     entry.q.options.forEach((option,index)=>{const b=button(option,()=>answer(entry,option,index),!entry.active);b.setAttribute('aria-pressed',String(entry.selected===index));});
     button('جواب مخصص',()=>{flow.custom=true;flow.customEntry=entry;draft('');render();},!entry.active);
-    button('نفّذ مباشرة بأفضل تقدير',()=>skip(entry),!entry.active).classList.add('clarification-skip');
+    button('جهّز مسودة بأفضل تقدير',()=>skip(entry),!entry.active).classList.add('clarification-skip');
    }else{
     button('جهّز /plan',()=>draft('/plan '+context()));
     button('جهّز /workflow',()=>draft('/workflow'));
