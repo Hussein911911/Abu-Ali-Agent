@@ -242,6 +242,7 @@ export function load() {
 export function putRow(table, row, { silent = false } = {}) {
   const arr = state[table];
   const i = arr.findIndex((r) => r.id === row.id);
+  if(table==='projects'&&i>=0&&arr[i]!==row)emit('project-before-change',arr[i]);
   if (i >= 0) arr[i] = row; else arr.push(row);
   // A pruned project shell becomes authoritative again once it has content.
   if (row._pruned && (table !== 'projects' || row.html || Object.keys(row.files || {}).length)) {
@@ -251,6 +252,7 @@ export function putRow(table, row, { silent = false } = {}) {
   if (!row.created_at) row.created_at = row.updated_at;
   meta.dirty[table][row.id] = true;
   save();
+  if(table==='projects')emit('project-snapshot',row);
   if (!silent) { emit(table, row); emit('mutated', { table, id: row.id }); }
   return row;
 }
@@ -258,6 +260,7 @@ export function putRow(table, row, { silent = false } = {}) {
 export function patchRow(table, id, patch, opts) {
   const row = state[table].find((r) => r.id === id);
   if (!row) return null;
+  if(table==='projects')emit('project-before-change',row);
   Object.assign(row, patch);
   return putRow(table, row, opts);
 }

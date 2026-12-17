@@ -39,7 +39,8 @@
     "test:clarification": "node scripts/clarification.mjs",
     "test:chat-workspaces": "node scripts/chat-workspaces.mjs",
     "test:project-drawer": "node scripts/project-drawer.mjs",
-    "test:task-state": "node scripts/task-state.mjs"
+    "test:task-state": "node scripts/task-state.mjs",
+    "test:project-snapshot": "node scripts/project-snapshot.mjs"
   },
   "engines": {
     "node": ">=18"
