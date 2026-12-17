@@ -172,7 +172,7 @@ try{
   assert.ok(await page.evaluate(()=>window.studio.state.settings.workspaces[window.AbuAliOAuth.workspaces().activeId].rules.includes('MOBILE_WORKSPACE_GUIDELINE')));
   await page.locator('.composer-input').fill('/');await page.locator('.composer-input').dispatchEvent('input');
   await page.waitForSelector('.quick-command-menu:not([hidden])');
-  assert.equal(await page.locator('.quick-command-menu [data-command]').count(),4);
+  assert.equal(await page.locator('.quick-command-menu [data-command]').count(),5);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   if(mode==='server_env'&&width===390)await page.screenshot({path:'/tmp/quick-commands-mobile.png',animations:'disabled'});
   await page.locator('[data-command="review"]').click();assert.equal(await page.locator('.composer-input').inputValue(),'/review ');

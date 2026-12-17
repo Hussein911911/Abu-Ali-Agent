@@ -49,13 +49,16 @@ try{
  check('expired and overlong ledger insert rejected',!await rpc({p_jti:crypto.randomUUID(),p_expires_at:new Date(Date.now()-1000).toISOString()})&&!await rpc({p_jti:crypto.randomUUID(),p_expires_at:new Date(Date.now()+600000).toISOString()}));
  await db.exec('SET ROLE anon');await assert.rejects(()=>rpc({p_jti:nonce,p_expires_at:expiry}));check('anonymous RPC denied',true);await db.exec('SET ROLE authenticated');
  await db.exec("SET request.jwt.claim.sub='22222222-2222-4222-8222-222222222222'");check('spent ledger isolated by authenticated owner',await rpc({p_jti:nonce,p_expires_at:expiry}));await db.exec("SET request.jwt.claim.sub='11111111-1111-4111-8111-111111111111'");
- const upstreamCalls=[];let matchIds=[{id:5}],health='ACTIVE_HEALTHY',partial=false,storeDown=false,head='a'.repeat(40),prBase='main',prRepo='o/r';
+ const upstreamCalls=[];let matchIds=[{id:5}],health='ACTIVE_HEALTHY',partial=false,storeDown=false,head='a'.repeat(40),prBase='main',prRepo='o/r',ciHead='d'.repeat(40),ciActive=true,ciStatus=204;
  const upstream=async(url,opts={})=>{
   upstreamCalls.push({url,opts});
   if(url.startsWith('https://studio-auth.test/rest/v1/rpc/')){assert.equal(opts.headers.Authorization,'Bearer studio-jwt');assert.equal(opts.headers.apikey,'sb_publishable_studio');return storeDown?new Response('',{status:404}):Response.json(await rpc(JSON.parse(opts.body)));}
   if(url==='https://api.supabase.com/v1/projects')return Response.json([{id:'abcdefgh',organization_id:'org',status:health}]);
   if(url.includes('.supabase.co/rest/v1/'))return Response.json(opts.method==='GET'?matchIds:[{id:5,name:'new'}]);
   if(url.endsWith('/repos/o/r'))return Response.json({default_branch:'main'});
+  if(url.endsWith('/actions/workflows/studio-check.yml/dispatches'))return new Response(null,{status:ciStatus});
+  if(url.endsWith('/actions/workflows/studio-check.yml'))return Response.json({path:'.github/workflows/studio-check.yml',state:ciActive?'active':'disabled_manually'});
+  if(url.endsWith('/git/ref/heads/main'))return Response.json({ref:'refs/heads/main',object:{sha:ciHead}});
   if(url.includes('/git/ref/heads/'))return Response.json({ref:'refs/heads/abu-ali/test',object:{sha:'abc'}});
   if(url.includes('/contents/')){
    if(opts.method==='PUT')return partial?new Response('',{status:500}):Response.json({});
@@ -96,6 +99,22 @@ try{
  result=await run('github','execute',{approvalId:p.approvalId});check('confirmed SHA-pinned merge returns deployment correlation commit',(await result.json()).data.commit==='b'.repeat(40));
  const mergeCount=upstreamCalls.filter(c=>c.url.endsWith('/merge')).length;
  check('merge replay rejected before provider write',(await run('github','execute',{approvalId:p.approvalId})).status===403&&upstreamCalls.filter(c=>c.url.endsWith('/merge')).length===mergeCount);
+ const ciSession={...ghSession,workspaceId:'primary',selected:{repository:'o/r'}},ciParams={repo:'o/r',workflow:'studio-check.yml',ref:'main'};
+ for(const params of [{...ciParams,workflow:'deploy.yml'},{...ciParams,ref:'../main'},{...ciParams,ref:'refs/tags/v1'},{...ciParams,inputs:{command:'rm -rf /'}}])invalid('github','dispatch_checks',params);
+ check('CI dispatch only accepts named check workflow and bounded branch, never arbitrary inputs',true);
+ const ciPrepare=async()=>{const response=await run('github','prepare',{action:'dispatch_checks',params:ciParams},ciSession);assert.equal(response.status,200,await response.clone().text());return response.json();};
+ const dispatchCount=()=>upstreamCalls.filter(c=>c.url.endsWith('/dispatches')).length;
+ const beforeCI=dispatchCount();let ci=await ciPrepare();check('CI prepare has no dispatch side effect',dispatchCount()===beforeCI&&ci.summary.sha===ciHead);
+ check('CI prepared token cannot execute',(await run('github','execute',{approvalId:ci.approvalId},ciSession)).status===403);
+ let approved=await run('github','confirm',{approvalId:ci.approvalId},ciSession);ci=await approved.json();
+ check('CI workspace change invalidates signed dispatch',(await run('github','execute',{approvalId:ci.approvalId},{...ciSession,workspaceId:'other'})).status===403);
+ ciHead='e'.repeat(40);check('branch movement requires fresh CI approval',(await run('github','execute',{approvalId:ci.approvalId},ciSession)).status===409&&dispatchCount()===beforeCI);ciHead='d'.repeat(40);
+ storeDown=true;check('CI replay ledger outage prevents external dispatch',(await run('github','execute',{approvalId:ci.approvalId},ciSession)).status===503&&dispatchCount()===beforeCI);storeDown=false;
+ result=await run('github','execute',{approvalId:ci.approvalId},ciSession);check('confirmed CI dispatch accepted once with no claim of successful checks',result.ok&&(await result.json()).data.accepted&&dispatchCount()===beforeCI+1);
+ check('CI replay never dispatches again',(await run('github','execute',{approvalId:ci.approvalId},ciSession)).status===403&&dispatchCount()===beforeCI+1);
+ ci=await ciPrepare();approved=await run('github','confirm',{approvalId:ci.approvalId},ciSession);ci=await approved.json();ciStatus=422;result=await run('github','execute',{approvalId:ci.approvalId},ciSession);const ciFailure=await result.json();check('unsupported manual workflow has safe upstream status',result.status===422&&ciFailure.error==='CI_DISPATCH_NOT_SUPPORTED'&&ciFailure.upstreamStatus===422);ciStatus=204;
+ check('failed or uncertain dispatch still consumes JTI',(await run('github','execute',{approvalId:ci.approvalId},ciSession)).status===403);
+ ciActive=false;check('disabled workflow cannot be prepared',(await run('github','prepare',{action:'dispatch_checks',params:ciParams},ciSession)).status===409);ciActive=true;
  partial=true;p=await prepare('github','push',{repo:'o/r',files:{'x.html':'x'}});await confirm(p);result=await run('github','execute',{approvalId:p.approvalId});check('partial workflow reports branch without retry',result.status===502&&(await result.json()).error==='GITHUB_WORKFLOW_PARTIAL');partial=false;
  p=await prepare('supabase','update',{projectRef:'abcdefgh',table:'orders',filter:'id=eq.5',limit:1,values:{name:'new'}});
  await confirm(p,'supabase');result=await run('supabase','execute',{approvalId:p.approvalId});check('confirmed update succeeds',result.ok);

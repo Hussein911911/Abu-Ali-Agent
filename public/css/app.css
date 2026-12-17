@@ -1039,3 +1039,10 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 .background-job { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 2px; padding: 5px 8px; max-width: 100%; border: 1px solid var(--border2); border-radius: 12px; font-size: 11px; overflow-wrap: anywhere; }
 .background-job button { background: var(--panel2); color: inherit; border: 1px solid var(--border); border-radius: 7px; padding: 3px 6px; cursor: pointer; white-space: normal; }
 .background-dispatch { align-self: flex-start; max-width: 100%; margin: 4px 0; font-size: 11px; white-space: normal; }
+
+.ci-card { min-width: 0; max-width: 100%; padding: 10px; margin: 8px 0; border: 1px solid var(--border2); border-radius: 12px; background: var(--panel); overflow-wrap: anywhere; font-size: 12px; }
+.ci-card p { margin: 6px 0; white-space: normal; line-height: 1.6; }
+.ci-card label { display: flex; flex-direction: column; gap: 5px; margin: 8px 0; }
+.ci-ref { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 7px; color: inherit; background: var(--panel2); border: 1px solid var(--border); border-radius: 7px; }
+.ci-card button { max-width: 100%; white-space: normal; }
+.ci-card a { overflow-wrap: anywhere; }

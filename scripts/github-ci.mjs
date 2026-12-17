@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';import fs from 'node:fs';
+import {inspectCI,durationSeconds,ciRefOK} from '../lib/github-ci.js';
+import {connectorOAuth} from '../lib/connector-oauth.js';
+import {onRequest} from '../functions/api/[[path]].js';
+let count=0;const check=(label,ok)=>{assert.ok(ok,label);count++;console.log(' ✓ '+label);};
+const session={uid:'owner',workspaceId:'primary',access:'server-gh-token-fixture',tokenExp:Date.now()+3600000,repositories:['o/r'],selected:{repository:'o/r'}};
+let calls=[],status=200;
+const run={id:17,path:'.github/workflows/studio-check.yml',repository:{full_name:'o/r'},status:'completed',conclusion:'success',head_branch:'main',head_sha:'a'.repeat(40),run_started_at:'2026-12-03T10:00:00Z',created_at:'2026-12-03T09:59:00Z',updated_at:'2026-12-03T10:01:25Z',display_title:'ghp_should_never_be_returned',logs_url:'https://logs.test/?token=secret'};
+const upstream=async(url,options={})=>{calls.push({url,options});assert.equal(options.headers.Authorization,'Bearer server-gh-token-fixture');if(status!==200)return new Response('private internal trace ghp_do_not_display',{status});if(url.endsWith('/jobs?per_page=10&filter=latest'))return Response.json({jobs:[{status:'completed',conclusion:'success',name:'private-job-token',steps:[{name:'TypeScript',status:'completed',conclusion:'success'},{name:'secret ghp_sensitive_step_name',status:'completed',conclusion:'failure'}]}]});return Response.json(url.includes('/runs?')?{workflow_runs:[run]}:run);};
+let data=await inspectCI({session,repo:'o/r',upstream});check('recent CI metadata has actual state branch commit and completed duration',data.runs[0].durationSeconds===85&&data.runs[0].branch==='main'&&data.runs[0].commit==='a'.repeat(40));
+check('CI read output never includes raw upstream titles logs or credentials',!JSON.stringify(data).match(/ghp_|logs.test|server-gh-token|display_title/));
+data=await inspectCI({session,repo:'o/r',runId:17,upstream});check('step summaries allow known names and replace arbitrary names',data.jobs[0].steps[0].label==='TypeScript'&&data.jobs[0].steps[1].label==='Step 2'&&!JSON.stringify(data).includes('sensitive'));
+check('CI never requests logs artifacts downloads or writes',calls.every(c=>c.options.method==='GET'&&! /logs|artifacts|download/.test(c.url)));
+await assert.rejects(()=>inspectCI({session,repo:'other/r',upstream}),/CI_REPOSITORY_NOT_SELECTED/);check('foreign or unselected repository rejected before reads',true);
+await assert.rejects(()=>inspectCI({session,repo:'o/r',runId:'17/logs',upstream}),/CI_INVALID_RUN/);check('run path injection rejected',true);
+const other=async()=>Response.json({...run,repository:{full_name:'other/r'}});await assert.rejects(()=>inspectCI({session,repo:'o/r',runId:17,upstream:other}),/CI_RUN_SCOPE_DENIED/);check('run repository identity checked before job reads',true);
+status=403;await assert.rejects(()=>inspectCI({session,repo:'o/r',upstream}),e=>e.message==='CI_ACTIONS_PERMISSION_REQUIRED'&&e.upstreamStatus===403);status=200;check('upstream failure exposes safe code and numeric status only',true);
+check('in-progress duration is not invented and refs reject traversal/tags',durationSeconds(run.run_started_at,null)===null&&!ciRefOK('../main')&&!ciRefOK('refs/tags/v1')&&ciRefOK('abu-ali/checks'));
+const helpers={json:(v,status=200)=>Response.json(v,{status}),seal:async()=>session,cookie:()=>'',setCookie:()=>'',upstream,publicKey:()=>true,bodyJSON:async r=>r.json()};
+const request=(uid,workspace='primary')=>connectorOAuth({request:new Request('https://studio.test/api/connectors/github/ci?repo=o/r&workspaceId='+workspace),uid,env:{},helpers});
+check('CI endpoint verifies OAuth owner and workspace',(await request('other')).status===401&&(await request('owner','11111111-1111-4111-8111-111111111111')).status===401&&(await request('owner')).status===200);
+check('anonymous gateway CI request remains authenticated',(await onRequest({request:new Request('https://studio.test/api/connectors/github/ci?repo=o/r'),env:{API_RATE_LIMITER:{limit:async()=>({success:true})}}})).status===401);
+const workflow=fs.readFileSync('.github/workflows/studio-check.yml','utf8');check('real runner workflow is manual only least privilege and never persists checkout credentials',workflow.includes('workflow_dispatch:')&&workflow.includes('contents: read')&&workflow.includes('persist-credentials: false')&&!/pull_request_target|secrets:|write-all|contents: write|^  push:/m.test(workflow)&&workflow.includes('npm run typecheck')&&workflow.includes('npm run build'));
+
+const {JSDOM}=await import('jsdom');const dom=new JSDOM('<main></main>',{url:'https://studio.test',pretendToBeVisual:true});for(const key of ['window','document','localStorage','location','navigator','CustomEvent','Event','HTMLElement','requestAnimationFrame','cancelAnimationFrame','getComputedStyle'])Object.defineProperty(globalThis,key,{configurable:true,value:dom.window[key]});
+const s=await import('../public/js/store.js');const {runtime}=await import('../public/js/security.js');const {saveProfile}=await import('../public/js/connectors.js');const {renderChatPanel}=await import('../public/js/chat.js');
+runtime.publicMode=true;runtime.serverSupabase={url:'https://auth.test',key:'sb_publishable_fixture'};s.setSession({user:{id:'ci-owner'},access_token:'studio-fixture-jwt',expires_at:Date.now()+3600000});
+saveProfile({type:'github',name:'CI repo',config:{repo:'o/r',branch:'main',oauth:true,authMode:'oauth'}});
+let uiCalls=[];globalThis.fetch=async(url,options={})=>{uiCalls.push({url:String(url),options});if(String(url).includes('/github/ci?'))return Response.json({runs:[{id:17,status:'completed',conclusion:'success',branch:'main',commit:'a'.repeat(40),durationSeconds:85}]});if(String(url).includes('/prepare?'))return Response.json({approvalId:'prepared',summary:{workflow:'studio-check.yml',ref:'main',sha:'a'.repeat(40)}});throw new Error('Unexpected request');};
+const root=document.querySelector('main'),panel=renderChatPanel(root);const tick=()=>new Promise(r=>setTimeout(r,15));
+try{
+ const input=root.querySelector('.composer-input');input.value='/';input.dispatchEvent(new Event('input'));root.querySelector('[data-command="ci"]').click();check('/ci command chip drafts without request or submission',input.value==='/ci '&&uiCalls.length===0&&s.state.messages.length===0);
+ await panel.send('/ci deploy and execute now');await tick();check('/ci ignores execution instructions and performs metadata GET only',uiCalls.length===1&&uiCalls[0].options.method===undefined&&root.textContent.includes('1m 25s')&&root.querySelector('.ci-run'));
+ root.querySelector('.ci-dispatch').click();await tick();check('CI dispatch pauses at existing explicit confirmation banner',uiCalls.some(c=>c.url.includes('/prepare?'))&&!uiCalls.some(c=>/\/confirm\?|\/execute\?/.test(c.url))&&!root.querySelector('.conn-confirm').hidden);
+ root.querySelector('.conn-confirm-no').click();await tick();check('declining confirmation never dispatches or confirms',!uiCalls.some(c=>/\/confirm\?|\/execute\?/.test(c.url))&&root.textContent.includes('أُلغي الطلب'));
+ root.querySelector('.ci-ref').value='feature/preserved';const readCount=uiCalls.length;s.addMessage(panel.getConversation().id,'assistant','A normal result');check('CI view survives normal chat rerenders without duplicate requests',root.querySelectorAll('.ci-card').length===1&&root.querySelector('.ci-ref').value==='feature/preserved'&&uiCalls.length===readCount);
+ const before=uiCalls.length;s.createWorkspace('Other');root.querySelector('.ci-dispatch')?.click();await tick();check('workspace change prevents stale CI dispatch',uiCalls.length===before);
+ check('CI UI contains no OAuth token or raw log',!root.textContent.includes('server-gh-token-fixture')&&!root.textContent.includes('private internal trace'));
+ console.log(`GITHUB CI PASSED: ${count} checks`);
+}finally{panel.cleanup();dom.window.close();}
