@@ -1,5 +1,4 @@
 import React, {useEffect,useState} from 'react';
-import {WorkspaceSelector} from './workspace-selector';
 import {UiIcon} from './ui-icon';
 type Chat={id:string;title:string;created_at:string;updated_at:string};
 export function SidebarDrawer({mode,onClose}:{mode:string;onClose:()=>void}){
@@ -16,7 +15,6 @@ export function SidebarDrawer({mode,onClose}:{mode:string;onClose:()=>void}){
  return <div className="studio-nav-backdrop" role="dialog" aria-modal="true" aria-label="Navigation" onClick={onClose}>
   <nav className="studio-nav-drawer compact-sidebar" aria-label="Studio navigation" onClick={e=>e.stopPropagation()}>
    <header className="sidebar-heading"><strong><span aria-hidden="true">ϟ</span> Abu Ali Studio</strong><button className="sidebar-collapse" onClick={onClose} aria-label="Collapse sidebar" title="Collapse sidebar"><UiIcon name="back"/></button></header>
-   <WorkspaceSelector/>
    <button className="sidebar-new" onClick={()=>{bridge?.newChat?.();onClose();}}><span aria-hidden="true"><UiIcon name="plus"/></span> New Chat</button>
    <div className="sidebar-views">{[{id:'chat',label:'Chat',icon:'chat' as const}].map(item=><button key={item.id} aria-current={mode===item.id?'page':undefined} className={mode===item.id?'active':''} onClick={()=>navigate(item.id)}><span aria-hidden="true"><UiIcon name={item.icon}/></span>{item.label}</button>)}</div>
    <label className="sidebar-search"><span aria-hidden="true"><UiIcon name="search"/></span><input type="search" placeholder="Search chats / بحث" aria-label="Search conversations" value={query} onChange={e=>setQuery(e.target.value)}/><kbd>⌕</kbd></label>

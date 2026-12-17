@@ -49,14 +49,14 @@ try{
   await page.evaluate(()=>window.AbuAliOAuth.switchWorkspace('primary'));
   await page.evaluate(async()=>{const s=await import('/js/store.js');s.createConversation({title:'Primary only'});s.createProject('Primary project');});
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();
-  page.once('dialog',d=>d.accept('Mobile workspace'));await page.locator('.workspace-selector button').first().click();
+  await page.evaluate(()=>window.AbuAliOAuth.createWorkspace('Mobile workspace'));
   await page.waitForFunction(()=>window.AbuAliOAuth.workspaces().activeId!=='primary');
   const second=await page.evaluate(()=>window.AbuAliOAuth.workspaces().activeId);
   assert.deepEqual(await page.evaluate(()=>window.studio.state.conversations.filter(c=>(c.workspace_id||'primary')===window.AbuAliOAuth.workspaces().activeId)),[]);
   assert.equal(await page.evaluate(()=>window.studio.state.ui.projectId),null);
   await page.evaluate(async()=>{const s=await import('/js/store.js');const c=s.createConversation({title:'Secondary only'});s.setUI({conversationId:c.id});s.createProject('Secondary project');});
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();
-  page.once('dialog',d=>d.accept('Renamed mobile workspace'));await page.locator('.workspace-selector button').nth(1).click();
+  await page.evaluate(()=>window.AbuAliOAuth.renameWorkspace(window.AbuAliOAuth.workspaces().activeId,'Renamed mobile workspace'));
   await page.getByRole('button',{name:'Collapse sidebar'}).click();
   assert.ok((await page.evaluate(()=>window.AbuAliOAuth.workspaces().items.find(w=>w.id===window.AbuAliOAuth.workspaces().activeId)?.name))==='Renamed mobile workspace');
   await page.evaluate(()=>window.AbuAliOAuth.renameWorkspace(window.AbuAliOAuth.workspaces().activeId,'مساحة تصميم واجهة Front-end طويلة جداً لاختبار عرض اسم المساحة على الهاتف'));
@@ -114,7 +114,7 @@ try{
   await page.evaluate(()=>window.AbuAliOAuth.switchWorkspace('primary'));await page.waitForSelector('.modal-overlay',{state:'detached'});
   assert.ok((await page.evaluate(()=>window.studio.state.conversations.filter(c=>(c.workspace_id||'primary')===window.AbuAliOAuth.workspaces().activeId))).every(c=>c.title!=='Secondary only'));
   assert.ok(!(await page.evaluate(()=>window.AbuAliOAuth.workspace().projects)).some(p=>p.name==='Secondary project'));
-  await page.getByRole('button',{name:'Open navigation',exact:true}).click();await page.getByLabel('مساحة العمل الحالية').selectOption(second);
+  await page.getByRole('button',{name:'Open navigation',exact:true}).click();await page.evaluate(id=>window.AbuAliOAuth.switchWorkspace(id),second);
   await page.waitForFunction(()=>window.AbuAliOAuth.workspaces().activeId!=='primary');
   assert.ok((await page.evaluate(()=>window.studio.state.conversations.filter(c=>(c.workspace_id||'primary')===window.AbuAliOAuth.workspaces().activeId))).some(c=>c.title==='Secondary only'));
   assert.ok(!(await page.evaluate(()=>window.studio.state.conversations.filter(c=>(c.workspace_id||'primary')===window.AbuAliOAuth.workspaces().activeId))).some(c=>c.title==='Primary only'));

@@ -37,7 +37,8 @@
     "test:background-tasks": "node scripts/background-tasks.mjs",
     "test:github-ci": "node scripts/github-ci.mjs",
     "test:clarification": "node scripts/clarification.mjs",
-    "test:chat-workspaces": "node scripts/chat-workspaces.mjs"
+    "test:chat-workspaces": "node scripts/chat-workspaces.mjs",
+    "test:project-drawer": "node scripts/project-drawer.mjs"
   },
   "engines": {
     "node": ">=18"
