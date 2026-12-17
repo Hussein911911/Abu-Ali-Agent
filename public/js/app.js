@@ -1,3 +1,4 @@
+import {freshChatWorkspace} from './store.js';
 import './oauth-bridge.js';
 import { loadServerConfig } from './runtime-config.js';
 import { refreshProviderStatus, resetProviderStatus } from './provider-access.js';
@@ -110,9 +111,9 @@ async function boot() {
   await applyServerConfig();
   if (runtime.publicMode && !state.session) setSession(null, true);
   // A launch is a fresh workspace, not a request to reopen saved history.
-  // Keep all rows, project selection and account configuration untouched.
+  // Preserve saved rows/account configuration, but never inherit an active project.
   // No empty conversation is created until the first message is sent.
-  setUI({ tab: 'chat', conversationId: null });
+  freshChatWorkspace({notify:false});
   void refreshProviderStatus();
   window.addEventListener('storage', e => { if (e.key === 'abu-ali-studio:session') location.reload(); });
 
@@ -126,7 +127,8 @@ async function boot() {
 
   on('sync', (s) => { lastSyncState = s; renderSyncPill(); });
   on('workspace', () => switchTab('chat'));
-  on('session', () => { resetProviderStatus(); renderSyncPill(); switchTab('settings'); void refreshProviderStatus(); });
+  let activeOwner=state.session?.user?.id;
+  on('session', () => { const owner=state.session?.user?.id;if(owner&&owner!==activeOwner)freshChatWorkspace({notify:false});activeOwner=owner; resetProviderStatus(); renderSyncPill(); switchTab('settings'); void refreshProviderStatus(); });
   setInterval(renderSyncPill, 30_000);
 
   window.addEventListener('studio:navigate', (e) => switchTab(e.detail));

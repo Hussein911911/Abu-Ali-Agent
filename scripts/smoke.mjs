@@ -182,7 +182,7 @@ const store = await import('../public/js/store.js');
 store.setSettings({ keys: { groq: 'gsk_smoke_key' }, provider: 'groq', model: 'openai/gpt-oss-120b' });
 const historyBeforeNew=store.createConversation({title:'Previous history — keep me'});
 store.addMessage(historyBeforeNew.id,'user','Existing conversation message');
-store.setUI({conversationId:historyBeforeNew.id});window.studio.switchTab('chat');
+window.AbuAliOAuth.openChat(historyBeforeNew.id);
 check('existing history still opens when selected',doc.querySelector('.messages').textContent.includes('Existing conversation message'));
 const countBeforeNew=store.state.conversations.length;
 window.AbuAliOAuth.newChat();
@@ -192,7 +192,7 @@ check('Ishtar emblem is a self-contained accessible vector',doc.querySelector('.
 check('empty chat keeps four clear quick prompt rows and dock',doc.querySelectorAll('.new-chat-prompts .suggestion[data-prompt]').length===4&&!doc.querySelector('.composer-mode')&&doc.querySelector('.composer-add')&&doc.querySelector('.model-pill')&&doc.querySelector('.send-btn'));
 doc.querySelector('.new-chat-btn').click();
 check('legacy New Chat action also stays empty with history present',!!doc.querySelector('.ishtar-gate-svg')&&store.state.ui.conversationId===null);
-store.setUI({conversationId:historyBeforeNew.id});window.studio.switchTab('chat');
+window.AbuAliOAuth.openChat(historyBeforeNew.id);
 check('returning to history removes empty state and preserves messages',!doc.querySelector('.ishtar-gate-svg')&&doc.querySelector('.messages').textContent.includes('Existing conversation message'));
 store.deleteConversation(historyBeforeNew.id);store.setUI({conversationId:null});
 
@@ -205,6 +205,8 @@ const project = store.createProject('E2E Site', '<!doctype html><html><head><tit
 store.setUI({ projectId: project.id, stagePane: 'preview', mobileBuilderPane: 'chat' });
 mountLegacyBuilder();
 await wait(80);
+const manualBuild=store.state.conversations.find(c=>c.project_id===project.id&&c.mode==='build');
+store.patchRow('conversations',manualBuild.id,{provider:'groq',model:'openai/gpt-oss-120b'});
 check('builder mounts with project', !!doc.querySelector('.builder .preview-iframe'));
 
 const GENERATED = '<!doctype html><html><head><title>Generated</title></head><body><h1>Hello from AI</h1></body></html>';
@@ -539,7 +541,7 @@ oldData.conversations = [{ id: 'c-old', title: 'Old', mode: 'chat', project_id: 
 realLS.setItem('abu-ali-studio:v1', JSON.stringify(oldData));
 store.load();
 check('migration: default provider → auto', store.state.settings.provider === 'auto');
-check('migration: old conversation → auto', store.getRow('conversations', 'c-old')?.provider === 'auto');
+check('migration: old conversation → auto', store.state.conversations.find(c=>c.id==='c-old')?.provider === 'auto');
 realLS.setItem('abu-ali-studio:v1', savedRaw);
 store.load();
 
@@ -863,7 +865,7 @@ const tgProf = conn.saveProfile({ type: 'telegram', name: 'بوت التنبيه
 const cfProf = conn.saveProfile({ type: 'cloudflare', name: 'حساب النشر', config: { serverSide:true,project:'abu-ali-agent',kind:'pages' }, secrets: {} }).profile;
 const n8nProf = conn.saveProfile({ type: 'n8n', name: 'تدفق الطلبات', config: { webhookUrl: 'https://n8n.test/webhook/abc', method: 'POST', headerName: 'X-Auth' }, secrets: { headerValue: 'hook-secret-value-777' } }).profile;
 const restProf = conn.saveProfile({ type: 'rest', name: 'API المتجر', config: { baseUrl: 'https://api.shop.test/v1', method: 'GET', capabilities: 'إدارة الطلبات' }, secrets: { token: 'rest-secret-token-555' } }).profile;
-store.setSettings({connectors:{workspaceBindings:{primary:[]}}}); // isolate explicit per-chat binding fixtures
+store.setSettings({connectors:{workspaceBindings:{[store.activeWorkspaceId()]:[]}}}); // isolate explicit per-chat binding fixtures
 check('multiple profiles per type saved', conn.getProfiles('supabase').length === 2 && [sb1, sb2, ghProf, tgProf, cfProf, n8nProf, restProf].every(Boolean));
 
 const convA = store.createConversation({ mode: 'chat', title: 'Chat A' });
@@ -1243,6 +1245,7 @@ check('account B cannot see A connectors, memory or handoffs', conn.getProfiles(
 check('account B has no A dirty uploads or delete queue', Object.keys(store.meta.dirty.projects).length === 0 && store.meta.deleted.length === 0);
 store.createProject('Private account B');
 store.setSession(sessionA);
+store.switchWorkspace(privateA.workspace_id);
 check('returning account restores only its own data', !!store.getRow('projects', privateA.id) && !store.state.projects.some(p => p.name === 'Private account B'));
 check('own connector bindings survive account switch', conn.activeProfiles(accountAChat.id).length === 1);
 store.setSession(null);

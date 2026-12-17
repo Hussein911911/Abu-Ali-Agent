@@ -1,3 +1,4 @@
+import {freshChatWorkspace,openChatWorkspace,chatHistory} from './store.js';
 import {openWorkspaceRules} from './workspace-rules.js';
 /** Narrow bridge between the existing workspace and the React OAuth surfaces. */
 import { state, sessionEpoch, activeWorkspaceId, workspaceRows, workspaceList, createWorkspace, renameWorkspace, switchWorkspace, on, emit, createConversation, setUI, getRow, patchRow, deleteConversation } from './store.js';
@@ -7,8 +8,10 @@ import { toast } from './ui.js';
 import { openConnectorsDrawer } from './connectors-ui.js';
 import { runtime } from './security.js';
 
+function accountIdentity(){const user=state.session?.user;const name=user?.user_metadata?.full_name||user?.user_metadata?.name;return (typeof name==='string'&&name.trim()?name.trim():user?.email||'').slice(0,160);}
+
 window.AbuAliOAuth = Object.freeze({
-  context: () => ({ signedIn: !!state.session?.user?.id, email: state.session?.user?.email || '', publicMode: runtime.publicMode, epoch: sessionEpoch, workspaceId:activeWorkspaceId(), conversationId: state.ui.conversationId }),
+  context: () => ({ signedIn: !!state.session?.user?.id, email: state.session?.user?.email || '', displayName: accountIdentity(), publicMode: runtime.publicMode, epoch: sessionEpoch, workspaceId:activeWorkspaceId(), conversationId: state.ui.conversationId }),
   subscribe: callback => {const offs=[on('session',callback),on('workspace',callback)];return()=>offs.forEach(off=>off());},
   async request(provider, action, body) {
     if (!['supabase','github'].includes(provider) || !['authorize','status','projects','repositories','select','disconnect'].includes(action.split('?')[0])) throw new Error('CONNECTOR_ROUTE_DENIED');
@@ -51,12 +54,12 @@ window.AbuAliOAuth = Object.freeze({
     if(action==='switch'){const select=document.querySelector('#view .project-select');if(select&&[...select.options].some(o=>o.value===value)){select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));}return;}
     if(Object.hasOwn(selectors,action))document.querySelector('#view '+selectors[action])?.click();
   },
-  history: () => workspaceRows('conversations').map(c=>({id:c.id,title:c.title,updated_at:c.updated_at,created_at:c.created_at})),
+  history: () => chatHistory(),
   subscribeHistory(callback) {const offs=['conversations','projects','session','ui','settings'].map(event=>on(event,callback));return()=>offs.forEach(off=>off());},
-  newChat() {setUI({conversationId:null});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));},
-  openChat(id) {const row=getRow('conversations',id);if(!row)return;setUI({conversationId:id});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));},
-  renameChat(id,title) {const row=getRow('conversations',id);if(row&&title.trim())patchRow('conversations',id,{title:title.trim().slice(0,200)});},
-  deleteChat(id) {const row=getRow('conversations',id);if(!row)return;const selected=state.ui.conversationId===id;deleteConversation(id);if(selected){setUI({conversationId:null});window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));}},
+  newChat() {freshChatWorkspace();},
+  openChat(id) {const c=chatHistory().find(c=>c.id===id);const migrating=c&&c.workspace_id!==c.id;if(openChatWorkspace(id)&&migrating)toast('أبو علي: عزلت المحادثة بمساحة خاصة. اختر ربطها من جديد، ويمكنك نسخ القواعد من المساحة السابقة.','info',6500);},
+  renameChat(id,title) {const row=chatHistory().find(c=>c.id===id);if(row&&title.trim())patchRow('conversations',id,{title:title.trim().slice(0,200)});},
+  deleteChat(id) {const row=chatHistory().find(c=>c.id===id);if(!row)return;const selected=state.ui.conversationId===id;deleteConversation(id);if(selected)freshChatWorkspace();},
   connectors() {let id=state.ui.conversationId;if(!id){id=createConversation({title:'Connected workspace'}).id;setUI({conversationId:id});}openConnectorsDrawer({conversationId:id,conversationTitle:getRow('conversations',id)?.title});},
   async logout() { await signOut(); },
 });

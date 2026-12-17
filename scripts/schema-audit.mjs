@@ -8,7 +8,7 @@ const check=(name,ok)=>{assert.ok(ok,name);count++;console.log('  ✓',name);};
 const A='11111111-1111-4111-8111-111111111111', B='22222222-2222-4222-8222-222222222222';
 const P='33333333-3333-4333-8333-333333333333', C='44444444-4444-4444-8444-444444444444';
 const versions=fs.readdirSync('supabase/migrations').filter(f=>f.endsWith('.sql')).sort().map(f=>f.split('_')[0]);
-check('migration versions are unique and workspace migration sorts last', new Set(versions).size===versions.length && versions.at(-1)==='20261207');
+check('migration versions are unique and workspace migration sorts last', new Set(versions).size===versions.length && versions.at(-1)==='20261208');
 const db=new PGlite();
 await db.exec(`
 CREATE ROLE anon NOLOGIN NOSUPERUSER NOBYPASSRLS;
@@ -44,6 +44,7 @@ let result=await db.exec(migration);
 const inventory=result.at(-1).rows;
 check('all seven expected tables exist with RLS enabled', inventory.length===7 && inventory.every(r=>r.table_exists&&r.rowsecurity&&r.all_tables_present_and_rls_enabled));
 await db.exec(fs.readFileSync('supabase/migrations/20261206_workspaces_cloudflare.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261208_chat_workspace_fence.sql','utf8'));
 const uploadBlock=fs.readFileSync('public/js/sync.js','utf8').match(/const COLUMNS = \{([\s\S]*?)\n\};/)[1];
 for (const match of uploadBlock.matchAll(/(\w+): \[([^\]]+)\]/g)) {
   const fields=[...match[2].matchAll(/'([^']+)'/g)].map(m=>m[1]);

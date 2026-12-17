@@ -1,4 +1,4 @@
-import { state, setUI, workspaceRows } from './store.js';
+import { state, setUI, workspaceRows,openChatWorkspace,switchWorkspace } from './store.js';
 import { createLinkedChat, getHandoff, refreshHandoff, linkedProject } from './handoff.js';
 import { modal, toast } from './ui.js';
 import { esc } from './util.js';
@@ -19,15 +19,14 @@ export function openHandoff({ conversationId, projectId, onFix, onInspect }) {
     { label: 'بدء محادثة مرتبطة', kind: 'gold', onClick: () => {
       const value = select.value;
       if (!value) return;
-      const chat = createLinkedChat(value.startsWith('p:') ? { parentProjectId: value.slice(2) } : { linkedChatId: value.slice(2) });
-      setUI({ conversationId: chat.id, tab: 'chat' });
-      window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'chat' }));
+      const chat = createLinkedChat(value.startsWith('p:') ? { parentProjectId: value.slice(2),dedicated:true } : { linkedChatId: value.slice(2),dedicated:true });
+      openChatWorkspace(chat.id);
     } },
     ...(link ? [
       { label: 'تحديث السياق / Sync Summary', onClick: () => { refreshHandoff(conversationId); toast('تم تحديث سياق المشروع ✓'); } },
       { label: 'فحص السياق والكود', onClick: () => onInspect?.() },
       ...(linkedProject(conversationId) ? [{ label: 'تعديل المشروع المرتبط', onClick: () => onFix?.() },
-        { label: 'فتح المشروع والمعاينة', onClick: () => { setUI({ projectId: linkedProject(conversationId).id, tab: 'builder' }); window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'builder' })); } }] : []),
+        { label: 'فتح المشروع والمعاينة', onClick: () => { const p=linkedProject(conversationId);switchWorkspace(p.workspace_id||'primary');setUI({projectId:p.id,tab:'builder'}); window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'builder' })); } }] : []),
     ] : []),
   ] });
 }

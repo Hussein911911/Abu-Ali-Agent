@@ -1,3 +1,4 @@
+import {activeWorkspaceId} from './store.js';
 import { CONTINUITY_INSTRUCTIONS, budgetTurns, clipContext, textContext } from './conversation-context.js';
 import { RESPONSE_STYLE } from './response-style.js';
 import { providerAvailable, providerOrder, ensureProviderAccess } from './provider-access.js';
@@ -272,7 +273,7 @@ const PREF_RE = /(?:\b(?:always|prefer|i like|my brand|remember|from now on|use)
 
 export function recallMemories({ projectId } = {}) {
   const mems = state.settings.memories || [];
-  return mems.filter((m) => !m.project_id || m.project_id === projectId);
+  return mems.filter((m) => (m.workspace_id||'primary')===activeWorkspaceId()&&(!m.project_id || m.project_id === projectId));
 }
 
 export function formatMemories(mems) {
@@ -286,8 +287,8 @@ export function remember({ kind = 'preference', text, projectId = null } = {}) {
   if (!t) return null;
   const pid = projectId || null;
   const mems = [...(state.settings.memories || [])];
-  if (mems.some((m) => m.text === t && (m.project_id || null) === pid)) return null;
-  const entry = { id: uuid(), kind, text: t, project_id: pid, created_at: nowISO() };
+  if (mems.some((m) => (m.workspace_id||'primary')===activeWorkspaceId()&&m.text === t && (m.project_id || null) === pid)) return null;
+  const entry = { workspace_id:activeWorkspaceId(), id: uuid(), kind, text: t, project_id: pid, created_at: nowISO() };
   mems.push(entry);
   while (mems.length > MEMORY_CAP) mems.shift();
   setSettings({ memories: mems });
