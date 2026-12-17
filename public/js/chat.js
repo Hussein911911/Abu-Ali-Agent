@@ -1,3 +1,4 @@
+import {mountClarification} from './clarification.js';
 import {mountGitHubCI} from './github-ci.js';
 import {beginActivity,activityStep,activityHTML,onActivity,draftStats} from './activity.js';
 import {submitBackground,backgroundTasks} from './background-tasks.js';
@@ -120,6 +121,8 @@ export function renderChatPanel(root, opts = {}) {
   let foregroundActivityId=null;
   const offs = [];
   const ciViews=new Map();
+  let clarification=null;
+  offs.push(()=>clarification?.cleanup());
   offs.push(()=>{for(const view of ciViews.values())view.cleanup();ciViews.clear();});
   offs.push(on('session', () => { controller?.abort(); destroyed = true; closeImageViewer(); root.replaceChildren(); }));
 
@@ -296,7 +299,7 @@ export function renderChatPanel(root, opts = {}) {
 
   root.querySelector('.composer-add').addEventListener('click',e=>{
     const menu=document.createElement('div');menu.className='composer-quick-menu';
-    [['مهمة بالخلفية',()=>dispatchBackground()],['خط أنابيب التنفيذ المغلق',()=>openClosedLoop()],['Connections / الربط',()=>root.querySelector('.conn-btn').click()],['Supabase',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:conv?.id}}))],['GitHub',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:conv?.id}}))],['Cloudflare',()=>openCloudflare()],['Attach image or file / إرفاق ملف',()=>attachInput.click()],['ربط السياق',()=>root.querySelector('.handoff-btn').click()]].forEach(([label,run])=>{const button=document.createElement('button');button.textContent=label;button.onclick=()=>{closePopovers();run();};menu.append(button);});popover(e.currentTarget,menu,{width:240});
+    [['حوار التوضيح التفاعلي',()=>{const value=input.value.trim();if(value&&!streaming&&!attachment){if(clarification.handle(value,{force:true})){input.value='';quickMenu.hide();autosize();}}else toast('أبو علي: اكتب المهمة أولاً؛ الحوار يوضّحها بدون تنفيذ.','warn');}],['مهمة بالخلفية',()=>dispatchBackground()],['خط أنابيب التنفيذ المغلق',()=>openClosedLoop()],['Connections / الربط',()=>root.querySelector('.conn-btn').click()],['Supabase',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:conv?.id}}))],['GitHub',()=>window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:conv?.id}}))],['Cloudflare',()=>openCloudflare()],['Attach image or file / إرفاق ملف',()=>attachInput.click()],['ربط السياق',()=>root.querySelector('.handoff-btn').click()]].forEach(([label,run])=>{const button=document.createElement('button');button.textContent=label;button.onclick=()=>{closePopovers();run();};menu.append(button);});popover(e.currentTarget,menu,{width:240});
   });
   const connBtn = root.querySelector('.conn-btn');
   const connBadge = root.querySelector('.conn-badge');
@@ -470,7 +473,7 @@ export function renderChatPanel(root, opts = {}) {
         <div class="msg-body">
           <div class="msg-activity">${activityHTML(m.id)}</div>
           <div class="msg-content" dir="auto">${body}${generated ? `<details class="generated-image-prompt"><summary title="Show or hide image prompt" aria-label="Show or hide image prompt">${cueLabel('edit', 'Prompt')}${icon('chevronDown', 'ui-cue prompt-chevron')}</summary><p dir="auto">${esc(generated.prompt)}</p></details>` : ''}</div>
-          <div class="msg-ci"></div>
+          <div class="msg-ci"></div><div class="msg-clarify"></div>
           ${hasImage ? `<div class="message-image-actions" role="group" aria-label="Image actions">
             <button type="button" class="generated-image-open" title="Open image" aria-label="Open image">${cueLabel('external', generated ? 'Open' : 'Open image')}</button>
             <button type="button" class="generated-image-download" title="Download image" aria-label="Download image">${cueLabel('download', generated ? 'Save' : 'Download')}</button>
@@ -529,11 +532,13 @@ export function renderChatPanel(root, opts = {}) {
     messagesEl.classList.remove('is-new-chat');
     messagesEl.innerHTML = msgs.map(messageHtml).join('');
     for(const node of messagesEl.querySelectorAll('.msg')){const view=ciViews.get(node.dataset.id);if(view)node.querySelector('.msg-ci').append(view.host);}
+    clarification?.render();
     scrollBottom(true);
   }
   function refreshActivity(id){if(destroyed)return;for(const node of messagesEl.querySelectorAll('.msg')){if(id&&node.dataset.id!==id)continue;const target=node.querySelector('.msg-activity');if(target){const open=[...target.querySelectorAll('details[open]')].map(d=>d.dataset.step);target.innerHTML=activityHTML(node.dataset.id);target.querySelectorAll('details').forEach(d=>{d.open=open.includes(d.dataset.step);});}}}
   function renderBackgroundMessages(){if(!conv)return;for(const job of backgroundTasks.snapshot()){const row=getRow('messages',job.messageId);if(!row||row.conversation_id!==conv.id||row.id===foregroundActivityId)continue;const old=[...messagesEl.querySelectorAll('.msg')].find(n=>n.dataset.id===row.id);if(old)old.outerHTML=messageHtml(row);else messagesEl.insertAdjacentHTML('beforeend',messageHtml(row));}}
   offs.push(onActivity(refreshActivity));
+  clarification=mountClarification({canInteract:()=>!streaming&&!destroyed,messages:messagesEl,conversation:()=>conv,ensureConversation:()=>{if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}return conv;},draft:value=>{input.value=value;autosize();input.focus();},redraw:()=>{renderMessages();scrollBottom(true);}});
   renderMessages();
   offs.push(on('providers', () => { if (!streaming && !destroyed && (!conv || !messagesFor(conv.id).length)) renderEmpty(); }));
   offs.push(on('settings', () => { if (!streaming && !destroyed && (!conv || !messagesFor(conv.id).length)) renderEmpty(); }));
@@ -655,11 +660,16 @@ export function renderChatPanel(root, opts = {}) {
     sendBtn.setAttribute('aria-label',on_?'Stop response':'Send message');
     sendBtn.title = on_ ? 'Stop generating' : 'Send';
     input.disabled = false;
+    clarification?.render();
   }
 
   async function send(rawText, forceImage = false) {
     if(attaching){showError('Wait for the image to attach. / انتظر تحميل الصورة.');return;}
     let text = (rawText ?? input.value).trim()||(attachment?'Describe this image. / صف هذه الصورة.':'');
+    if(!streaming&&!forceImage&&!attachment){
+      const explicit=text.match(/^\/clarify\s+([\s\S]+)$/i);
+      if(clarification.handle(explicit?explicit[1]:text,{force:!!explicit})){input.value='';quickMenu.hide();autosize();return;}
+    }
     const background=text.match(/^\/(?:background|bg)\s+([\s\S]+)$/i);if(background){dispatchBackground(background[1]);return;}
     if(/^\/workflow\s*$/i.test(text)){if(!streaming){input.value='';openClosedLoop();}return;}
     const command=parseQuickCommand(text);

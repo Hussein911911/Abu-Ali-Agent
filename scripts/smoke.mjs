@@ -630,7 +630,8 @@ fetchHandler = async (u) => {
   if (u.includes('generativelanguage.googleapis.com')) return sseGemini(['```html\n<!doctype html><html><body><h1>Agent Portfolio</h1></body></html>\n```']);
   return null;
 };
-cInput.value = 'ابني موقع portfolio شخصي';
+// Exercise the existing direct code path; ambiguous requests now discover requirements first.
+cInput.value = 'ابني موقع portfolio شخصي بأفضل تقدير بدون أسئلة';
 cSend.click();
 await wait(600);
 const codeConv = store.getRow('conversations', autoConv.id);

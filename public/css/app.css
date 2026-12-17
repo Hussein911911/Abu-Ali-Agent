@@ -1046,3 +1046,11 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 .ci-ref { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 7px; color: inherit; background: var(--panel2); border: 1px solid var(--border); border-radius: 7px; }
 .ci-card button { max-width: 100%; white-space: normal; }
 .ci-card a { overflow-wrap: anywhere; }
+
+.msg-clarify:empty { display: none; }
+.clarification-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; min-width: 0; max-width: 100%; }
+.clarification-chip { min-height: 40px; max-width: 100%; padding: 7px 10px; border: 1px solid var(--border2); border-radius: 14px; color: inherit; background: var(--panel2); font: inherit; font-size: 12px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+.clarification-chip:hover:not(:disabled), .clarification-chip[aria-pressed="true"] { border-color: var(--gold); background: var(--panel3); }
+.clarification-chip:disabled { opacity: .55; cursor: default; }
+.clarification-skip { flex-basis: auto; border-style: dashed; }
+.clarification-note { display: block; font-size: 11px; color: var(--muted); line-height: 1.7; overflow-wrap: anywhere; }
