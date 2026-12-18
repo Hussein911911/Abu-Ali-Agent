@@ -6,7 +6,7 @@ const s=await import('../public/js/store.js');const t=await import('../public/js
 s.setSession({user:{id:'task-owner'},access_token:'fixture-jwt',expires_at:Date.now()+3600000});
 let count=0;const check=(label,value)=>{assert.ok(value,label);console.log(' ✓ '+label);count++;};
 const c=s.createConversation(),p=s.createProject('Project','<h1>local</h1>');s.patchRow('conversations',c.id,{project_id:p.id});
-s.setSettings({keys:{groq:'fixture-kept-key'}});const keyBefore=s.state.settings.keys.groq;let active=c.id;const host=document.querySelector('#status'),off=t.mountTaskState(host,()=>active);
+s.setSettings({keys:{groq:'fixture-kept-key'}},{legacyConsent:true});const keyBefore=s.state.settings.keys.groq;let active=c.id;const host=document.querySelector('#status'),off=t.mountTaskState(host,()=>active);
 const draft=t.taskHandle(c.id,'clarify',{fresh:true});t.taskStep(draft,'draft','ready');
 check('clarification only marks a draft, never CI/PR/deploy',t.taskSnapshot(c.id).steps.draft==='ready'&&t.taskSnapshot(c.id).steps.deploy==='pending');
 check('stage-specific states reject cross-flow success claims',!t.taskStep(draft,'draft','merged')&&!t.taskStep(draft,'checks','success'));
@@ -20,7 +20,7 @@ t.taskStep(workflow,'deploy','success');s.patchRow('projects',p.id,{html:'<h1>ne
 check('local edits invalidate all external stage associations, including silent edits',t.taskSnapshot(c.id).steps.local==='local'&&['checks','pr','deploy'].every(k=>t.taskSnapshot(c.id).steps[k]==='pending'));
 check('late external callback for old local version is ignored',!t.taskStep(workflow,'deploy','success'));
 const connectors=await import('../public/js/connectors.js');
-const bound=connectors.saveProfile({type:'github',name:'Repo',config:{oauth:true,authMode:'oauth',repo:'owner/repo'},bindTo:c.id}).profile;
+const bound=connectors.saveProfile({legacyConsent:true,type:'github',name:'Repo',config:{oauth:true,authMode:'oauth',repo:'owner/repo'},bindTo:c.id}).profile;
 const linked=t.taskHandle(c.id,'workflow');t.taskStep(linked,'pr','opened');connectors.setBinding(c.id,bound.id,false);
 check('connector opt-out invalidates prior associations and stale callbacks',t.taskSnapshot(c.id).steps.pr==='pending'&&!t.taskStep(linked,'pr','merged'));
 const next=t.taskHandle(c.id,'chat',{fresh:true});t.taskStep(next,'draft','working');

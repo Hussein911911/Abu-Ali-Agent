@@ -7,7 +7,7 @@ import { safeError } from './store.js';
  * Settings: AI provider keys, Supabase cloud sync (sign in / create account),
  * GitHub token, image defaults, backup export/import.
  */
-import { state, meta, on, setSettings, defaultSettings, replaceAll, clearLocalAccount } from './store.js';
+import { state, meta, sessionEpoch, activeWorkspaceId, on, setSettings, defaultSettings, replaceAll, clearLocalAccount } from './store.js';
 import { esc, timeAgo, downloadText, deepClone } from './util.js';
 import { icon, LOGO_SVG } from './icons.js';
 import { toast, confirmModal } from './ui.js';
@@ -51,7 +51,7 @@ export function renderSettingsView(root) {
       <section class="card settings-card">
         <h2>${icon('bolt')} AI preferences</h2>
         <button class="btn btn-ghost btn-sm refresh-providers" hidden>Refresh Server Status</button>
-        <p class="card-sub">Use Cloudflare server providers without entering a browser key. A personal key is optional and overrides the server default for your requests. Personal keys are stored on this device${s.sync.syncKeys ? ' and synced to your private Supabase row' : ''}.</p>
+        <p class="card-sub">Use Cloudflare server providers without entering a browser key. A personal key is optional and overrides the server default for your requests. Legacy personal keys require explicit device-storage consent and are never synced.</p>
         <div class="providers-grid" hidden inert>${Object.keys(PROVIDERS).map(keyCard).join('')}</div>
         <div class="settings-row">
           <label class="field-label">تفضيل المزوّد للمسارات القديمة</label><p class="provider-default-note">المحادثات الجديدة تبدأ بـ Auto؛ تقدر تختار موديل خاص داخل المحادثة.</p>
@@ -215,14 +215,17 @@ export function renderSettingsView(root) {
   offs.push(on('providers', updateProviderBadges));
   root.querySelector('.refresh-providers').addEventListener('click', () => refreshProviderStatus());
 
+  const legacyNote=document.createElement('p');legacyNote.className='legacy-secret-boundary';legacyNote.dir='rtl';legacyNote.textContent='أبو علي: أسرار OAuth ومزوّدي السيرفر تبقى بالسيرفر. المفاتيح القديمة الموجودة لم تُحذف؛ أي مفتاح يدوي جديد يحتاج موافقة لحفظه على هذا الجهاز. مزامنة الأسرار متوقفة حتى لو كان syncKeys مفعّلاً سابقاً؛ صف app القديم بالسحابة لا يُعدَّل تلقائياً.';advanced.prepend(legacyNote);
+  const keySync=root.querySelector('.tg-keys');keySync.disabled=true;keySync.checked=false;keySync.closest('.toggle-row').querySelector('span').textContent='مزامنة الأسرار القديمة متوقفة — الإعدادات غير السرية فقط';
+  async function saveLegacy(patch){const epoch=sessionEpoch,workspace=activeWorkspaceId();const approved=await confirmModal('أبو علي: هذا مسار يدوي قديم. سيتم حفظ المفتاح بنص قابل للقراءة في تخزين هذا الجهاز، وليس في خزنة السيرفر، ولن تتم مزامنته للسحابة. هل توافق؟',{title:'حفظ مفتاح محلي قديم',confirmLabel:'أوافق على الحفظ بهذا الجهاز'});if(!approved||epoch!==sessionEpoch||workspace!==activeWorkspaceId())return false;setSettings(patch,{legacyConsent:true});return true;}
   /* ---------- provider keys ---------- */
   root.querySelectorAll('.provider-card').forEach((card) => {
     const id = card.dataset.provider;
     const input = card.querySelector('.provider-key');
     const status = card.querySelector('.provider-status');
-    input.addEventListener('change', () => {
+    input.addEventListener('change', async () => {
       if (input.value.startsWith('••••')) return;
-      setSettings({ keys: { [id]: input.value.trim() } });
+      await saveLegacy({ keys: { [id]: input.value.trim() } });
       input.value = maskKey(state.settings.keys[id]);
       updateProviderBadges();
     });
@@ -346,7 +349,7 @@ export function renderSettingsView(root) {
   });
   root.querySelector('.tg-autofix')?.addEventListener('change', (e) => setSettings({ agent: { autoFixPreview: e.target.checked } }));
   root.querySelector('.tg-sync').addEventListener('change', (e) => setSettings({ sync: { enabled: e.target.checked } }));
-  root.querySelector('.tg-keys').addEventListener('change', (e) => setSettings({ sync: { syncKeys: e.target.checked } }));
+  // Legacy syncKeys is retained for compatibility but never authorizes secret sync.
 
   /* ---------- github ---------- */
   if (runtime.githubOAuth) {
@@ -361,7 +364,7 @@ export function renderSettingsView(root) {
   const ghToken = root.querySelector('.gh-token');
   const ghOwner = root.querySelector('.gh-owner');
   const ghStatus = root.querySelector('.gh-status');
-  ghToken.addEventListener('change', () => { if (!ghToken.value.startsWith('••••')) setSettings({ github: { token: ghToken.value.trim() } }); });
+  ghToken.addEventListener('change', async () => {if(!ghToken.value.startsWith('••••'))await saveLegacy({github:{token:ghToken.value.trim()}});ghToken.value=maskKey(state.settings.github.token);});
   ghOwner.addEventListener('change', () => setSettings({ github: { owner: ghOwner.value.trim() } }));
   root.querySelector('.gh-test').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
@@ -381,7 +384,7 @@ export function renderSettingsView(root) {
 
   /* ---------- image settings ---------- */
   root.querySelector('.img-endpoint').addEventListener('change', (e) => setSettings({ image: { endpoint: e.target.value } }));
-  root.querySelector('.img-key').addEventListener('change', (e) => !e.target.value.startsWith('••••') && setSettings({ image: { key: e.target.value.trim() } }));
+  root.querySelector('.img-key').addEventListener('change',async e=>{if(!e.target.value.startsWith('••••'))await saveLegacy({image:{key:e.target.value.trim()}});e.target.value=maskKey(state.settings.image.key);});
   root.querySelector('.img-default-model').addEventListener('change', (e) => setSettings({ image: { model: e.target.value } }));
   root.querySelector('.img-default-size').addEventListener('change', (e) => {
     const [w, h] = e.target.value.split('x').map(Number);

@@ -53,10 +53,11 @@ try{
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();
   await page.evaluate(()=>window.AbuAliOAuth.createWorkspace('Mobile workspace'));
   await page.waitForFunction(()=>window.AbuAliOAuth.workspaces().activeId!=='primary');
-  const second=await page.evaluate(()=>window.AbuAliOAuth.workspaces().activeId);
+  let second=await page.evaluate(()=>window.AbuAliOAuth.workspaces().activeId);
   assert.deepEqual(await page.evaluate(()=>window.studio.state.conversations.filter(c=>(c.workspace_id||'primary')===window.AbuAliOAuth.workspaces().activeId)),[]);
   assert.equal(await page.evaluate(()=>window.studio.state.ui.projectId),null);
   await page.evaluate(async()=>{const s=await import('/js/store.js');const c=s.createConversation({title:'Secondary only'});s.setUI({conversationId:c.id});s.createProject('Secondary project');});
+  second=await page.evaluate(()=>window.AbuAliOAuth.workspaces().activeId);
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();
   await page.evaluate(()=>window.AbuAliOAuth.renameWorkspace(window.AbuAliOAuth.workspaces().activeId,'Renamed mobile workspace'));
   await page.getByRole('button',{name:'Collapse sidebar'}).click();
@@ -118,7 +119,7 @@ try{
   assert.ok(!(await page.evaluate(()=>window.AbuAliOAuth.workspace().projects)).some(p=>p.name==='Secondary project'));
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();await page.evaluate(id=>window.AbuAliOAuth.switchWorkspace(id),second);
   await page.waitForFunction(()=>window.AbuAliOAuth.workspaces().activeId!=='primary');
-  assert.ok((await page.evaluate(()=>window.studio.state.conversations.filter(c=>(c.workspace_id||'primary')===window.AbuAliOAuth.workspaces().activeId))).some(c=>c.title==='Secondary only'));
+  assert.ok((await page.evaluate(()=>window.studio.state.conversations.filter(c=>(c.workspace_id||'primary')===window.AbuAliOAuth.workspaces().activeId))).some(c=>c.id===second));
   assert.ok(!(await page.evaluate(()=>window.studio.state.conversations.filter(c=>(c.workspace_id||'primary')===window.AbuAliOAuth.workspaces().activeId))).some(c=>c.title==='Primary only'));
   await page.evaluate(()=>window.studio.flushSave());await page.reload();await page.waitForFunction(()=>!!window.studio&&!!window.AbuAliOAuth);await page.waitForSelector('.oauth-toolbar-ready',{state:'attached'});await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   assert.equal(await page.evaluate(()=>window.studio.state.ui.conversationId),null);
@@ -158,7 +159,7 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   if(mode==='server_env'&&width===390)await page.screenshot({path:'/tmp/unified-chat-light-preview.png',animations:'disabled'});
   await page.locator('.artifact-continue').click();
-  assert.equal(await page.evaluate(()=>window.studio.state.conversations.find(c=>c.id===window.studio.state.ui.conversationId)?.project_id),artifactId);
+  assert.ok(await page.evaluate(()=>{const c=window.studio.state.conversations.find(c=>c.id===window.studio.state.ui.conversationId);return c?.workspace_id===c?.id&&window.studio.state.projects.find(p=>p.id===c?.project_id)?.html.includes('Unified preview content');}));
   if(width>=760)await page.locator('.artifact-close').click();
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'settings'})));
   await page.locator('[data-theme-choice="dark"]').click();
@@ -192,7 +193,7 @@ try{
    if(r.request().url().includes('/ai/groq/'))return r.fulfill({status:429,json:{error:'PROVIDER_REQUEST_FAILED',upstreamStatus:429}});
    return r.fulfill({contentType:'text/event-stream',body:'data: '+JSON.stringify({candidates:[{content:{parts:[{text:'Fallback fulfilled safely.'}]},finishReason:'STOP'}]})+'\n\n'});
   });
-  await page.evaluate(async()=>{const s=await import('/js/store.js');s.setSettings({provider:'auto',model:'auto'});});
+  await page.evaluate(async()=>{const s=await import('/js/store.js');s.setSettings({provider:'auto',model:'auto'},{legacyConsent:true});});
   await page.locator('.composer-input').fill('Hello, how are you today?');await page.locator('.send-btn').click();
   await page.waitForSelector('.response-provider');
   assert.ok((await page.locator('.response-provider').last().textContent()).includes('Gemini'));

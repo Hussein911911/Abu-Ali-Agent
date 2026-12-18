@@ -130,18 +130,19 @@ export function renderChatPanel(root, opts = {}) {
 
   function resolveConversation() {
     if (mode === 'build') {
-      let c = workspaceRows('conversations').find((x) => x.mode === 'build' && x.project_id === opts.projectId);
+      let c=workspaceRows('conversations').find(x=>x.project_id===opts.projectId)||getRow('conversations',state.ui.conversationId);
+      if(c&&opts.projectId&&c.project_id!==opts.projectId)patchRow('conversations',c.id,{project_id:opts.projectId});
       if (!c) c = createConversation({ mode: 'build', projectId: opts.projectId, title: 'Builder' });
-      return c;
+      opts.projectId=c.project_id;return c;
     }
     if (state.ui.conversationId) {
-      const c = getRow('conversations', state.ui.conversationId);
-      if (c) return c;
+      const id=state.ui.conversationId;const raw=state.conversations.find(c=>c.id===id&&(!c.user_id||c.user_id===state.session?.user?.id));
+      if(raw&&(raw.workspace_id!==raw.id||raw.workspace_id!==activeWorkspaceId()))openChatWorkspace(id,{notify:false});
+      const c=getRow('conversations',id);if(c)return c;
     }
     // An explicit empty selection is New Chat, not permission to reopen history.
     if (state.ui.conversationId === null) return null;
-    const latest = sortedRows('conversations')[0];
-    return latest || null;
+    return null;
   }
 
   root.innerHTML = `
@@ -312,6 +313,7 @@ export function renderChatPanel(root, opts = {}) {
     const profiles=conv?activeProfiles(conv.id):[];
     const n = profiles.length;
     const context=root.querySelector('.composer-context');
+    if(!context)return;
     context.replaceChildren();profiles.filter(p=>['github','supabase'].includes(p.type)).forEach(p=>{const badge=document.createElement('span');badge.textContent=(p.type==='github'?'⌘ ':'ϟ ')+(p.config.repo||p.config.projectRef||p.name);badge.title=p.name;context.append(badge);});const project=getRow('projects',opts.projectId||conv?.project_id);if(project?.github_repo&&!profiles.some(p=>p.config.repo===project.github_repo)){const badge=document.createElement('span');badge.textContent='⌘ '+project.github_repo;context.append(badge);}context.hidden=true;
     connBadge.hidden = !n;
     connBadge.textContent = String(n);

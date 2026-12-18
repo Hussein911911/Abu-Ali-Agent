@@ -19,6 +19,7 @@ function localState(id){const p=getRow('projects',getRow('conversations',id)?.pr
 function row(id){if(!id||!getRow('conversations',id))return null;const r=records.get(key(id));if(r&&(r.fingerprint!==fingerprint(id)||r.bindings!==bindings(id))){const edited=r.fingerprint!==fingerprint(id);r.fingerprint=fingerprint(id);r.bindings=bindings(id);r.revision++;if(edited)r.steps.local=localState(id);for(const s of ['checks','pr','deploy'])r.steps[s]='pending';}return r;}
 export function taskHandle(id,flow='chat',{fresh=false}={}){
  if(!id||!getRow('conversations',id)||!Object.hasOwn(flows,flow))return null;
+ if(observedScope!==scope()){observedScope=scope();records.clear();background.clear();}
  if(fresh)anchorProjectTask(id);
  let r=row(id);if(!r||fresh){r={id:++serial,revision:0,flow,fingerprint:fingerprint(id),bindings:bindings(id),steps:{draft:'pending',local:localState(id),checks:'pending',pr:'pending',deploy:'pending'}};records.set(key(id),r);if(records.size>100)records.delete(records.keys().next().value);}
  r.flow=flow;notify();return {key:key(id),conversation:id,id:r.id,revision:r.revision};

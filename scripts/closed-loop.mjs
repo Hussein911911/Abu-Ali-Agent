@@ -4,7 +4,7 @@ const dom=new JSDOM('<main></main>',{url:'https://studio.test',pretendToBeVisual
 for(const k of ['window','document','localStorage','location','navigator','CustomEvent','Event','HTMLElement','requestAnimationFrame','cancelAnimationFrame','getComputedStyle'])Object.defineProperty(globalThis,k,{configurable:true,value:dom.window[k]});
 const s=await import('../public/js/store.js');const {saveProfile,setBinding}=await import('../public/js/connectors.js');const {mountClosedLoop}=await import('../public/js/closed-loop.js');
 s.setSession({user:{id:'workflow-owner'},access_token:'fixture-jwt',expires_at:Date.now()+3600000});
-const chat=s.createConversation();const profile=saveProfile({type:'github',name:'Repo',config:{oauth:true,authMode:'oauth',repo:'o/r'}}).profile;
+const chat=s.createConversation();const profile=saveProfile({legacyConsent:true,type:'github',name:'Repo',config:{oauth:true,authMode:'oauth',repo:'o/r'}}).profile;
 let count=0;const check=(label,ok)=>{assert.ok(ok,label);count++;console.log(' ✓ '+label);};
 const tick=()=>new Promise(r=>setTimeout(r,10));const host=document.querySelector('main');
 let calls=[],writes=[],approval=true,status='success',draft='',waits=0,mismatch=false,ui,confirmations=0;
@@ -17,7 +17,7 @@ try{
  status='active';mount();await click('فحص ثم طلب تأكيد إنشاء PR');await click('مراجعة وتأكيد دمج PR');check('polling bounded and timeout is not reported as build failure',waits===30&&host.textContent.includes('لا يعني فشل'));ui.cleanup();
  mismatch=true;mount();await click('فحص ثم طلب تأكيد إنشاء PR');check('source mismatch blocks PR and merge writes',writes.length===0&&host.textContent.includes('لا يطابق'));ui.cleanup();mismatch=false;
  mount();setBinding(chat.id,profile.id,false);await click('فحص ثم طلب تأكيد إنشاء PR');check('explicit chat connector opt-out respected',calls.length===0&&writes.length===0);ui.cleanup();setBinding(chat.id,profile.id,true);
- const cf=saveProfile({type:'cloudflare',name:'Pages',config:{serverSide:true,kind:'pages',project:'pages'}}).profile;setBinding(chat.id,cf.id,true);
+ const cf=saveProfile({legacyConsent:true,type:'cloudflare',name:'Pages',config:{serverSide:true,kind:'pages',project:'pages'}}).profile;setBinding(chat.id,cf.id,true);
  mount();await click('مراجعة وتأكيد نشر Pages الحالي');check('direct Pages deploy uses a distinct confirmation gate',confirmations===1&&writes.join()==='trigger_deployment');ui.cleanup();
  mount();await click('فحص ثم طلب تأكيد إنشاء PR');s.createWorkspace('Other');await click('مراجعة وتأكيد دمج PR');check('workspace switch prevents old workflow merge',writes.join()==='push');ui.cleanup();s.switchWorkspace('primary');
  check('workflow never persists approval IDs, traces or tokens',!JSON.stringify(localStorage).includes('approvalId')&&!host.textContent.includes('fixture-jwt'));

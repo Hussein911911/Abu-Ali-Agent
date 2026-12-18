@@ -44,12 +44,12 @@ globalThis.fetch=async(url,options={})=>{
  return Response.json({choices:[{message:{content:'A fixture rose.'}}]});
 };
 try{
- runtime.publicMode=false;store.setSettings({provider:'groq',model:'llama-3.3-70b-versatile',keys:{groq:'fixture-groq',gemini:'fixture-gemini',openrouter:'fixture-openrouter'}});
+ runtime.publicMode=false;store.setSettings({provider:'groq',model:'llama-3.3-70b-versatile',keys:{groq:'fixture-groq',gemini:'fixture-gemini',openrouter:'fixture-openrouter'}},{legacyConsent:true});
  const conv=store.createConversation({provider:'groq',model:'llama-3.3-70b-versatile'});store.setUI({conversationId:conv.id});
  for(const turn of turns.slice(0,-2))store.addMessage(conv.id,turn.role,turn.content);
  store.putRow('images',{id:'cache-image',prompt:'Gold rose by the river',url:data,width:1024,height:1024,model:'flux',status:'ready'});
  const other=store.createConversation({title:'Other thread'});store.addMessage(other.id,'user','OTHER_THREAD_SHOULD_NOT_LEAK');
- panel=renderChatPanel(document.querySelector('main'));await panel.send('Make its greeting shorter');
+ store.setUI({conversationId:conv.id});panel=renderChatPanel(document.querySelector('main'));await panel.send('Make its greeting shorter');
  check('real Chat request carries earlier user and assistant turns',lastBody.messages.some(t=>t.role==='user'&&t.content.includes('polite Iraqi'))&&lastBody.messages.some(t=>t.role==='assistant'&&t.content.includes('Agreed:')));
  check('other threads never enter a contextual request',!JSON.stringify(lastBody).includes('OTHER_THREAD_SHOULD_NOT_LEAK'));
  check('real Chat request strips old bytes and carries continuity policy',!JSON.stringify(lastBody.messages).includes(PNG_BASE64)&&lastBody.messages[0].content.includes(CONTINUITY_INSTRUCTIONS));

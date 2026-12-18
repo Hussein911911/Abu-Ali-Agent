@@ -6,7 +6,7 @@ import { safeError } from './store.js';
  * Website Builder: prompt chat + live preview (desktop/tablet/mobile) + code
  * editor, with confirmed branch/PR writes and explicit deployment actions.
  */
-import { state, on, emit, setUI, getRow, patchRow, sortedRows, createProject, deleteProject } from './store.js';
+import { state, on, emit, setUI, getRow, patchRow, sortedRows, createProject, createConversation, deleteProject } from './store.js';
 import { esc, debounce, throttle, downloadText, slugify, isMobileViewport, copyText } from './util.js';
 import { icon } from './icons.js';
 import { toast, confirmModal, promptModal, modal } from './ui.js';
@@ -158,7 +158,8 @@ export function renderBuilderView(root) {
   /* ================= full builder ================= */
 
   function mount() {
-    const project = activeProject();
+    let project = activeProject();
+    if(project&&!sortedRows('conversations').some(c=>c.workspace_id===c.id)){const c=createConversation({mode:'build',projectId:project.id,title:project.name});project=getRow('projects',c.project_id);}
     if (!project) { mountEmpty(); return; }
     cleanupInner();
     activeFile = 'index.html';

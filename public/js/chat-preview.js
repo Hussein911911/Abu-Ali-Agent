@@ -1,4 +1,4 @@
-import {state,sessionEpoch,activeWorkspaceId,on,getRow,workspaceRows,setUI,createConversation} from './store.js';
+import {state,sessionEpoch,activeWorkspaceId,on,getRow,workspaceRows,setUI,createConversation,openChatWorkspace} from './store.js';
 import {projectSnapshot} from './project-snapshot.js';
 import {esc,downloadText} from './util.js';
 import {displayCode} from './project-changes.js';
@@ -50,7 +50,7 @@ export function mountChatPreview(root,{continueProject}){
   const project=workspaceRows('projects').find(p=>p.id===selected);if(!project)return;
   let chat=workspaceRows('conversations').find(c=>c.project_id===project.id);
   if(!chat)chat=createConversation({mode:'chat',projectId:project.id,title:project.name});
-  setUI({conversationId:chat.id,projectId:project.id});continueProject();if(innerWidth<760)close();
+  openChatWorkspace(chat.id,{notify:false});continueProject();if(innerWidth<760)close();
  };
  const key=e=>{if(e.key==='Escape'&&!panel.hidden)close();};window.addEventListener('studio:workspace-panel',show);window.addEventListener('keydown',key);
  const invalidate=()=>{selected=null;lastHtml=null;currentView=null;remote.clear();frame.srcdoc='';code.textContent='';diffs.replaceChildren();panel.querySelector('.artifact-files').replaceChildren();select.replaceChildren();panel.querySelector('.artifact-snapshot-note').textContent='';panel.dataset.projectId='';panel.hidden=true;};

@@ -14,6 +14,7 @@ export const backgroundTasks=createTaskQueue({scope});
 let observedScope=scope();
 for(const event of ['session','workspace'])on(event,()=>{const next=scope();if(next!==observedScope){observedScope=next;backgroundTasks.invalidate();}});
 export function submitBackground({text,conversationId,projectId,provider='auto',model}){
+ if(observedScope!==scope()){observedScope=scope();backgroundTasks.invalidate();}
  if(!getRow('conversations',conversationId))throw new Error('TASK_SCOPE_REQUIRED');
  if(!backgroundTasks.canEnqueue())throw new Error('TASK_QUEUE_FULL');
  const command=parseQuickCommand(text),prompt=command?quickCommandPrompt(command):String(text||'').trim();if(!prompt)throw new Error('TASK_EMPTY');

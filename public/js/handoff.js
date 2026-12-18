@@ -48,7 +48,7 @@ export function createLinkedChat({ parentProjectId = null, linkedChatId = null, 
   const parentWorkspaceId=activeWorkspaceId();
   if(dedicated)freshChatWorkspace({notify:false});
   const chat = createConversation({ title }); // deliberately no project_id or connector bindings
-  setSettings({ handoffs: { [chat.id]: { parentProjectId, linkedChatId, ...(dedicated?{parentWorkspaceId}:{}) } } });
+  setSettings({ handoffs: { [chat.id]: { parentProjectId, linkedChatId, parentWorkspaceId } } });
   refreshHandoff(chat.id);
   return chat;
 }

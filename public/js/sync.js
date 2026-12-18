@@ -1,13 +1,13 @@
+import {safeSettings,mergeSafeSettings} from './settings-boundary.js';
 import {safeWorkspaceRules} from './workspace-rules-data.js';
-import { CONNECTOR_CATALOG } from './connectors.js';
 import { safeError } from './store.js';
 /**
  * Auto-sync engine: local-first, last-write-wins per row.
  * - Every mutation marks rows dirty; a debounced push upserts them.
  * - Deletes are tombstoned and replayed.
  * - A pull merges remote rows by updated_at.
- * - Settings sync as a single JSON row (key = 'app'), optionally including
- *   API keys so your devices share configuration. Sessions never sync.
+ * - Secret-free settings use app-safe-v2. Legacy app rows are read-only fallback;
+ *   local keys are preserved and never uploaded, even with an old syncKeys flag.
  */
 import { state, meta, sessionEpoch, on, emit, save, putRow, defaultSettings } from './store.js';
 import { deepMerge, deepClone, nowISO, debounce } from './util.js';
@@ -42,33 +42,18 @@ function rowForUpload(table, row) {
   return out;
 }
 
-export function stripSecrets(settings) {
-  const s = deepClone(settings);
-  s.keys = { gemini: '', groq: '', openrouter: '' };
-  if (s.github) s.github.token = '';
-  if (s.image) s.image.key = '';
-  // Connector profiles sync (names/config/bindings) but secrets stay local
-  // unless the user enabled key-sync — same policy as provider API keys.
-  if (s.connectors?.profiles) {
-    s.connectors.profiles = s.connectors.profiles.map((p) => {
-      const config = { ...p.config };
-      for (const f of CONNECTOR_CATALOG[p.type]?.fields || []) if (f.sensitive) config[f.key] = '';
-      return { ...p, config, secrets: {} };
-    });
-  }
-  return s;
-}
+export function stripSecrets(settings){return safeSettings(settings);}
+const SETTINGS_KEY='app-safe-v2';
 
 async function pushSettings() {
   const epoch = sessionEpoch;
   if (!meta.settingsDirty) return;
-  const payload = state.settings.sync.syncKeys ? deepClone(state.settings) : stripSecrets(state.settings);
+  const payload = stripSecrets(state.settings);
   for(const w of Object.values(payload.workspaces||{}))if(w&&typeof w==='object'&&Object.hasOwn(w,'rules'))w.rules=safeWorkspaceRules(w.rules);
-  for(const p of payload.connectors?.profiles||[])if(p.type==='cloudflare'){p.secrets={};delete p.config.deployHookUrl;}
   await sb.rest('settings', {
     method: 'POST',
     query: '?on_conflict=user_id,key',
-    body: [{ user_id: state.session.user.id, key: 'app', value: payload }],
+    body: [{ user_id: state.session.user.id, key: SETTINGS_KEY, value: payload }],
     prefer: 'resolution=merge-duplicates,return=minimal',
   });
   if (epoch !== sessionEpoch) throw new Error('Session changed');
@@ -77,7 +62,9 @@ async function pushSettings() {
 
 async function pullSettings() {
   const epoch = sessionEpoch;
-  const rows = await sb.rest('settings', { query: `?select=*&user_id=eq.${encodeURIComponent(state.session.user.id)}&key=eq.app&limit=1` });
+  let rows = await sb.rest('settings', { query: `?select=*&user_id=eq.${encodeURIComponent(state.session.user.id)}&key=eq.${SETTINGS_KEY}&limit=1` });
+  if(!rows?.length){rows=await sb.rest('settings',{query:`?select=*&user_id=eq.${encodeURIComponent(state.session.user.id)}&key=eq.app&limit=1`});}
+
   if (epoch !== sessionEpoch) throw new Error('Session changed');
   const remote = rows?.[0];
   if (!remote) {
@@ -95,27 +82,7 @@ async function pullSettings() {
     for(const [id,w] of Object.entries(state.settings.workspaces||{}))if(!mergedWorkspaces[id]||(w.updated_at||'')>(mergedWorkspaces[id].updated_at||''))mergedWorkspaces[id]=deepClone(w);
     const workspaceMergeNeeded=JSON.stringify(mergedWorkspaces)!==JSON.stringify(incoming.workspaces||{});
     incoming.workspaces=mergedWorkspaces;
-    incoming.sync = { ...incoming.sync, syncKeys: state.settings.sync.syncKeys };
-    // Never lose local secrets when the cloud copy was synced without keys.
-    if (!state.settings.sync.syncKeys) {
-      incoming.keys = state.settings.keys;
-      if (incoming.github) incoming.github.token = state.settings.github.token;
-      if (incoming.image) incoming.image.key = state.settings.image.key;
-      // Keep local connector secrets when the cloud copy was synced without keys.
-      if (incoming.connectors?.profiles) {
-        const localProfiles = state.settings.connectors?.profiles || [];
-        incoming.connectors.profiles = incoming.connectors.profiles.map((p) => {
-          const local = localProfiles.find((x) => x.id === p.id);
-          const config = { ...p.config };
-          for (const f of CONNECTOR_CATALOG[p.type]?.fields || []) if (f.sensitive) config[f.key] = local?.config?.[f.key] || '';
-          return { ...p, config, secrets: local?.secrets || {} };
-        });
-      }
-    }
-    // Connection fields for THIS device stay local if remote left them empty.
-    incoming.supabase = state.settings.supabase;
-    for(const p of incoming.connectors?.profiles||[])if(p.type==='cloudflare'){p.secrets={};delete p.config.deployHookUrl;}
-    state.settings = deepMerge(defaultSettings(), incoming);
+    state.settings = deepMerge(defaultSettings(),mergeSafeSettings(state.settings,incoming));
     meta.settingsAt = remoteAt;
     meta.settingsDirty = workspaceMergeNeeded;
     if(workspaceMergeNeeded)meta.settingsAt=nowISO();
