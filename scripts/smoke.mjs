@@ -179,7 +179,7 @@ for (const tab of ['builder', 'images', 'settings', 'chat']) {
 
 console.log('— builder: END-TO-END auto-populate (the reported bug) —');
 const store = await import('../public/js/store.js');
-store.setSettings({ keys: { groq: 'gsk_smoke_key' }, provider: 'groq', model: 'openai/gpt-oss-120b' });
+store.setSettings({ keys: { groq: 'gsk_smoke_key' }, provider: 'groq', model: 'openai/gpt-oss-120b' },{legacyConsent:true});
 const historyBeforeNew=store.createConversation({title:'Previous history — keep me'});
 store.addMessage(historyBeforeNew.id,'user','Existing conversation message');
 window.AbuAliOAuth.openChat(historyBeforeNew.id);
@@ -200,7 +200,8 @@ store.deleteConversation(historyBeforeNew.id);store.setUI({conversationId:null})
 // The app itself exposes only Chat + Settings; building routes through Chat.
 const {renderBuilderView}=await import('../public/js/builder.js');
 let legacyCleanup;
-function mountLegacyBuilder(){legacyCleanup?.();window.studio.switchTab('chat');legacyCleanup=renderBuilderView(doc.querySelector('#view'));}
+function mountLegacyBuilder(){legacyCleanup?.();const target=store.state.projects.find(p=>p.id===store.state.ui.projectId);const owner=store.state.conversations.find(c=>c.project_id===target?.id);if(owner)store.openChatWorkspace(owner.id,{notify:false});else if(target)store.switchWorkspace(target.workspace_id);window.studio.switchTab('chat');legacyCleanup=renderBuilderView(doc.querySelector('#view'));}
+store.freshChatWorkspace({notify:false});
 const project = store.createProject('E2E Site', '<!doctype html><html><head><title>starter</title></head><body>old</body></html>');
 store.setUI({ projectId: project.id, stagePane: 'preview', mobileBuilderPane: 'chat' });
 mountLegacyBuilder();
@@ -388,6 +389,7 @@ mountLegacyBuilder();
 await wait(60);
 
 console.log('— code tab: visible files & crash-proof editor —');
+store.freshChatWorkspace({notify:false});
 const singleProj = store.createProject('Single file', '<!doctype html><html><body><h1>Solo</h1></body></html>');
 store.setUI({ projectId: singleProj.id, stagePane: 'code', mobileBuilderPane: 'chat' });
 mountLegacyBuilder();
@@ -414,7 +416,7 @@ check('editor host has mobile min-height', /\.code-editor-host \{ min-height: 55
 const appText = fs.readFileSync(path.join(root, 'public/js/app.js'), 'utf8');
 check('disruptive storage-full error banner removed', !appText.includes('Could not save locally'));
 
-console.log('— storage: graceful quota handling —');
+console.log('— storage: graceful quota handling —');legacyCleanup?.();legacyCleanup=null;window.studio.switchTab('settings');
 // Swap in a size-limited localStorage mock (store.js uses the global).
 const realLS = globalThis.localStorage;
 const lsMap = new Map();
@@ -449,6 +451,7 @@ for (let i = 0; i < 60; i++) {
   delete store.meta.dirty.messages[m.id];
 }
 const dirtyOld = store.addMessage(oldConv.id, 'user', 'unsynced important message'); // must survive level 1
+store.setUI({conversationId:null,projectId:singleProj.id});
 lsLimit = 150000;
 store.flushSave();
 check('quota hit handled without error event', !persistErrorFired && quotaThrows > 0);
@@ -458,26 +461,26 @@ const cachedOld = cached.projects.find((p) => p.id === oldProj.id);
 const cachedActive = cached.projects.find((p) => p.id === singleProj.id);
 check('old clean project pruned in cache only', cachedOld.html === '' && cachedOld._pruned === true);
 check('active project fully kept in cache', cachedActive.html.includes('<h1>Solo</h1>'));
-check('in-memory state untouched (full old html)', store.getRow('projects', oldProj.id).html.length > 400000);
+check('in-memory state untouched (full old html)', store.state.projects.find(p=>p.id===oldProj.id).html.length > 400000);
 check('unsynced old message kept at level 1', cached.messages.some((m) => m.id === dirtyOld.id));
 check('oldest clean messages trimmed', cached.messages.filter((m) => m.conversation_id === oldConv.id).length < 60);
 
 // Reload semantics: pruned shells must never be pushed over the cloud rows.
 store.meta.dirty.projects[oldProj.id] = true; // as if a push was pending
 store.load();
-const reloadedOld = store.getRow('projects', oldProj.id);
+const reloadedOld = store.state.projects.find(p=>p.id===oldProj.id);
 check('reload keeps pruned flag', reloadedOld._pruned === true);
 check('reload clears dirty flag on pruned shell', !store.meta.dirty.projects[oldProj.id]);
 const { mergeRemote } = await import('../public/js/sync.js');
 mergeRemote('projects', [{ id: oldProj.id, name: 'Old big site', html: '<html>RESTORED</html>', files: { 'styles.css': 'a{b:c}' }, updated_at: reloadedOld.updated_at }]);
-const refilled = store.getRow('projects', oldProj.id);
+const refilled = store.state.projects.find(p=>p.id===oldProj.id);
 check('cloud pull refills pruned project (equal timestamps)', refilled.html === '<html>RESTORED</html>' && !refilled._pruned);
 
 // Total storage failure → in-memory mode, UI keeps working, then recovers.
 lsLimit = 5;
 store.flushSave();
 check('total storage failure → memory mode, no throw', store.getStorageMode() === 'memory');
-check('state still fully usable in memory', store.getRow('projects', singleProj.id).html.includes('<h1>Solo</h1>'));
+check('state still fully usable in memory', store.state.projects.find(p=>p.id===singleProj.id).html.includes('<h1>Solo</h1>'));
 check('still no disruptive error event', !persistErrorFired);
 lsLimit = Infinity;
 store.flushSave(true);
@@ -496,7 +499,7 @@ window.studio.switchTab('settings');
 await wait(60);
 const keyInput = doc.querySelector('.provider-card[data-provider="groq"] .provider-key');
 keyInput.value = 'gsk_test_123';
-keyInput.dispatchEvent(new window.Event('change', { bubbles: true }));
+keyInput.dispatchEvent(new window.Event('change', { bubbles: true }));[...doc.querySelectorAll('.modal-actions button')].at(-1).click();await wait(5);
 check('provider key persists to settings', store.state.settings.keys.groq === 'gsk_test_123');
 store.flushSave();
 check('localStorage persisted', (window.localStorage.getItem('abu-ali-studio:v1') || '').includes('gsk_test_123'));
@@ -523,13 +526,13 @@ for(const prompt of ['اصنع صوره لبوابة عشتار','أنشئ صو�
 check('website request mentioning image stays code',agent.routeRequest('اصنع موقع يحتوي على صورة','chat')==='code'&&agent.routeRequest('build a website with an image','build')==='code');
 
 
-store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' }, provider: 'auto', model: 'auto' });
+store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' }, provider: 'auto', model: 'auto' },{legacyConsent:true});
 check('chat chain leads with Groq', agent.engineChain('chat')[0].provider === 'groq');
 check('code chain leads with Gemini', agent.engineChain('code')[0].provider === 'gemini');
 check('chains contain only configured providers', agent.engineChain('code').every((e) => store.state.settings.keys[e.provider]));
-store.setSettings({ keys: { groq: '', gemini: '', openrouter: '' } });
+store.setSettings({ keys: { groq: '', gemini: '', openrouter: '' } },{legacyConsent:true});
 check('no keys → empty chain (graceful)', agent.engineChain('chat').length === 0);
-store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } });
+store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } },{legacyConsent:true});
 
 // One-time migration to Auto.
 store.flushSave();
@@ -695,7 +698,7 @@ const nErr = tools.normalizePreviewError({ message: 'x is not defined', lineno: 
 check('normalizePreviewError: shape + signature', nErr.message.includes('x is not defined') && nErr.line === 3 && typeof nErr.signature === 'string');
 
 // memory helpers
-store.setSettings({ memories: [] });
+store.setSettings({ memories: [] },{legacyConsent:true});
 tools.remember({ kind: 'preference', text: 'always use dark theme', projectId: null });
 tools.remember({ kind: 'preference', text: 'always use dark theme', projectId: null });
 check('remember: dedupes', store.state.settings.memories.length === 1);
@@ -706,7 +709,7 @@ check('detectGithubAction: push/read/list', tools.detectGithubAction('push to gi
 check('isLocalizedEdit: tweak vs full build', agent.isLocalizedEdit('change the header color') === true && agent.isLocalizedEdit('build a new website') === false);
 
 console.log('— أبو علي modular toolset: tool execution (mocked) —');
-store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } });
+store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } },{legacyConsent:true});
 
 // patch_code tool (Gemini engine returns JSON patches)
 fetchHandler = async (u) => (u.includes('generativelanguage.googleapis.com')
@@ -743,14 +746,14 @@ const ruOff = await tools.readUrlTool({ url: 'https://x.test', onStatus: () => {
 check('read_url graceful when offline', ruOff.ok === false);
 
 // memory_store tool
-store.setSettings({ memories: [] });
+store.setSettings({ memories: [] },{legacyConsent:true});
 await tools.memoryTool({ request: 'remember: always use dark theme with gold', projectId: null, onStatus: () => {} });
 check('memory_store auto-saves preference', (store.state.settings.memories || []).some((m) => /dark theme/.test(m.text)));
 const memRecall = await tools.memoryTool({ request: 'build a page', projectId: null, onStatus: () => {} });
 check('memory_store recalls into system suffix', memRecall.systemSuffix.includes('dark theme'));
 
 // github_tool
-store.setSettings({ github: { token: 'ghp_test', owner: 'testuser', autoPush: false, privateRepos: true } });
+store.setSettings({ github: { token: 'ghp_test', owner: 'testuser', autoPush: false, privateRepos: true } },{legacyConsent:true});
 const ghProj = store.createProject('GH Project', '<html>x</html>');
 store.patchRow('projects', ghProj.id, { github_repo: 'testuser/myrepo' });
 fetchHandler = async (u, opts) => {
@@ -766,12 +769,12 @@ const ghList = await tools.githubTool({ action: 'list', project: store.getRow('p
 check('github_tool rejects legacy PAT listing without OAuth', !ghList.ok);
 const ghPush = await tools.githubTool({ action: 'push', project: store.getRow('projects', ghProj.id), onStatus: () => {} });
 check('github_tool rejects unbound legacy push', !ghPush.ok);
-store.setSettings({ github: { token: '', owner: '', autoPush: false, privateRepos: true } });
+store.setSettings({ github: { token: '', owner: '', autoPush: false, privateRepos: true } },{legacyConsent:true});
 const ghNo = await tools.githubTool({ action: 'read', project: null, onStatus: () => {} });
 check('github_tool graceful without token', ghNo.ok === false);
 
 // vision_to_ui tool
-store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } });
+store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } },{legacyConsent:true});
 const vStages = [];
 fetchHandler = async (u) => (u.includes('generativelanguage.googleapis.com') && u.includes(':generateContent')
   ? { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ candidates: [{ content: { parts: [{ text: 'Layout: hero + grid. Palette: #0e121b, gold #f6c945. Font: Inter.' }] } }] }) } : null);
@@ -779,7 +782,7 @@ const dataUrl = 'data:image/png;base64,' + btoa('fakepng');
 const vu = await tools.visionToUiTool({ imageDataUrl: dataUrl, request: 'recreate this', onStatus: (s) => vStages.push(s) });
 check('vision_to_ui produces a build brief', vu.ok && vu.brief.includes('Palette'));
 check('vision_to_ui status analyzing → working', vStages.includes('analyzing') && vStages.includes('working'));
-store.setSettings({ keys: { groq: '', gemini: '', openrouter: '' } });
+store.setSettings({ keys: { groq: '', gemini: '', openrouter: '' } },{legacyConsent:true});
 const vuNo = await tools.visionToUiTool({ imageDataUrl: dataUrl, onStatus: () => {} });
 check('vision_to_ui graceful without a vision model', vuNo.ok === false && vuNo.error === 'NO_VISION');
 
@@ -793,9 +796,10 @@ const selGh = await agent.selectTools({ request: 'push to github', mode: 'build'
 check('selectTools: github push detected', selGh.tools.includes('github_tool') && selGh.githubAction === 'push');
 const selPatch = await agent.selectTools({ request: 'change the header color to blue', mode: 'build', hasContent: true });
 check('selectTools: localized edit → patch_code', selPatch.tools.includes('patch_code') && selPatch.patch === true);
-store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } });
+store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' } },{legacyConsent:true});
 
 // Full Builder integration: localized edit in Auto mode → surgical patch (no rewrite).
+store.freshChatWorkspace({notify:false});
 const patchProj = store.createProject('Patch Site', '<html><body><h1 style="color:red">Title</h1><p>keep me</p></body></html>');
 store.setUI({ projectId: patchProj.id, stagePane: 'preview', mobileBuilderPane: 'chat' });
 mountLegacyBuilder();
@@ -820,6 +824,7 @@ check('surgical patch preserved other content', patched.html.includes('<p>keep m
 check('patch confirmation message in chat', store.state.messages.some((m) => m.conversation_id === pbConv.id && /عدّلت المشروع بدقة/.test(m.content)));
 
 // Builder preview error capture + one-tap repair.
+store.freshChatWorkspace({notify:false});
 const repairProj = store.createProject('Repair Site', '<html><body><script>brokenFn()</script></body></html>');
 store.setUI({ projectId: repairProj.id, stagePane: 'preview', mobileBuilderPane: 'preview' });
 mountLegacyBuilder();
@@ -858,34 +863,30 @@ const redacted = conn.redactSecrets('failed https://api.telegram.org/bot12345678
 check('redactSecrets scrubs known tokens + bot URL + Bearer', !redacted.includes('AAHsupersecret') && !redacted.includes('ghp_supersecret') && redacted.includes('••••'));
 
 console.log('— connectors: multi-profile storage & per-chat isolation —');
-const sb1 = conn.saveProfile({ type: 'supabase', name: 'مشروع المتجر', config: { url: 'https://shop.supabase.co' }, secrets: { anonKey: 'sb_publishable_shopkey123456' } }).profile;
-const sb2 = conn.saveProfile({ type: 'supabase', name: 'مشروع المدونة', config: { url: 'https://blog.supabase.co' }, secrets: { anonKey: 'sb_publishable_blogkey123456' } }).profile;
-const ghProf = conn.saveProfile({ type: 'github', name: 'حساب الشغل', config: { repo: 'testuser/connrepo' }, secrets: { token: 'ghp_profile_token_abc' } }).profile;
-const tgProf = conn.saveProfile({ type: 'telegram', name: 'بوت التنبيهات', config: { chatId: '555000111' }, secrets: { botToken: '123456789:AAHsecretsecretsecret1234' } }).profile;
-const cfProf = conn.saveProfile({ type: 'cloudflare', name: 'حساب النشر', config: { serverSide:true,project:'abu-ali-agent',kind:'pages' }, secrets: {} }).profile;
-const n8nProf = conn.saveProfile({ type: 'n8n', name: 'تدفق الطلبات', config: { webhookUrl: 'https://n8n.test/webhook/abc', method: 'POST', headerName: 'X-Auth' }, secrets: { headerValue: 'hook-secret-value-777' } }).profile;
-const restProf = conn.saveProfile({ type: 'rest', name: 'API المتجر', config: { baseUrl: 'https://api.shop.test/v1', method: 'GET', capabilities: 'إدارة الطلبات' }, secrets: { token: 'rest-secret-token-555' } }).profile;
-store.setSettings({connectors:{workspaceBindings:{[store.activeWorkspaceId()]:[]}}}); // isolate explicit per-chat binding fixtures
+const convA = store.createConversation({mode:'chat',title:'Chat A'});
+const sb1 = conn.saveProfile({legacyConsent:true, type: 'supabase', name: 'مشروع المتجر', config: { url: 'https://shop.supabase.co' }, secrets: { anonKey: 'sb_publishable_shopkey123456' } }).profile;
+let sb2 = conn.saveProfile({legacyConsent:true, type: 'supabase', name: 'مشروع المدونة', config: { url: 'https://blog.supabase.co' }, secrets: { anonKey: 'sb_publishable_blogkey123456' } }).profile;
+const ghProf = conn.saveProfile({legacyConsent:true, type: 'github', name: 'حساب الشغل', config: { repo: 'testuser/connrepo' }, secrets: { token: 'ghp_profile_token_abc' } }).profile;
+const tgProf = conn.saveProfile({legacyConsent:true, type: 'telegram', name: 'بوت التنبيهات', config: { chatId: '555000111' }, secrets: { botToken: '123456789:AAHsecretsecretsecret1234' } }).profile;
+const cfProf = conn.saveProfile({legacyConsent:true, type: 'cloudflare', name: 'حساب النشر', config: { serverSide:true,project:'abu-ali-agent',kind:'pages' }, secrets: {} }).profile;
+const n8nProf = conn.saveProfile({legacyConsent:true, type: 'n8n', name: 'تدفق الطلبات', config: { webhookUrl: 'https://n8n.test/webhook/abc', method: 'POST', headerName: 'X-Auth' }, secrets: { headerValue: 'hook-secret-value-777' } }).profile;
+const restProf = conn.saveProfile({legacyConsent:true, type: 'rest', name: 'API المتجر', config: { baseUrl: 'https://api.shop.test/v1', method: 'GET', capabilities: 'إدارة الطلبات' }, secrets: { token: 'rest-secret-token-555' } }).profile;
+store.setSettings({connectors:{workspaceBindings:{[store.activeWorkspaceId()]:[]}}},{legacyConsent:true}); // isolate explicit per-chat binding fixtures
 check('multiple profiles per type saved', conn.getProfiles('supabase').length === 2 && [sb1, sb2, ghProf, tgProf, cfProf, n8nProf, restProf].every(Boolean));
 
-const convA = store.createConversation({ mode: 'chat', title: 'Chat A' });
-const convB = store.createConversation({ mode: 'chat', title: 'Chat B' });
-conn.setBinding(convA.id, sb1.id, true);
-conn.setBinding(convA.id, ghProf.id, true);
-conn.setBinding(convB.id, sb2.id, true);
-check('Chat A binds its own connectors', conn.activeProfiles(convA.id).map((p) => p.id).sort().join() === [sb1.id, ghProf.id].sort().join());
-check('Chat B is fully isolated', conn.activeProfiles(convB.id).map((p) => p.id).join() === sb2.id && !conn.isBound(convB.id, sb1.id));
-conn.setBinding(convA.id, ghProf.id, false);
-check('per-chat toggle OFF removes binding', !conn.isBound(convA.id, ghProf.id) && conn.isBound(convB.id, sb2.id));
-conn.setBinding(convA.id, ghProf.id, true);
+conn.setBinding(convA.id,sb1.id,true);conn.setBinding(convA.id,ghProf.id,true);
+check('Chat A binds its own connectors',conn.activeProfiles(convA.id).map(p=>p.id).sort().join()===[sb1.id,ghProf.id].sort().join());
+const convB=store.createConversation({title:'Chat B'});sb2=conn.saveProfile({legacyConsent:true,type:'supabase',name:sb2.name,config:sb2.config,secrets:sb2.secrets}).profile;conn.setBinding(convB.id,sb2.id,true);
+check('Chat B is fully isolated',conn.activeProfiles(convB.id).map(p=>p.id).join()===sb2.id&&!conn.activeProfiles(convA.id).length);
+store.openChatWorkspace(convA.id,{notify:false});conn.setBinding(convA.id,ghProf.id,false);check('per-chat toggle OFF removes binding',!conn.isBound(convA.id,ghProf.id)&&!conn.activeProfiles(convB.id).length);conn.setBinding(convA.id,ghProf.id,true);
 
-const edited = conn.saveProfile({ id: sb1.id, type: 'supabase', name: 'مشروع المتجر', config: { url: 'https://shop.supabase.co' }, secrets: {} });
+const edited = conn.saveProfile({legacyConsent:true, id: sb1.id, type: 'supabase', name: 'مشروع المتجر', config: { url: 'https://shop.supabase.co' }, secrets: {} });
 check('edit with empty secret keeps stored key', edited.ok && conn.getProfile(sb1.id).secrets.anonKey === 'sb_publishable_shopkey123456');
 
 const { stripSecrets } = await import('../public/js/sync.js');
 const stripped = stripSecrets(store.state.settings);
 check('sync strips connector secrets when key-sync off', stripped.connectors.profiles.every((p) => Object.keys(p.secrets).length === 0));
-check('sync keeps connector names/config/bindings', stripped.connectors.profiles.length === 7 && stripped.connectors.bindings[convA.id].includes(sb1.id));
+check('sync keeps connector names/config/bindings', stripped.connectors.profiles.length === 8 && stripped.connectors.bindings[convA.id].includes(sb1.id));
 
 console.log('— connectors: safe execution (mocked) + write gating —');
 let connCalls = [];
@@ -918,7 +919,7 @@ const delNoFilter = await conn.runConnectorAction({ profile: conn.getProfile(sb1
 check('unfiltered legacy delete refused', !delNoFilter.ok);
 
 // GitHub push uses the PROFILE token, not the global Settings token.
-store.setSettings({ github: { token: 'ghp_settings_token', owner: 'testuser', autoPush: false, privateRepos: true } });
+store.setSettings({ github: { token: 'ghp_settings_token', owner: 'testuser', autoPush: false, privateRepos: true } },{legacyConsent:true});
 const connProj = store.createProject('Conn Push Site', '<html><body>conn push</body></html>');
 fetchHandler = async (u, opts) => {
   connCalls.push({ u, opts });
@@ -1020,10 +1021,12 @@ const cfOffline = await conn.runConnectorAction({ profile: cfProf, action: 'page
 check('connector network failure degrades gracefully + redacted', cfOffline.ok === false && !cfOffline.message.includes('cf-scoped-token'));
 
 console.log('— connectors: Groq orchestrator routing & isolation —');
-store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' }, provider: 'auto', model: 'auto' });
+store.setSettings({ keys: { groq: 'gsk_x', gemini: 'gmi_x', openrouter: 'or_x' }, provider: 'auto', model: 'auto' },{legacyConsent:true});
 fetchHandler = null; // planner fetch blocked → heuristics must carry routing
+store.openChatWorkspace(convA.id,{notify:false});
 const selA = await agent.selectTools({ request: 'اعرض جداول Supabase', conversationId: convA.id });
 check('orchestrator routes Chat A to its own Supabase', selA.connector?.profileId === sb1.id && selA.connector?.action === 'tables');
+store.openChatWorkspace(convB.id,{notify:false});
 const selB = await agent.selectTools({ request: 'اعرض جداول Supabase', conversationId: convB.id });
 check('orchestrator routes Chat B to the other Supabase', selB.connector?.profileId === sb2.id);
 const selC = await agent.selectTools({ request: 'اعرض جداول Supabase', conversationId: store.createConversation({ mode: 'chat' }).id });
@@ -1035,9 +1038,11 @@ fetchHandler = async (u) => {
   if (u === 'https://blog.supabase.co/rest/v1/') return jsonRes({ definitions: { posts: {} } });
   return null;
 };
+store.openChatWorkspace(convA.id,{notify:false});
 const prepA = await agent.prepareTools({ request: 'اعرض جداول Supabase', mode: 'chat', route: 'chat', conversationId: convA.id });
 check('prepareTools injects Chat A connector result', prepA.contextBlock.includes('users') && prepA.connectorResult?.ok);
 check('system suffix exposes ONLY Chat A connectors', prepA.systemSuffix.includes('مشروع المتجر') && !prepA.systemSuffix.includes('مشروع المدونة'));
+store.openChatWorkspace(convB.id,{notify:false});
 const prepB = await agent.prepareTools({ request: 'اعرض جداول Supabase', mode: 'chat', route: 'chat', conversationId: convB.id });
 check('prepareTools isolates Chat B data', prepB.contextBlock.includes('posts') && !prepB.contextBlock.includes('users'));
 
@@ -1065,7 +1070,7 @@ await wait(80);
 const connBtnEl = doc.querySelector('.chat-main .conn-btn');
 check('Connectors button lives in the chat composer', !!connBtnEl && !!connBtnEl.querySelector('.conn-badge'));
 check('badge hidden with zero active connectors', connBtnEl.querySelector('.conn-badge').hidden === true);
-conn.setBinding(connConv.id, tgProf.id, true);
+const uiTelegram=conn.saveProfile({legacyConsent:true,type:tgProf.type,name:tgProf.name,config:tgProf.config,secrets:tgProf.secrets}).profile;const uiSupabase=conn.saveProfile({legacyConsent:true,type:sb1.type,name:sb1.name,config:sb1.config,secrets:sb1.secrets}).profile;conn.setBinding(connConv.id, uiTelegram.id, true);
 await wait(30);
 check('live badge counts this conversation only', connBtnEl.querySelector('.conn-badge').hidden === false && connBtnEl.querySelector('.conn-badge').textContent === '1');
 
@@ -1080,11 +1085,11 @@ check('drawer masks secrets (last 4 only)', drawer.innerHTML.includes('•••
 check('scoped-token security reminder shown', drawer.textContent.includes('service_role') && drawer.textContent.includes('Global API Key'));
 
 // Per-chat toggle inside the drawer binds sb1 to THIS conv without touching others.
-const sbRow = drawer.querySelector(`.conn-profile[data-id="${sb1.id}"]`);
+const sbRow = drawer.querySelector(`.conn-profile[data-id="${uiSupabase.id}"]`);
 sbRow.querySelector('.conn-toggle input').click();
 await wait(30);
-check('drawer toggle binds profile to this chat', conn.isBound(connConv.id, sb1.id) && connBtnEl.querySelector('.conn-badge').textContent === '2');
-check('other chats keep their own bindings', conn.isBound(convA.id, sb1.id) && !conn.isBound(convB.id, sb1.id));
+check('drawer toggle binds profile to this chat', conn.isBound(connConv.id, uiSupabase.id) && connBtnEl.querySelector('.conn-badge').textContent === '2');
+check('other chats keep their own bindings', store.state.settings.connectors.bindings[convA.id].includes(sb1.id)&&!conn.isBound(convB.id,sb1.id));
 
 // Inline add-account form: save → auto-bind; service_role rejected inline.
 const sbCard = drawer.querySelector('.conn-card[data-type="supabase"]');
@@ -1135,7 +1140,9 @@ check('no raw connector token ever reached messages', store.state.messages.every
 fetchHandler = null;
 
 // Linked handoff: independent authorization, compact context, guarded writes.
+legacyCleanup?.();legacyCleanup=null;window.studio.switchTab('chat');
 const handoff = await import('../public/js/handoff.js');
+store.freshChatWorkspace({notify:false});
 const hp = store.createProject('Linked parent', '<h1>Parent v1</h1><script>fetch("https://api.example.test/items?token=private")</script>');
 const hc = store.createConversation({ title: 'Parent decisions', projectId: hp.id });
 store.addMessage(hc.id, 'user', 'Preserve Arabic RTL and existing data.');
@@ -1145,8 +1152,8 @@ check('linked chat starts without a writable project', !child.project_id);
 check('linked chat stores parent reference', handoff.getHandoff(child.id).parentProjectId === hp.id);
 check('linked chat stores prior chat reference', handoff.getHandoff(child.id).linkedChatId === hc.id);
 check('linked chat starts with fresh connectors', conn.activeProfiles(child.id).length === 0);
-conn.setBinding(child.id, sb2.id, true);
-check('child connector independent of parent', conn.activeProfiles(child.id)[0].id === sb2.id && conn.activeProfiles(hc.id)[0].id === sb1.id);
+const childDB=conn.saveProfile({legacyConsent:true,type:sb2.type,name:sb2.name,config:sb2.config,secrets:sb2.secrets}).profile;conn.setBinding(child.id, childDB.id, true);
+check('child connector independent of parent', conn.activeProfiles(child.id)[0].id===childDB.id&&!conn.activeProfiles(hc.id).length);
 check('handoff includes prior decisions', handoff.getHandoff(child.id).summary.includes('Preserve Arabic RTL'));
 check('handoff structured and compact', handoff.getHandoff(child.id).summary.includes('ARCHITECTURE:') && handoff.getHandoff(child.id).summary.length <= 4800);
 check('handoff strips endpoint query credentials', !handoff.handoffContext(child.id).includes('token=private'));
@@ -1167,7 +1174,7 @@ const handoffStatuses = [];
 const fixedParent = await handoff.fixLinkedProject({ conversationId: child.id, request: 'fix', patcher: patchParent, confirm: async () => true, onStatus: s => handoffStatuses.push(s) });
 check('confirmed parent patch persists', fixedParent.ok && hp.html.includes('Fixed parent'));
 check('parent fix emits Arabic status', handoffStatuses.includes('أبو علي يعدّل…'));
-check('patch never changes child connector authorization', conn.activeProfiles(child.id)[0].id === sb2.id);
+check('patch never changes child connector authorization', conn.activeProfiles(child.id)[0].id===childDB.id);
 const linkedSelection = await agent.selectTools({ request: 'push to github', mode: 'chat', conversationId: child.id });
 check('linked routing cannot use global github fallback', !linkedSelection.tools.includes('github_tool'));
 check('link UI available in chat header', !!doc.querySelector('.handoff-btn'));
@@ -1183,7 +1190,7 @@ check('source picker contains projects and chats', hModal.querySelectorAll('optg
 hModal.querySelector('.modal-close').click();
 store.flushSave();
 check('handoff references persist in local storage', realLS.getItem('abu-ali-studio:v1').includes('parentProjectId'));
-const freshChild = handoff.createLinkedChat({ parentProjectId: hp.id });
+store.openChatWorkspace(hc.id,{notify:false});const freshChild = handoff.createLinkedChat({ parentProjectId: hp.id });
 check('direct project handoff works without prior chat', !handoff.getHandoff(freshChild.id).linkedChatId && handoff.getHandoff(freshChild.id).summary.includes('Parent updated'));
 const stopped = new AbortController(); stopped.abort();
 const abortedParent = await handoff.fixLinkedProject({ conversationId: child.id, request: 'fix', patcher: patchParent, signal: stopped.signal, confirm: async () => true });
@@ -1198,7 +1205,7 @@ store.deleteProject(connProj.id);
 
 const strippedRelease = stripSecrets(store.state.settings);
 check('key-free sync strips private webhook capability URLs', !JSON.stringify(strippedRelease).includes(n8nProf.config.webhookUrl) && !JSON.stringify(strippedRelease).includes('hooksecret99'));
-store.setSettings({ keys: { groq: 'test-saved-key-1234' } });
+store.setSettings({ keys: { groq: 'test-saved-key-1234' } },{legacyConsent:true});
 const { renderSettingsView } = await import('../public/js/settings.js');
 const settingsSecurityRoot = doc.createElement('div');
 const settingsSecurityCleanup = renderSettingsView(settingsSecurityRoot);
@@ -1225,7 +1232,7 @@ check('invalid login gives inline feedback without network',settingsSecurityRoot
 settingsSecurityCleanup?.();
 
 // Switching accounts must never adopt another user's local rows, memory or bindings.
-store.setSettings({ supabase: { url: '', anonKey: '' } });
+store.setSettings({ supabase: { url: '', anonKey: '' } },{legacyConsent:true});
 const sessionA = { user: { id: 'isolation-user-a' }, access_token: 'a-test-session', expires_at: Date.now() + 3600000 };
 const sessionB = { user: { id: 'isolation-user-b' }, access_token: 'b-test-session', expires_at: Date.now() + 3600000 };
 store.setSession(sessionA);
@@ -1235,8 +1242,8 @@ compactSignedInCleanup?.();
 
 check('sign-in does not adopt guest projects', store.state.projects.length === 0);
 const privateA = store.createProject('Private account A', '<h1>A</h1>');
-store.setSettings({ memories: [{ text: 'Private memory A' }], handoffs: { a: { summary: 'Private handoff A' } } });
-const accountAProfile = conn.saveProfile({ type: 'rest', name: 'Private API A', config: { baseUrl: 'https://private-a.test', method: 'GET' }, secrets: { token: 'private-account-a-key' } }).profile;
+store.setSettings({ memories: [{ text: 'Private memory A' }], handoffs: { a: { summary: 'Private handoff A' } } },{legacyConsent:true});
+const accountAProfile = conn.saveProfile({legacyConsent:true, type: 'rest', name: 'Private API A', config: { baseUrl: 'https://private-a.test', method: 'GET' }, secrets: { token: 'private-account-a-key' } }).profile;
 const accountAChat = store.createConversation({ title: 'A only' });
 conn.setBinding(accountAChat.id, accountAProfile.id, true);
 store.setSession(sessionB);

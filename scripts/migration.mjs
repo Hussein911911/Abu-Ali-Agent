@@ -40,7 +40,7 @@ purgeLocalMigrationKeys(storage, 'owner');
 check('legacy data attributed to another user is not purged', storage.getItem('abu-ali-studio:v1').includes('fixture-groq-key'));
 
 setSession({ user: { id: 'owner' }, access_token: 'test-session', expires_at: Date.now() + 3600000 });
-setSettings({ ...fixture, supabase: { url: 'https://test.supabase.co', anonKey: 'fixture-public-key' } });
+setSettings({ ...fixture, supabase: { url: 'https://test.supabase.co', anonKey: 'fixture-public-key' } },{legacyConsent:true});
 let cloudReads = 0, writes = 0, allowed = true, failCloud = false, cloudQuery = '';
 globalThis.fetch = async (url, opts = {}) => {
   if (url === '/api/migration/authorize') return Response.json(allowed ? { authorized: true, userId: state.session?.user?.id, expiresAt: new Date(Date.now() + 60000).toISOString() } : { error: 'disabled' }, { status: allowed ? 200 : 403 });

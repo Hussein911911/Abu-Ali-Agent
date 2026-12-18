@@ -1,3 +1,4 @@
+import {mergeSafeSettings,newLegacySecrets,addsServerManagedSecret} from './settings-boundary.js';
 import { encodeMediaCache, decodeMediaCache } from './media-cache.js';
 import { scrub, runtime } from './security.js';
 /**
@@ -24,7 +25,7 @@ export function defaultSettings() {
     memories: [],                 // أبو علي persistent memory (synced via settings row)
     agent: { autoFixPreview: false },
     // External connectors: saved accounts/profiles + per-conversation bindings.
-    // Secrets follow the syncKeys preference (stripped when key-sync is off).
+    // Existing secrets stay on this device; safe settings sync never uploads secrets.
     connectors: { profiles: [], bindings: {}, workspaceBindings: {} },
     workspaces: { primary: {id:'primary',name:'المساحة الرئيسية'} },
     image: {
@@ -219,7 +220,6 @@ export function load() {
       for (const c of state.conversations) { c.provider = 'auto'; c.model = 'auto'; }
     }
     state.settings.agentV2 = true;
-    for(const p of state.settings.connectors?.profiles||[])if(p.type==='cloudflare'){p.secrets={};delete p.config?.deployHookUrl;}
     // Legacy sessions require fresh sign-in; their local data stays guest-only.
     if (data.ui) Object.assign(state.ui, data.ui);
     if (data.meta) {
@@ -281,7 +281,10 @@ export function getRow(table, id) {
 
 /* ---------- settings / session / ui ---------- */
 
-export function setSettings(patch) {
+export function setSettings(patch,{legacyConsent=false}={}) {
+  const next=deepMerge(deepClone(state.settings),patch);
+  if(addsServerManagedSecret(state.settings,next))throw new Error('SERVER_SECRET_IN_SETTINGS_DENIED');
+  if(newLegacySecrets(state.settings,next)&&!legacyConsent)throw new Error('LEGACY_SECRET_CONSENT_REQUIRED');
   deepMerge(state.settings, patch);
   meta.settingsDirty = true;
   meta.settingsAt = nowISO();
@@ -317,6 +320,8 @@ export function setSession(session, force = false) {
 }
 
 export function setUI(patch) {
+  if(patch.conversationId){const c=state.conversations.find(c=>c.id===patch.conversationId&&(!c.user_id||c.user_id===state.session?.user?.id));if(!c)throw new Error('CONVERSATION_SCOPE_REQUIRED');if(c.workspace_id!==c.id||c.workspace_id!==(patch.workspaceId||activeWorkspaceId())){if(!openChatWorkspace(c.id,{notify:false}))throw new Error('CONVERSATION_SCOPE_REQUIRED');patch={...patch,workspaceId:c.workspace_id,projectId:c.project_id};}}
+
   Object.assign(state.ui, patch);
   save();
   emit('ui', state.ui);
@@ -325,18 +330,15 @@ export function setUI(patch) {
 /* ---------- domain helpers ---------- */
 
 export function createConversation({ mode = 'chat', projectId = null, title = 'New chat', provider, model } = {}) {
-  const row=putRow('conversations', {
-    id: state.settings.workspaces?.[activeWorkspaceId()]?.kind==='chat'&&!workspaceRows('conversations').length?activeWorkspaceId():uuid(),
-    title,
-    mode,
-    workspace_id: activeWorkspaceId(),
-    project_id: projectId,
-    provider: provider || (state.settings.workspaces?.[activeWorkspaceId()]?.kind==='chat'?'auto':state.settings.provider),
-    model: model || (state.settings.workspaces?.[activeWorkspaceId()]?.kind==='chat'?'auto':state.settings.model),
-    created_at: nowISO(),
-    updated_at: nowISO(),
-  });
-  if(state.settings.workspaces?.[row.workspace_id]?.kind==='chat')setSettings({workspaces:{[row.workspace_id]:{used:true,updated_at:nowISO()}}});
+  const source=projectId?getRow('projects',projectId):null;
+  if(projectId&&!source)throw new Error('PROJECT_SCOPE_REQUIRED');
+  const available=state.settings.workspaces?.[activeWorkspaceId()]?.kind==='chat'&&!state.settings.workspaces[activeWorkspaceId()].used&&!workspaceRows('conversations').length;
+  if(!available)freshChatWorkspace({notify:false});
+  const id=activeWorkspaceId();
+  if(source&&(source.workspace_id||'primary')!==id){const copy={...deepClone(source),id:uuid(),workspace_id:id,github_repo:null,github_pages_url:null};putRow('projects',copy);projectId=copy.id;}
+  const row=putRow('conversations',{id,title,mode,workspace_id:id,project_id:projectId,provider:provider||'auto',model:model||'auto',created_at:nowISO(),updated_at:nowISO()});
+  setSettings({workspaces:{[id]:{used:true,updated_at:nowISO()}}});
+  setUI({conversationId:row.id,projectId:row.project_id});
   return row;
 }
 
@@ -409,7 +411,7 @@ export function replaceAll(data) {
     }
   }
   if (data.settings) {
-    state.settings = deepMerge(defaultSettings(), deepClone(data.settings));
+    state.settings = deepMerge(defaultSettings(), mergeSafeSettings(state.settings,data.settings));
     meta.settingsDirty = true;
     meta.settingsAt = nowISO();
   }
@@ -456,7 +458,7 @@ export function activeWorkspaceId() {
 export function workspaceRows(table) {
   const rows = state[table] || [];
   return ['projects', 'conversations'].includes(table)
-    ? rows.filter(row => (row.workspace_id || 'primary') === activeWorkspaceId()) : rows;
+    ? rows.filter(row => (row.workspace_id || 'primary') === activeWorkspaceId()&&(!row.user_id||row.user_id===state.session?.user?.id)) : rows;
 }
 export function createWorkspace(name) {
   const clean = String(name || '').trim().slice(0, 80);
@@ -470,6 +472,8 @@ export function createWorkspace(name) {
 export function renameWorkspace(id, name) {
   const clean = String(name || '').trim().slice(0, 80);
   if (!clean || !state.settings.workspaces?.[id]) return;
+  const chat=state.conversations.find(c=>c.id===id&&c.workspace_id===id&&(!c.user_id||c.user_id===state.session?.user?.id));
+  if(chat)patchRow('conversations',chat.id,{title:clean});
   setSettings({workspaces: {[id]: {id, name: clean, updated_at: nowISO()}}});
 }
 export function switchWorkspace(id) {
@@ -514,7 +518,7 @@ export function openChatWorkspace(id,{notify=true}={}) {
   if(workspaceId!==c.id||state.settings.workspaces?.[workspaceId]?.kind!=='chat'){
     workspaceId=c.id;
     setSettings({workspaces:{[workspaceId]:{id:workspaceId,name:c.title||'محادثة',kind:'chat',used:true,updated_at:nowISO()}}});
-    const oldProject=state.projects.find(p=>p.id===c.project_id&&(!p.user_id||p.user_id===state.session?.user?.id));
+    const oldProject=state.projects.find(p=>p.id===c.project_id&&(p.workspace_id||'primary')===(c.workspace_id||'primary')&&(!p.user_id||p.user_id===state.session?.user?.id));
     let projectId=null;
     if(oldProject){const copy={...deepClone(oldProject),id:uuid(),workspace_id:workspaceId,github_repo:null,github_pages_url:null,created_at:nowISO(),updated_at:nowISO()};putRow('projects',copy);projectId=copy.id;}
     patchRow('conversations',id,{workspace_id:workspaceId,project_id:projectId});

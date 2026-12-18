@@ -153,7 +153,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
     form.hidden = false;
     form.innerHTML = formHtml(type, profile);
     form.querySelector('.conn-cancel').addEventListener('click', () => { form.hidden = true; form.innerHTML = ''; });
-    form.querySelector('.conn-save').addEventListener('click', () => {
+    form.querySelector('.conn-save').addEventListener('click', async () => {
       const inputs = [...form.querySelectorAll('.conn-input')];
       const name = inputs.find((i) => i.dataset.key === 'name')?.value || '';
       const config = {}, secrets = {};
@@ -162,7 +162,9 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
         if (i.dataset.secret === '1') { if (i.value.trim()) secrets[i.dataset.key] = i.value.trim(); }
         else if (i.dataset.sensitive !== '1' || i.value.trim()) config[i.dataset.key] = i.value.trim();
       }
-      const res = saveProfile({ id: profile?.id, type, name, config, secrets, bindTo: conversationId });
+      const needsConsent=Object.keys(secrets).some(k=>!(type==='supabase'&&k==='anonKey'))||CONNECTOR_CATALOG[type].fields.some(f=>f.sensitive&&config[f.key]);
+      const approved=!needsConsent||await confirmModal('أبو علي: الربط اليدوي يحفظ السر أو رابط القدرة بنص قابل للقراءة على هذا الجهاز فقط، وليس بخزنة السيرفر. لن تتم مزامنته. المفاتيح الموجودة لا تُحذف. توافق؟',{title:'ربط يدوي محلي',confirmLabel:'أوافق على الحفظ المحلي'});if(!approved||!valid())return;
+      const res = saveProfile({legacyConsent:needsConsent, id: profile?.id, type, name, config, secrets, bindTo: conversationId });
       const errEl = form.querySelector('.conn-form-err');
       if (!res.ok) { errEl.textContent = res.error; errEl.hidden = false; return; }
       render();

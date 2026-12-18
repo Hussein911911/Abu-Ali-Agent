@@ -25,7 +25,7 @@ const workflow=fs.readFileSync('.github/workflows/studio-check.yml','utf8');chec
 const {JSDOM}=await import('jsdom');const dom=new JSDOM('<main></main>',{url:'https://studio.test',pretendToBeVisual:true});for(const key of ['window','document','localStorage','location','navigator','CustomEvent','Event','HTMLElement','requestAnimationFrame','cancelAnimationFrame','getComputedStyle'])Object.defineProperty(globalThis,key,{configurable:true,value:dom.window[key]});
 const s=await import('../public/js/store.js');const {runtime}=await import('../public/js/security.js');const {saveProfile}=await import('../public/js/connectors.js');const {renderChatPanel}=await import('../public/js/chat.js');
 runtime.publicMode=true;runtime.serverSupabase={url:'https://auth.test',key:'sb_publishable_fixture'};s.setSession({user:{id:'ci-owner'},access_token:'studio-fixture-jwt',expires_at:Date.now()+3600000});
-saveProfile({type:'github',name:'CI repo',config:{repo:'o/r',branch:'main',oauth:true,authMode:'oauth'}});
+s.createConversation();saveProfile({legacyConsent:true,type:'github',name:'CI repo',config:{repo:'o/r',branch:'main',oauth:true,authMode:'oauth'}});
 let uiCalls=[];globalThis.fetch=async(url,options={})=>{uiCalls.push({url:String(url),options});if(String(url).includes('/github/ci?'))return Response.json({runs:[{id:17,status:'completed',conclusion:'success',branch:'main',commit:'a'.repeat(40),durationSeconds:85}]});if(String(url).includes('/prepare?'))return Response.json({approvalId:'prepared',summary:{workflow:'studio-check.yml',ref:'main',sha:'a'.repeat(40)}});throw new Error('Unexpected request');};
 const root=document.querySelector('main'),panel=renderChatPanel(root);const tick=()=>new Promise(r=>setTimeout(r,15));
 try{

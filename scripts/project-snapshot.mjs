@@ -7,7 +7,7 @@ const s=await import('../public/js/store.js'),snap=await import('../public/js/pr
 const {mountChatPreview}=await import('../public/js/chat-preview.js');
 let count=0;const check=(label,value)=>{assert.ok(value,label);console.log(' ✓ '+label);count++;};
 s.setSession({user:{id:'snapshot-owner'},access_token:'fixture-jwt',expires_at:Date.now()+3600000});s.freshChatWorkspace();
-const chat=s.createConversation(),project=s.createProject('Project','<h1>Before</h1>');s.patchRow('conversations',chat.id,{project_id:project.id});s.setUI({conversationId:chat.id});s.setSettings({keys:{groq:'fixture-kept-private-key'}});
+const chat=s.createConversation(),project=s.createProject('Project','<h1>Before</h1>');s.patchRow('conversations',chat.id,{project_id:project.id});s.setUI({conversationId:chat.id});s.setSettings({keys:{groq:'fixture-kept-private-key'}},{legacyConsent:true});
 const raw={html:'<html><head></head><body>fixture-kept-private-key</body></html>',files:{'index.html':'WRONG LEGACY COPY','app.js':'window.fixture=1;','style.css':'body{color:red}'}};
 const captured=snap.captureProject(raw);
 check('single canonical index and composition use the same redacted sources',captured.legacyIndexConflict&&!captured.html.includes('WRONG')&&!captured.html.includes('fixture-kept-private-key')&&captured.html.includes(captured.files['style.css'])&&captured.html.includes(captured.files['app.js']));

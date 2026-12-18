@@ -257,14 +257,14 @@ export function validateProfile(type, { name, config = {}, secrets = {} }, { edi
  * value (the UI never re-displays raw secrets). New profiles auto-bind to
  * the conversation passed in `bindTo`.
  */
-export function saveProfile({ id, type, name, config = {}, secrets = {}, bindTo = null } = {}) {
+export function saveProfile({ id, type, name, config = {}, secrets = {}, bindTo = null, legacyConsent=false } = {}) {
   if(type==='cloudflare'&&!config.serverSide)return {ok:false,error:'استخدم ربط Cloudflare الآمن؛ لا تُحفظ التوكنات في المتصفح.'};
   const existing = id ? getProfile(id) : null;
-  const mergedSecrets = type==='cloudflare'?{}:{ ...(existing?.secrets || {}) };
+  const mergedSecrets = { ...(existing?.secrets || {}) };
   for (const [k, v] of Object.entries(secrets)) {
     if (type!=='cloudflare'&&String(v || '').trim()) mergedSecrets[k] = String(v).trim();
   }
-  const mergedConfig = type==='cloudflare'?{serverSide:true,project:config.project,kind:config.kind}:{ ...(existing?.config || {}), ...config };
+  const mergedConfig = type==='cloudflare'?{...existing?.config,serverSide:true,project:config.project,kind:config.kind}:{ ...(existing?.config || {}), ...config };
   const check = validateProfile(type, { name, config: mergedConfig, secrets: mergedSecrets }, { editing: !!existing });
   if (!check.ok) return check;
   const profile = {
@@ -287,7 +287,7 @@ export function saveProfile({ id, type, name, config = {}, secrets = {}, bindTo 
     patch.connectors.bindings = bindings;
   }
   if(config.oauth||config.serverSide){patch.connectors.workspaceBindings={...(connState().workspaceBindings||{}),[activeWorkspaceId()]:[...new Set([...(connState().workspaceBindings?.[activeWorkspaceId()]||[]).filter(pid=>getProfile(pid)?.type!==type),profile.id])]};}
-  setSettings(patch);
+  try{setSettings(patch,{legacyConsent});}catch{ return {ok:false,error:'أبو علي: حفظ سر محلي يحتاج موافقة واضحة؛ استخدم OAuth أو وافق على الربط اليدوي لهذا الجهاز.'};}
   return { ok: true, profile };
 }
 
@@ -297,7 +297,7 @@ export function deleteProfile(id) {
   for (const [cid, ids] of Object.entries(connState().bindings || {})) {
     bindings[cid] = (ids || []).filter((x) => x !== id);
   }
-  setSettings({ connectors: { profiles, bindings } });
+  setSettings({ connectors: { profiles, bindings } },{legacyConsent:true});
 }
 
 /* ================= per-conversation bindings ================= */

@@ -33,7 +33,7 @@ globalThis.fetch=async(url,options={})=>{
 try{
  check('new workspace has no injected preferences',workspaceRulesContext()==='');
  const A='PRIMARY_ONLY_GUIDELINES';const B='SECOND_ONLY_GUIDELINES';
- saveWorkspaceRules(A);const oldChat=store.createConversation({title:'Old primary thread'});
+ const oldChat=store.createConversation({title:'Dedicated thread'});saveWorkspaceRules(A);
  check('rules wrap bounded preferences and explicitly grant no authority',workspaceRulesContext().includes(A)&&workspaceRulesContext().includes('grant no permission'));
  for(const provider of ['groq','gemini','nvidia','openrouter']){
   await streamChat({provider,model:provider==='gemini'?'gemini-test':'fixture-model',system:'BASE_PROTOCOL',messages:[{role:'user',content:'hi'}],onToken(){}});
@@ -55,13 +55,13 @@ try{
  const preset=[...m.el.querySelectorAll('.rules-presets button')][0];preset.click();const length=m.el.querySelector('textarea').value.length;preset.click();check('starter presets append without duplicates',m.el.querySelector('textarea').value.length===length);
  m.el.querySelector('.rules-save').click();await wait(80);
  check('save acknowledges actual cloud sync',m.el.querySelector('.rules-feedback').textContent.includes('مزامنة القواعد ✓'));
- const uploaded=uploads.at(-1)[0];check('Supabase payload scoped by user plus workspace JSON key',uploaded.user_id==='rules-owner-a'&&uploaded.key==='app'&&uploaded.value.workspaces[second].rules.includes(B)&&uploaded.value.workspaces.primary.rules===A);
+ const uploaded=uploads.at(-1)[0];check('Supabase payload scoped by user plus workspace JSON key',uploaded.user_id==='rules-owner-a'&&uploaded.key==='app-safe-v2'&&uploaded.value.workspaces[second].rules.includes(B)&&uploaded.value.workspaces[oldChat.id].rules===A);
  check('rule upload retains secret-free metadata only',Object.values(uploaded.value.keys).every(v=>!v)&&!JSON.stringify(uploaded.value.workspaces).includes('fixture-jwt'));
  m.el.querySelector('.rules-clear').click();await wait(80);check('clear persists empty tombstone and removes prompt context',workspaceRulesContext()===''&&uploads.at(-1)[0].value.workspaces[second].rules==='');
  offline=true;m.el.querySelector('textarea').value='Offline preferences';m.el.querySelector('.rules-save').click();await wait(80);
  check('offline save stays local and never reports cloud success',m.el.querySelector('.rules-feedback').textContent.includes('تعذّرت المزامنة')&&workspaceRulesContext().includes('Offline preferences'));offline=false;
  m.el.querySelector('.rules-save').click();await wait(80);check('retry successfully syncs local draft',m.el.querySelector('.rules-feedback').textContent.includes('مزامنة القواعد ✓'));
- store.switchWorkspace('primary');check('workspace switch closes editor without stale writes',!m.el.classList.contains('show')&&workspaceRulesContext().includes(A));
+ store.switchWorkspace(oldChat.id);check('workspace switch closes editor without stale writes',!m.el.classList.contains('show')&&workspaceRulesContext().includes(A));
  store.flushSave();store.setSession(session('rules-owner-b'));check('another user sees no previous rules',workspaceRulesContext()===''&&store.workspaceList().length===1);
  store.setSession(session('rules-owner-a'));check('account restore retains own workspace rules',workspaceRulesContext().includes(A));
  saveWorkspaceRules('');await syncNow('rules-test');check('clearing primary never erases secondary rules',workspaceRulesContext()===''&&store.state.settings.workspaces[second].rules==='Offline preferences');
