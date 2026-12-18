@@ -33,6 +33,7 @@ try{
    const anchor=document.createElement('button');anchor.textContent='Models';document.body.append(anchor);
    openModelPicker(anchor,{provider:'auto',model:'auto'},choice=>window.nimChoice=choice);
   });
+  await page.locator('.model-advanced > summary').click();
   await page.locator('.mp-tab[data-p="nvidia"]').click();
   assert.equal(await page.locator('.mp-item').count(),3);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);

@@ -270,3 +270,68 @@ html[data-theme=light] .has-oauth :is(.studio-menu-toggle,.workspace-panel-toggl
 .conn-cards > .conn-card .conn-card-foot { gap:6px; }
 .task-state-line { margin:0; padding:6px 12px; font-size:11px; line-height:1.65; color:var(--muted); overflow-wrap:anywhere; flex-shrink:0; max-width:100%; }
 .artifact-snapshot-note { font-size:11px; color:var(--muted); line-height:1.7; overflow-wrap:anywhere; margin:6px 0; }
+
+/* Calm conversation hierarchy: neutral surfaces, one compact header/composer. */
+:root { --bg:#111214; --bg2:#17181b; --panel:#191a1d; --panel2:#202125; --panel3:#292a2f; --border:#2d2e33; --border2:#3c3e45; --text:#eeeef0; --muted:#a2a3ad; --faint:#858691; --gold:#d8c49e; --blue:#c2ccd9; --glow-blue:none; --glow-gold:none; }
+:root[data-theme=light] { --bg:#fafaf9; --bg2:#f1f1ef; --panel:#fff; --panel2:#f5f5f3; --panel3:#eaeae7; --border:#e2e2de; --border2:#cecec8; --text:#252628; --muted:#63656b; --faint:#75777d; --gold:#786345; --blue:#435c77; }
+.has-oauth #topbar { background:var(--bg); border-bottom:1px solid var(--border); box-shadow:none; min-height:52px; height:52px; padding-inline:12px; gap:6px; }
+.has-oauth :is(.chat-panel,.builder-chat,.composer) { background:var(--bg); }
+.has-oauth :is(.workspace-title,.studio-menu-toggle,.workspace-panel-toggle,.workspace-connectors-toggle) { color:var(--muted); background:transparent; border-color:transparent; box-shadow:none; }
+.has-oauth .workspace-title { max-width:38vw; }
+.has-oauth .chat-empty-ishtar { max-width:520px; padding:0; gap:14px; }
+.has-oauth .messages.is-new-chat { padding:24px 24px 8px; }
+.has-oauth .new-chat-welcome { padding:12px 0 18px; }
+.has-oauth .ishtar-gate-svg { width:52px; height:52px; filter:grayscale(.65); }
+.has-oauth .new-chat-eyebrow { color:var(--muted); letter-spacing:2px; font-size:9px; }
+.has-oauth .chat-empty-ishtar h3 { color:var(--text); font-size:26px; font-weight:550; letter-spacing:-.6px; margin:16px 0 8px; }
+.has-oauth .chat-empty-ishtar p { color:var(--muted); font-size:12px; line-height:1.8; }
+.has-oauth .new-chat-prompts { gap:4px; }
+.has-oauth .new-chat-prompts .suggestion { color:var(--muted); border:1px solid transparent; min-height:42px; font-size:12px; padding:9px 10px; }
+.has-oauth .new-chat-prompts .suggestion:hover { color:var(--text); background:var(--panel2); border-color:var(--border); }
+.has-oauth .prompt-row-icon,.has-oauth .prompt-row-arrow { color:var(--faint); }
+.prompt-more { min-width:0; }
+.prompt-more > summary { cursor:pointer; color:var(--muted); font-size:11px; padding:10px; list-style:none; text-align:start; }
+.prompt-more > summary::after { content:' ＋'; }
+.prompt-more[open] > summary::after { content:' −'; }
+.has-oauth .composer { padding:10px 16px max(12px,env(safe-area-inset-bottom)); border:0; }
+.has-oauth .composer-box { background:var(--panel); border:1px solid var(--border2); border-radius:20px; box-shadow:0 3px 16px #0000000a; gap:6px; }
+.has-oauth .composer-box:focus-within { border-color:var(--muted); box-shadow:none; }
+.has-oauth .composer-input { color:var(--text); font-size:16px; }
+.has-oauth .model-pill { background:transparent; color:var(--muted); border:0; max-width:100px; }
+.has-oauth .send-btn { background:var(--text); color:var(--bg); box-shadow:none; border-radius:50%; }
+.has-oauth .composer-hint { color:var(--faint); font-size:10px; margin-top:7px; }
+.has-oauth .msg-assistant .msg-content { background:transparent; color:var(--text); }
+.has-oauth .msg-user .msg-content { background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:18px; }
+.response-provider { color:var(--muted); font-size:10px; }
+.task-state-line { padding:3px 16px; font-size:11px; line-height:1.6; max-height:25vh; overflow:auto; }
+.task-state-line summary { cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:26px; padding:4px 0; }
+.task-state-line details > p { padding:8px 10px; margin:3px 0 6px; border:1px solid var(--border); border-radius:10px; background:var(--panel); overflow-wrap:anywhere; }
+.model-advanced { color:var(--muted); font-size:12px; }
+.model-advanced > summary { cursor:pointer; padding:12px; }
+.mode-intro { padding:8px 12px; margin:0; font-size:12px; color:var(--text); }
+.has-oauth .agent-status { background:transparent; border:0; color:var(--muted); font-size:11px; padding:4px 16px; }
+@media(max-width:460px) {
+ .has-oauth #topbar { padding-inline:8px; gap:4px; }
+ .has-oauth .messages.is-new-chat { padding:16px 20px 6px; }
+ .has-oauth .composer { padding-inline:10px; }
+ .has-oauth .composer-box { padding:10px; }
+ .has-oauth .chat-empty-ishtar h3 { font-size:24px; }
+}
+@media(max-height:650px) { .has-oauth .new-chat-welcome { padding:4px 0; } .has-oauth .ishtar-brand { display:none; } }
+.has-oauth .workspace-new-chat { display:inline-flex; align-items:center; justify-content:center; flex:none; width:36px; height:36px; padding:8px; border:0; border-radius:8px; background:transparent; color:var(--muted); cursor:pointer; }
+.has-oauth .workspace-new-chat:hover { background:var(--panel2); color:var(--text); }
+.has-oauth .workspace-new-chat:focus-visible { outline:2px solid var(--muted); outline-offset:2px; }
+.has-oauth .workspace-new-chat:disabled { opacity:.4; cursor:default; }
+.has-oauth .workspace-active-name { color:var(--text); font-weight:550; }
+.has-oauth .workspace-chat-title { display:none; }
+.has-oauth .workspace-connectors-toggle span { display:none; }
+.has-oauth .composer-box .send-btn,.has-oauth .composer-box .send-btn.stopping { background:var(--text); color:var(--bg); box-shadow:none; border-radius:50%; }
+.has-oauth .composer-box .send-btn:hover { background:var(--muted); }
+.has-oauth .composer-box .model-pill,.has-oauth .composer-box .composer-add { color:var(--muted); }
+.has-oauth .new-chat-welcome { flex:0 0 auto; }
+.has-oauth .chat-empty.chat-empty-ishtar { justify-content:center; gap:26px; }
+.prompt-more > summary::after { content:' +'; }
+.prompt-more[open] > summary::after { content:' −'; }
+.has-oauth .workspace-heading-lines > .workspace-chat-title { display:none; }
+html[data-theme] .has-oauth .composer-box .composer-input { background:transparent; color:var(--text); }
+.has-oauth .composer-input::placeholder { color:var(--muted); }

@@ -196,7 +196,7 @@ try{
   await page.evaluate(async()=>{const s=await import('/js/store.js');s.setSettings({provider:'auto',model:'auto'},{legacyConsent:true});});
   await page.locator('.composer-input').fill('Hello, how are you today?');await page.locator('.send-btn').click();
   await page.waitForSelector('.response-provider');
-  assert.ok((await page.locator('.response-provider').last().textContent()).includes('Gemini'));
+  assert.ok((await page.locator('.response-provider').last().textContent()).includes('أبو علي'));
   assert.ok(autoRequests.some(u=>u.includes('/ai/groq/'))&&autoRequests.some(u=>u.includes('/ai/gemini/')));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.waitForFunction(()=>!document.querySelector('.send-btn')?.classList.contains('stopping'));
