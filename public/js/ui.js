@@ -131,20 +131,29 @@ export function popover(anchor, contentEl, { align = 'start', width = 320 } = {}
   pop.appendChild(contentEl);
   document.body.appendChild(pop);
 
-  const r = anchor.getBoundingClientRect();
-  const pw = pop.offsetWidth;
-  const ph = pop.offsetHeight;
-  let left = align === 'end' ? r.right - pw : r.left;
-  left = Math.max(12, Math.min(left, window.innerWidth - pw - 12));
-  let top = r.bottom + 8;
-  if (top + ph > window.innerHeight - 12) top = Math.max(12, r.top - ph - 8);
-  pop.style.left = `${left}px`;
-  pop.style.top = `${top}px`;
+  const position = () => {
+    const r = anchor.getBoundingClientRect();
+    const pw = pop.offsetWidth;
+    const ph = pop.offsetHeight;
+    let left = align === 'end' ? r.right - pw : r.left;
+    left = Math.max(12, Math.min(left, window.innerWidth - pw - 12));
+    let top = r.bottom + 8;
+    if (top + ph > window.innerHeight - 12) top = Math.max(12, r.top - ph - 8);
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+  };
+  position();
+  // Advanced sections can change height after opening; keep every control reachable.
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(position) : null;
+  observer?.observe(pop);
+  window.addEventListener('resize', position);
   requestAnimationFrame(() => pop.classList.add('show'));
 
   const onDoc = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   const close = () => {
+    observer?.disconnect();
+    window.removeEventListener('resize', position);
     document.removeEventListener('mousedown', onDoc);
     document.removeEventListener('keydown', onKey);
     pop.classList.remove('show');

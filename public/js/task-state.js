@@ -32,7 +32,25 @@ export function taskStep(handle,stage,status){
 export function taskSnapshot(id){const r=row(id);return r?{id:r.id,revision:r.revision,flow:r.flow,steps:{...r.steps}}:null;}
 export function backgroundTaskState(id,statuses){if(!id)return;background.set(key(id),statuses.filter(s=>['queued','running','done','failed','cancelled'].includes(s)).slice(0,16));if(background.size>100)background.delete(background.keys().next().value);notify();}
 export function mountTaskState(host,conversation){
- function render(){const id=conversation(),r=taskSnapshot(id),jobs=background.get(key(id))||[];host.hidden=!r&&!jobs.length;if(!r&&!jobs.length){host.textContent='';return;}host.textContent=(r?`أبو علي: ${flows[r.flow]} · `+Object.entries(stages).map(([s,label])=>`${label}: ${labels[r.steps[s]]}`).join(' ← '):'أبو علي: لا تنفيذ أمامي مثبت')+(jobs.length?` · الخلفية: ${jobs.filter(s=>['queued','running'].includes(s)).length} نشطة/بالانتظار، ${jobs.filter(s=>s==='done').length} مسودة مكتملة — لا تطبيق أو نشر`: '');host.title='حالة مؤقتة لهذا التبويب؛ غياب الإثبات مو نجاح. تعديل المشروع يلغي ربط نتائج CI وPR والنشر بالنسخة المحلية. الخلفية مسودة فقط، وطلب CI مو نجاح فحص.';}
+ function render(){
+  const id=conversation(),r=taskSnapshot(id),jobs=background.get(key(id))||[];
+  host.hidden=!r&&!jobs.length;
+  if(host.hidden){host.replaceChildren();return;}
+  const full=(r?`أبو علي: ${flows[r.flow]} · `+Object.entries(stages).map(([s,label])=>`${label}: ${labels[r.steps[s]]}`).join(' ← '):'أبو علي: لا تنفيذ أمامي مثبت')+(jobs.length?` · الخلفية: ${jobs.filter(s=>['queued','running'].includes(s)).length} نشطة/بالانتظار، ${jobs.filter(s=>s==='done').length} مسودة مكتملة — لا تطبيق أو نشر`:'');
+  host.title='حالة مؤقتة؛ طلب التنفيذ مو إثبات نجاح. الخلفية مسودة فقط.';
+  let details=host.querySelector('details');
+  if(!details){
+   details=document.createElement('details');
+   details.append(document.createElement('summary'),document.createElement('p'));
+   host.replaceChildren(details);
+  }
+  // Keep disclosure and keyboard focus stable while live events update the facts.
+  const focus=r?Object.entries(r.steps).find(([,v])=>['failed','waiting','working','monitoring'].includes(v)):null;
+  const summary=r?`أبو علي · ${flows[r.flow]} · ${focus?stages[focus[0]]+': '+labels[focus[1]]:labels[r.steps.draft]}`:'أبو علي · مهمة بالخلفية';
+  if(details.firstElementChild.textContent!==summary)details.firstElementChild.textContent=summary;
+  if(details.lastElementChild.textContent!==full)details.lastElementChild.textContent=full;
+ }
+
  listeners.add(render);const stops=['project-snapshot','projects','conversations','ui','settings','oauth-connectors'].map(e=>on(e,render));render();return()=>{listeners.delete(render);stops.forEach(fn=>fn());};
 }
 let observedScope=scope();

@@ -43,9 +43,12 @@ export function openModelPicker(anchor, current, onPick) {
   let provider = PROVIDERS[current.provider]?.serverOnly && !providerAvailable(current.provider) ? AUTO : current.provider;
 
   const render = () => {
+    const advancedOpen = wrap.querySelector('.model-advanced')?.open || false;
     const isAuto = provider === AUTO;
     const models = isAuto ? [] : modelsFor(provider);
     wrap.innerHTML = `
+      <p class="mode-intro" dir="auto">أبو علي · Auto يختار الأنسب لمهمتك تلقائياً.</p>
+      <details class="model-advanced" ${advancedOpen?'open':''}><summary>Advanced · إعدادات المحرك</summary>
       <div class="mp-tabs">
         <button class="mp-tab ${isAuto ? 'active' : ''}" data-p="${AUTO}">⚡ أبو علي Auto</button>
         ${Object.entries(PROVIDERS).filter(([id,p])=>!p.serverOnly||providerAvailable(id)).map(([id, p]) =>
@@ -53,7 +56,7 @@ export function openModelPicker(anchor, current, onPick) {
       </div>
       <div class="mp-list">
         ${isAuto ? `<button class="mp-item ${current.provider === AUTO ? 'active' : ''}" data-m="auto">
-          <span class="mp-item-label">Groq Primary — يخطط ويوزع تلقائياً<br><small>Chat → Groq · Code → NIM/Gemini/OpenRouter · Reasoning → NIM · Images → مولد الصور</small></span>
+          <span class="mp-item-label">أبو علي Auto<br><small>توجيه ذكي مع بدائل تلقائية</small></span>
           ${current.provider === AUTO ? icon('check') : ''}
         </button>` : models.map((m) => `<button class="mp-item ${m.id === current.model && provider === current.provider ? 'active' : ''}" data-m="${esc(m.id)}">
           <span class="mp-item-label">${esc(m.label)}</span>
@@ -66,7 +69,7 @@ export function openModelPicker(anchor, current, onPick) {
       </div>`}
       <div class="mp-hint">${isAuto
         ? 'الوضع الذكي: أبو علي يختار المحرك والأداة تلقائياً، مع بدائل احتياطية عند الحدود أو الأعطال.'
-        : `${esc(PROVIDERS[provider].tagline)} · <a href="${PROVIDERS[provider].keyUrl}" target="_blank" rel="noopener">Get API key ↗</a>`}</div>`;
+        : `${esc(PROVIDERS[provider].tagline)} · <a href="${PROVIDERS[provider].keyUrl}" target="_blank" rel="noopener">Get API key ↗</a>`}</div></details>`;
 
     wrap.querySelectorAll('.mp-tab').forEach((b) => b.addEventListener('click', () => { provider = b.dataset.p; render(); }));
     wrap.querySelectorAll('.mp-item').forEach((b) => b.addEventListener('click', () => {
@@ -153,7 +156,7 @@ export function renderChatPanel(root, opts = {}) {
         <button class="btn btn-ghost btn-sm handoff-btn" title="ربط بمشروع/محادثة سابقة">${cueLabel('link', 'ربط السياق')}</button>
 
       </div>
-      <p class="task-state-line" role="status" aria-live="polite" dir="rtl" hidden></p>
+      <div class="task-state-line" role="status" aria-live="polite" dir="rtl" hidden></div>
       <div class="messages" aria-live="polite"></div>
       <div class="closed-loop-host" hidden></div>
       <div class="background-jobs" hidden aria-label="Background tasks" dir="rtl"></div>
@@ -187,7 +190,7 @@ export function renderChatPanel(root, opts = {}) {
         <div class="attach-preview" hidden></div>
         <div class="composer-box">
           <button class="model-pill" title="Switch model">${icon('bolt')}<span class="model-pill-text"></span>${icon('chevronDown')}</button>
-          <button class="composer-add icon-btn" aria-label="الإرفاق وإجراءات المحادثة" title="الإرفاق وإجراءات المحادثة">＋</button><button class="conn-btn icon-btn" title="الكونكترات — اربط خدماتك الخارجية بهذه المحادثة">${icon('plug')}<span class="conn-badge" hidden></span></button>
+          <button class="composer-add icon-btn" aria-label="الإرفاق وإجراءات المحادثة" title="الإرفاق وإجراءات المحادثة">${icon('plus')}</button><button class="conn-btn icon-btn" title="الكونكترات — اربط خدماتك الخارجية بهذه المحادثة">${icon('plug')}<span class="conn-badge" hidden></span></button>
           <button class="attach-btn icon-btn" title="أرفق صورة — لقطة شاشة أو مخطط UI">${icon('image')}</button>
           <input type="file" class="attach-input" accept="image/*,.html,.css,.js,.ts,.tsx,.json,.md,.txt" hidden>
           <textarea class="composer-input" rows="1" dir="auto" aria-label="Prompt / رسالتك"
@@ -376,7 +379,8 @@ export function renderChatPanel(root, opts = {}) {
     if (!stage) { statusEl.hidden = true; statusText.textContent = ''; statusEngine.textContent = ''; return; }
     statusEl.hidden = false;
     statusText.textContent = AGENT_STAGES[stage] || stage;
-    statusEngine.innerHTML = tag ? cueLabel('bolt', tag) : '';
+    statusEngine.textContent = '';
+    statusEngine.hidden = true;
   }
 
   function showError(msg) {
@@ -434,10 +438,8 @@ export function renderChatPanel(root, opts = {}) {
 
   function updateModelPill() {
     const { provider, model } = currentProviderModel();
-    modelPill.title=provider===AUTO?'Auto · Groq / Gemini / NVIDIA NIM / OpenRouter':`${PROVIDERS[provider]?.label||provider} · ${model}`;
-    modelText.textContent = provider === AUTO
-      ? 'Auto'
-      : `${PROVIDERS[provider]?.label || provider} · ${model}`;
+    modelPill.title='وضع المحادثة · إعدادات متقدمة';
+    modelText.textContent = provider === AUTO ? 'Auto' : 'يدوي';
   }
   updateModelPill();
 
@@ -449,7 +451,7 @@ export function renderChatPanel(root, opts = {}) {
         opts.onConversationChange?.(conv);
       }
       updateModelPill();
-      toast(provider === AUTO ? 'أبو علي Auto — Groq Primary ⚡' : `Model: ${PROVIDERS[provider].label} · ${model}`, 'info', 2200);
+      toast(provider === AUTO ? 'أبو علي · Auto' : 'أبو علي · وضع يدوي', 'info', 2200);
     });
   });
 
@@ -490,7 +492,7 @@ export function renderChatPanel(root, opts = {}) {
           <div class="msg-meta">
             ${m.role === 'assistant' ? `<span class="msg-agent" ${generated ? 'role="img"' : ''} title="${AGENT_NAME}" aria-label="${AGENT_NAME}">${icon('spark', 'ui-cue')}${generated ? '' : AGENT_NAME}</span>` : ''}
             <time class="msg-time" datetime="${esc(m.created_at)}" title="${esc(m.created_at)}">${icon('clock', 'ui-cue')}${fmtClock(m.created_at)}</time>
-            ${m.role==='assistant'&&Object.hasOwn(PROVIDERS,m.fulfilledProvider||'')?`<span class="response-provider" dir="auto">أبو علي · ${esc(PROVIDERS[m.fulfilledProvider].label)} ✓</span>`:''}
+            ${m.role==='assistant'&&Object.hasOwn(PROVIDERS,m.fulfilledProvider||'')?`<span class="response-provider" dir="auto">أبو علي ✓</span>`:''}
             ${imageRecord ? imageSizeBadge(imageRecord.width, imageRecord.height) : ''}
             ${m.content ? `<button class="mini-btn msg-copy" type="button" title="Copy message" aria-label="Copy message">${icon('copy')}${generated ? '' : ' Copy'}</button>` : ''}
           </div>
@@ -520,7 +522,7 @@ export function renderChatPanel(root, opts = {}) {
             ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} ${esc(providerSetupLabel())}</button>`}
           </div>
           <div class="suggestions new-chat-prompts" aria-label="Quick prompts">
-            ${SUGGESTIONS.map((s,i) => `<button class="suggestion" data-prompt="${esc(s)}"><span class="prompt-row-icon" aria-hidden="true">${icon(['chat','edit','check','spark'][i])}</span><span class="prompt-row-label" dir="auto">${esc(s)}</span><span class="prompt-row-arrow" aria-hidden="true">${icon('chevronRight')}</span></button>`).join('')}
+            ${SUGGESTIONS.map((s,i) => `${i===2?'<details class="prompt-more"><summary>View more · المزيد</summary>':''}<button class="suggestion" data-prompt="${esc(s)}"><span class="prompt-row-icon" aria-hidden="true">${icon(['chat','edit','check','spark'][i])}</span><span class="prompt-row-label" dir="auto">${esc(s)}</span><span class="prompt-row-arrow" aria-hidden="true">${icon('chevronRight')}</span></button>${i===SUGGESTIONS.length-1?'</details>':''}`).join('')}
           </div>
         </div>`;
     }
