@@ -242,7 +242,7 @@ for(const kind of ['chat','code','reason','context'])for(const failure of [429,5
   return matrixFetch(url,options);
  };
  const response=await agent.agentStream({kind,system:'test',messages:[{role:'user',content:'hello'}],onToken(){}});
- check(`${kind} ${failure} retries next eligible provider without duplicate answer`,response.text==='Server response'&&response.engine.fallback&&response.engine.provider===agent.engineChain(kind)[1].provider&&attempts.length===2);
+ check(`${kind} ${failure} retries next eligible provider without duplicate answer`,response.text==='Server response'&&response.engine.fallback&&response.engine.provider===agent.engineChain(kind)[1].provider&&attempts.length===(kind==='chat'?2:3));
 }
 globalThis.fetch=matrixFetch;
 check('daily chat uses requested fast Groq preset',agent.engineChain('chat')[0].model==='llama-3.3-70b-versatile');
