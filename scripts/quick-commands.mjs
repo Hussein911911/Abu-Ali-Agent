@@ -32,7 +32,7 @@ try{
  s.switchWorkspace('primary');s.setSettings({provider:'auto',model:'auto'},{legacyConsent:true});runtime.serverProviders=['groq','gemini','nvidia','openrouter'];s.setUI({conversationId:chat.id,projectId:project.id});
  const {renderChatPanel}=await import('../public/js/chat.js');const root=document.createElement('div');document.body.append(root);const panel=renderChatPanel(root);calls=[];const before=s.state.projects.length;
  await panel.send('/plan deploy and edit everything');
- const inference=calls.find(c=>c.url.includes('/api/ai/'));check('actual slash plan selects R1 and bypasses tool writes',inference?.url.includes('/nvidia/')&&JSON.parse(inference.options.body).model==='deepseek-ai/deepseek-r1'&&!calls.some(c=>/prepare|confirm|execute/.test(c.url))&&s.state.projects.length===before);
+ const inference=calls.filter(c=>c.url.includes('/api/ai/')).at(-1);check('actual slash plan mediates then selects R1 and bypasses tool writes',calls.find(c=>c.url.includes('/api/ai/'))?.url.includes('/groq/')&&inference?.url.includes('/nvidia/')&&JSON.parse(inference.options.body).model==='deepseek-ai/deepseek-r1'&&!calls.some(c=>/prepare|confirm|execute/.test(c.url))&&s.state.projects.length===before);
  calls=[];await panel.send('/review fix and deploy');check('actual review never applies project changes or calls write tools',s.state.projects.length===before&&s.getRow('projects',project.id).html.includes('REVIEW_MARKER')&&calls.every(c=>c.url.includes('/api/ai/')));
  panel.cleanup();root.remove();
  ui.cleanup();check('cleanup removes menu and trigger',!document.querySelector('.quick-command-menu')&&!document.querySelector('.quick-command-trigger'));

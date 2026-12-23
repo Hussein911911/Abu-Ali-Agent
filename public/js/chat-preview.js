@@ -1,3 +1,4 @@
+import {paintLoading} from './loading-ui.js';
 import {state,sessionEpoch,activeWorkspaceId,on,getRow,workspaceRows,setUI,createConversation,openChatWorkspace} from './store.js';
 import {projectSnapshot} from './project-snapshot.js';
 import {esc,downloadText} from './util.js';
@@ -40,8 +41,9 @@ export function mountChatPreview(root,{continueProject}){
   for(const change of changes){const detail=document.createElement('details'),summary=document.createElement('summary');summary.textContent=`${change.name} · ${change.kind} · +${change.added} −${change.removed}`;detail.append(summary);for(const [title,value]of [['Before · محذوف',change.before],['After · مضاف',change.after]]){const heading=document.createElement('small'),pre=document.createElement('pre');heading.textContent=title;pre.textContent=value;detail.append(heading,pre);}diffs.append(detail);}
   panel.querySelectorAll('[data-artifact]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.artifact===pane)));
  }
- const show=e=>{if(e.detail==='chat'){close();return;}focusReturn=document.activeElement;pane=['code','changes'].includes(e.detail)?e.detail:'preview';selected=getRow('conversations',state.ui.conversationId)?.project_id||state.ui.projectId||selected;panel.hidden=false;render();panel.querySelector('.artifact-close').focus();};
- const close=()=>{panel.hidden=true;remote.clear();(focusReturn?.isConnected?focusReturn:document.querySelector('.workspace-panel-toggle'))?.focus();};
+ let loadingCleanup=null;
+ const show=e=>{if(e.detail==='chat'){close();return;}focusReturn=document.activeElement;pane=['code','changes'].includes(e.detail)?e.detail:'preview';selected=getRow('conversations',state.ui.conversationId)?.project_id||state.ui.projectId||selected;panel.hidden=false;render();loadingCleanup?.();loadingCleanup=paintLoading(panel,'project');panel.querySelector('.artifact-close').focus();};
+ const close=()=>{loadingCleanup?.();panel.hidden=true;remote.clear();(focusReturn?.isConnected?focusReturn:document.querySelector('.workspace-panel-toggle'))?.focus();};
  panel.querySelector('.artifact-close').onclick=close;select.onchange=()=>{selected=select.value;remote.clear();render();};
  panel.querySelectorAll('[data-artifact]').forEach(b=>b.onclick=()=>{pane=b.dataset.artifact;render();});
  panel.querySelector('.artifact-refresh-status').onclick=()=>void remote.refresh();
@@ -53,8 +55,8 @@ export function mountChatPreview(root,{continueProject}){
   openChatWorkspace(chat.id,{notify:false});continueProject();if(innerWidth<760)close();
  };
  const key=e=>{if(e.key==='Escape'&&!panel.hidden)close();};window.addEventListener('studio:workspace-panel',show);window.addEventListener('keydown',key);
- const invalidate=()=>{selected=null;lastHtml=null;currentView=null;remote.clear();frame.srcdoc='';code.textContent='';diffs.replaceChildren();panel.querySelector('.artifact-files').replaceChildren();select.replaceChildren();panel.querySelector('.artifact-snapshot-note').textContent='';panel.dataset.projectId='';panel.hidden=true;};
+ const invalidate=()=>{loadingCleanup?.();selected=null;lastHtml=null;currentView=null;remote.clear();frame.srcdoc='';code.textContent='';diffs.replaceChildren();panel.querySelector('.artifact-files').replaceChildren();select.replaceChildren();panel.querySelector('.artifact-snapshot-note').textContent='';panel.dataset.projectId='';panel.hidden=true;};
  let chatId=state.ui.conversationId,linkedId=getRow('conversations',chatId)?.project_id,observedEpoch=sessionEpoch,observedWorkspace=activeWorkspaceId();
  const off=[on('conversations',()=>{const next=getRow('conversations',state.ui.conversationId)?.project_id;if(next!==linkedId){linkedId=next;selected=null;remote.clear();if(!panel.hidden)render();}}),on('project-baseline',id=>{if(id===selected&&!panel.hidden)render();}),on('ui',()=>{if(chatId!==state.ui.conversationId){chatId=state.ui.conversationId;linkedId=getRow('conversations',chatId)?.project_id;selected=null;remote.clear();if(!panel.hidden)render();}}),on('project-snapshot',()=>{remote.clear();if(!panel.hidden)render();}),on('projects',()=>{if(!panel.hidden)render();}),on('settings',()=>{remote.clear();if(!panel.hidden)render();}),on('build-status',()=>{if(!panel.hidden)render();}),on('workspace',invalidate),on('session',()=>{if(observedEpoch!==sessionEpoch||observedWorkspace!==activeWorkspaceId()){observedEpoch=sessionEpoch;observedWorkspace=activeWorkspaceId();invalidate();}})];
- return ()=>{off.forEach(fn=>fn());remote.cleanup();currentView=null;window.removeEventListener('studio:workspace-panel',show);window.removeEventListener('keydown',key);frame.srcdoc='';panel.remove();};
+ return ()=>{loadingCleanup?.();off.forEach(fn=>fn());remote.cleanup();currentView=null;window.removeEventListener('studio:workspace-panel',show);window.removeEventListener('keydown',key);frame.srcdoc='';panel.remove();};
 }

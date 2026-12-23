@@ -512,7 +512,7 @@ check('Arabic status stages', agent.AGENT_STAGES.planning === 'أبو علي ي�
 check('CHAT_SYSTEM brands أبو علي + Groq primary', aiMod.CHAT_SYSTEM.includes('أبو علي') && /Groq is your primary engine/i.test(aiMod.CHAT_SYSTEM));
 check('BUILD_SYSTEM brands أبو علي', aiMod.BUILD_SYSTEM.includes('أبو علي'));
 const htmlText = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
-check('header/title brand أبو علي', htmlText.includes('أبو علي') && htmlText.includes('Groq Primary'));
+check('header/title brand أبو علي', htmlText.includes('أبو علي') && !htmlText.includes('Groq Primary'));
 
 check('route: Arabic image → image', agent.routeRequest('ارسم لي صورة قطة', 'chat') === 'image');
 check('route: English image → image', agent.routeRequest('draw a logo for my shop', 'chat') === 'image');
@@ -591,9 +591,9 @@ const cInput = doc.querySelector('.chat-main .composer-input');
 const cSend = doc.querySelector('.chat-main .send-btn');
 cInput.value = 'مرحبا ابو علي';
 cSend.click();
-check('status visible on send', statusHidden() === false);
+check('simple turn has no heavy status on send', statusHidden() === true);
 await wait(220);
-check('status: أبو علي يكتب… while streaming', statusText().includes('يكتب'));
+check('simple turn keeps status quiet while streaming', statusHidden() === true);
 await wait(600);
 check('auto chat answered via Groq', store.state.messages.some((m) => m.conversation_id === autoConv.id && m.content.includes('أنا أبو علي')));
 check('status cleared when done', statusHidden() === true);

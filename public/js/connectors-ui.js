@@ -1,3 +1,5 @@
+import {loadingMarkup} from './loading-ui.js';
+import {displayCode} from './project-changes.js';
 import {bindingFeedback} from './binding-feedback.js';
 import {sessionEpoch,activeWorkspaceId,workspaceList} from './store.js';
 import {openCloudflare,cloudflareRequest} from './cloudflare-ui.js';
@@ -17,6 +19,12 @@ import {
   deleteProfile, isBound, setBinding, maskSecret, profileSecretValues,
 } from './connectors.js';
 
+function safeTarget(value){
+ let text=String(value||'');
+ if(/^https?:\/\//i.test(text)){try{const url=new URL(text);text=url.origin+url.pathname;}catch{return 'هدف محفوظ';}}
+ return displayCode(text,300);
+}
+
 /** Masked one-line summary of a profile — raw secrets never enter the DOM. */
 function profileSummary(p) {
   const cat = CONNECTOR_CATALOG[p.type];
@@ -25,7 +33,7 @@ function profileSummary(p) {
   if (target) {
     let shown = String(target);
     if (profileSecretValues(p).includes(shown)) shown = maskSecret(shown);
-    else if (/^https?:\/\//.test(shown)) shown = shown.replace(/^https?:\/\//, '').slice(0, 40);
+    else if (/^https?:\/\//.test(shown)) shown = safeTarget(shown).replace(/^https?:\/\//, '').slice(0, 40);
     parts.push(shown);
   }
   for (const f of cat.fields) {
@@ -44,7 +52,28 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
   body.setAttribute('dir', 'rtl');
   let live={},closed=false;const epoch=sessionEpoch,workspace=activeWorkspaceId();
   const valid=()=>!closed&&epoch===sessionEpoch&&workspace===activeWorkspaceId();
-  const refresh=async()=>{for(const type of ['github','supabase','cloudflare']){if(!valid())return;try{live[type]=type==='cloudflare'?await cloudflareRequest('status'):await window.AbuAliOAuth?.request(type,'status');}catch{live[type]={connected:false};}}if(valid())render();};
+  let refreshGeneration=0;
+  const updateLive=type=>{
+    if(!valid())return;
+    const node=body.querySelector(`[data-type="${type}"] .conn-live-status`);
+    if(!node)return;
+    node.setAttribute('aria-busy',String(!!live[type]?.loading));
+    if(live[type]?.loading)node.innerHTML=loadingMarkup('project');
+    else node.textContent=connectionStatus(type,getProfiles(type));
+    const badge=body.querySelector(`[data-type="${type}"] .conn-state-badge`);
+    if(badge)badge.textContent=live[type]?.loading?'جارٍ التحقق':live[type]?.connected?'الخدمة متصلة':'غير متحقق';
+  };
+  const refresh=async()=>{
+    const generation=++refreshGeneration;
+    await Promise.all(['github','supabase','cloudflare'].map(async type=>{
+      if(!valid())return;live[type]={loading:true};updateLive(type);
+      let result;
+      try{result=type==='cloudflare'?await cloudflareRequest('status'):await window.AbuAliOAuth?.request(type,'status');}
+      catch{result={connected:false};}
+      if(!valid()||generation!==refreshGeneration)return;
+      live[type]=result||{connected:false};updateLive(type);
+    }));
+  };
   let off = () => {};let offScope=()=>{};
   const m = modal({ title: 'اتصالات هذه المحادثة' , body, wide: true, onClose: () => {closed=true;off();offScope();} });
   const stops=[on('workspace',()=>m.close()),on('session',()=>m.close())];offScope=()=>stops.forEach(stop=>stop());
@@ -54,7 +83,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
     body.innerHTML = `
       <div class="conn-scope">
         ${icon('info')}
-        <span>التفعيل هنا يخص محادثة <b dir="auto">«${esc(conversationTitle || 'الجديدة')}»</b> فقط — كل محادثة إلها كونكتراتها المستقلة.</span>
+        <span>التفعيل هنا يخص محادثة <b dir="auto">«${esc(displayCode(conversationTitle || 'الجديدة',120))}»</b> فقط — كل محادثة إلها كونكتراتها المستقلة.</span>
       </div>
       <details class="conn-security"><summary>الأمان والتأكيدات</summary><p>
         🔒 المفاتيح تُعرض مقنّعة (آخر 4 أحرف فقط) وما تظهر بالسجلات أو الرسائل.
@@ -72,10 +101,10 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
     const bound=profiles.filter(p=>isBound(conversationId,p.id));
     if(type==='cloudflare'&&live[type]?.connected&&live[type]?.source==='server_env'&&!bound.length)return 'متصل عبر بيئة السيرفر — اختر مشروع Pages أو Worker لهذه المساحة؛ لا تحتاج إدخال توكن.';
     if(!bound.length)return 'غير مرتبط بهذه المحادثة — اختر مستودعاً أو مشروعاً عبر Connect ثم فعّل الربط هنا.';
-    const target=bound.map(p=>(p.config.repo?(p.config.repo+(p.config.branch?' · '+p.config.branch:'')):p.config.projectRef||p.config.project||p.config.url)).join(' · ');
+    const target=bound.map(p=>(p.config.repo?(p.config.repo+(p.config.branch?' · '+p.config.branch:'')):p.config.projectRef||p.config.project||p.config.url)).map(safeTarget).join(' · ');
     const status=live[type];
     if(bound.some(p=>!p.config.oauth&&!p.config.serverSide))return target+' — ربط يدوي محفوظ؛ الكتابة تحتاج OAuth وتأكيد السيرفر.';
-    if(!status)return target+' — جاري التحقق من اتصال OAuth…';
+    if(!status||status.loading)return target+' — جاري التحقق من اتصال OAuth…';
     if(!status.connected)return target+' — الجلسة غير متصلة؛ أعد ربط الحساب.';
     if(type==='cloudflare'&&(status.selected?.name!==bound[0].config.project||status.selected?.kind!==bound[0].config.kind))return target+' — الهدف المحفوظ تغيّر؛ افتح ربط Cloudflare وأعد اختيار الهدف.';
     if(type==='supabase'&&status.selected?.selected_project_ref!==bound[0].config.projectRef)return target+' — اختر هذا المشروع في OAuth قبل الكتابة.';
@@ -93,11 +122,11 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
           <span class="conn-ic" style="color:${cat.color}">${icon(cat.icon)}</span>
           <div class="conn-card-titles">
             <b>${esc(cat.name)} <small>${esc(cat.nameAr)}</small></b>
-            <small>${esc(cat.descAr)}</small>
+            <small>${esc(cat.descAr)}</small>${['github','supabase','cloudflare'].includes(type)?`<span class="conn-state-badge">${live[type]?.loading?'جارٍ التحقق':live[type]?.connected?'الخدمة متصلة':'غير متحقق'}</span>`:''}
           </div>
           ${dash ? `<a class="btn btn-ghost btn-sm conn-open" href="${esc(dash)}" target="_blank" rel="noopener noreferrer" title="${esc(cat.dashboardLabel)}">${icon('external')}<span>لوحة الخدمة</span></a>` : ''}
         </div>
-        ${['github','supabase','cloudflare'].includes(type)?`<div class="conn-guide conn-live-status" role="status" dir="auto">${esc(connectionStatus(type,profiles))}</div>`:''}
+        ${['github','supabase','cloudflare'].includes(type)?`<div class="conn-linked-target" dir="auto"><small>هدف هذه المحادثة</small><b>${esc(profiles.filter(p=>isBound(conversationId,p.id)).map(p=>safeTarget(p.config.repo||p.config.projectRef||p.config.project||p.config.url||p.name)).join(' · ')||'لم يُحدد بعد' )}</b></div><div class="conn-guide conn-live-status" role="status" dir="auto">${live[type]?.loading?loadingMarkup('project'):esc(connectionStatus(type,profiles))}</div>`:''}
         <details class="conn-saved-options" ${profiles.length?'':'hidden'}><summary>خيارات الربط المحفوظ</summary><div class="conn-profiles">
           ${profiles.length ? profiles.map((p) => `
             <div class="conn-profile ${isBound(conversationId, p.id) ? 'on' : ''}" data-id="${p.id}">

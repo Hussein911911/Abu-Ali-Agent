@@ -335,3 +335,35 @@ html[data-theme=light] .has-oauth :is(.studio-menu-toggle,.workspace-panel-toggl
 .has-oauth .workspace-heading-lines > .workspace-chat-title { display:none; }
 html[data-theme] .has-oauth .composer-box .composer-input { background:transparent; color:var(--text); }
 .has-oauth .composer-input::placeholder { color:var(--muted); }
+
+/* Scoped service cards: service health, chat target, then explicit actions. */
+.conn-drawer { min-width:0; }
+.conn-drawer .conn-scope { padding:12px; background:var(--panel2); border:1px solid var(--border); border-radius:12px; line-height:1.8; font-size:12px; }
+.conn-drawer .conn-cards { display:grid; grid-template-columns:1fr; gap:12px; }
+.conn-drawer .conn-card { padding:14px; background:var(--panel); border:1px solid var(--border); border-radius:14px; box-shadow:none; min-width:0; }
+.conn-drawer .conn-card-head { align-items:flex-start; gap:9px; flex-wrap:wrap; }
+.conn-drawer .conn-card-titles { flex:1 1 135px; min-width:0; }
+.conn-drawer .conn-card-titles > small { font-size:11px; line-height:1.6; color:var(--muted); }
+.conn-state-badge { display:inline-block; width:fit-content; max-width:100%; margin-top:6px; padding:3px 7px; border:1px solid var(--border2); border-radius:20px; color:var(--muted); background:var(--panel2); font-size:10px; }
+.conn-linked-target { margin-top:12px; padding:10px 12px; display:grid; gap:4px; border:1px solid var(--border); border-radius:10px; overflow-wrap:anywhere; min-width:0; }
+.conn-linked-target small { color:var(--muted); font-size:10px; }
+.conn-linked-target b { font-size:12px; font-weight:550; color:var(--text); }
+.conn-drawer .conn-live-status { padding:8px 2px; border:0; background:transparent; color:var(--muted); font-size:11px; line-height:1.8; overflow-wrap:anywhere; }
+.conn-live-status .studio-skeleton { padding:3px 0; }
+.conn-live-status .skeleton-caption { text-align:start; font-size:10px; padding:0; }
+.conn-live-status .skeleton-row { padding:0; min-height:0; margin:6px 0; }
+.conn-live-status .skeleton-row:not(:first-child),.conn-live-status .skeleton-row i,.conn-live-status .skeleton-row span:last-child { display:none; }
+.conn-drawer .conn-card-foot { gap:8px; flex-wrap:wrap; padding-top:8px; }
+.conn-drawer .conn-card-foot button,.conn-drawer .conn-open { max-width:100%; white-space:normal; min-height:36px; }
+.conn-drawer .conn-open { color:var(--muted); }
+.conn-drawer .conn-extra { grid-column:1/-1; }
+.has-oauth .chat-artifact-panel { background:var(--panel); border-color:var(--border); }
+.has-oauth .artifact-files-section,.has-oauth .artifact-review { border-color:var(--border); }
+@media(max-width:460px) { .conn-drawer .conn-card { padding:12px; } .conn-drawer .conn-open span { display:none; } .conn-drawer .conn-card-head { gap:8px; } }
+.conn-drawer .conn-card-foot { flex-direction:row; align-items:center; margin-top:4px; }
+.conn-drawer .advanced-connection { flex:1 1 135px; margin:0; padding:0; border:0; border-radius:0; }
+.conn-drawer .advanced-connection > summary { min-height:28px; padding:5px 0; font-size:11px; color:var(--muted); }
+.conn-drawer .advanced-connection[open] > summary { margin-bottom:8px; }
+.conn-drawer .conn-guidance { flex-basis:auto; }
+.conn-drawer .conn-card-foot .btn { font-size:11px; padding:7px 10px; }
+.conn-drawer .conn-card-foot .btn-gold { background:var(--panel2); border-color:var(--border2); color:var(--text); box-shadow:none; }

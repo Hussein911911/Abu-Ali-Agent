@@ -1,3 +1,4 @@
+import {paintLoading} from './loading-ui.js';
 import {taskHandle,taskStep,mountTaskState,taskSnapshot} from './task-state.js';
 import {freshChatWorkspace,openChatWorkspace,chatHistory,activeWorkspaceId} from './store.js';
 import {mountClarification} from './clarification.js';
@@ -28,7 +29,7 @@ import { icon, ISHTAR_GATE_SVG } from './icons.js';
 import { toast, confirmModal, popover, closePopovers } from './ui.js';
 import { renderMarkdown, renderBuilderMessage } from './markdown.js';
 import { PROVIDERS, modelsFor, fetchModels, streamChat, isGatewayAccessError, CHAT_SYSTEM, BUILD_SYSTEM } from './ai.js';
-import { AGENT_NAME, AGENT_STAGES, AUTO, routeRequest, planAndEnhance, agentStream, prepareTools } from './agent.js';
+import { AGENT_NAME, AGENT_STAGES, AUTO, routeRequest, needsTaskActivity, planAndEnhance, agentStream, prepareTools } from './agent.js';
 import { generateImage } from './pollinations.js';
 import { activeProfiles } from './connectors.js';
 import { handoffContext, fixLinkedProject } from './handoff.js';
@@ -373,7 +374,9 @@ export function renderChatPanel(root, opts = {}) {
   const statusEngine = root.querySelector('.agent-status-engine');
 
   /** Live Arabic status pill for أبو علي (planning → thinking → writing/working → editing). */
+  let quietActivity=false;
   function setAgentStatus(stage, tag) {
+    if(quietActivity){statusEl.hidden=true;statusText.textContent='';statusEngine.textContent='';return;}
     if(stage&&foregroundActivityId)activityStep(foregroundActivityId,['writing','working','editing'].includes(stage)?'generation':'analysis');
     if (!statusEl) return;
     if (!stage) { statusEl.hidden = true; statusText.textContent = ''; statusEngine.textContent = ''; return; }
@@ -709,16 +712,18 @@ export function renderChatPanel(root, opts = {}) {
     const sentImage=forceImage?null:attachment;
     addMessage(conv.id, 'user', text+(sentImage?`\n\n![Attached image](${sentImage})`:''));
     const assistant = addMessage(conv.id, 'assistant', '');
-    beginActivity(assistant.id);foregroundActivityId=assistant.id;
+    foregroundActivityId=null;
     renderMessages();
     scrollBottom(true);
 
     const { provider, model } = currentProviderModel();
     const isAuto = provider === AUTO;
     const intent=forceImage?'image':routeRequest(text,mode);
-    const task=(intent==='code'||command||!taskSnapshot(conv.id))?taskHandle(conv.id,'chat',{fresh:true}):null;taskStep(task,'draft','working');
+    quietActivity=!needsTaskActivity({text,mode,attachment:!!sentImage,command:!!command})&&!forceImage;
+    const task=(!quietActivity&&(intent==='code'||command||!taskSnapshot(conv.id)))?taskHandle(conv.id,'chat',{fresh:true}):null;taskStep(task,'draft','working');
     if(!closedLoop&&!command&&(intent==='code'||/(?:deploy|نشر|pull request|طلب دمج)/i.test(text)))openClosedLoop(assistant.id);
     const route = command?'chat':intent==='image'?'image':sentImage?(mode==='build'?'code':'chat'):isAuto?intent:(mode==='build'?'code':'chat');
+    if(!quietActivity){beginActivity(assistant.id);foregroundActivityId=assistant.id;}
     activityStep(assistant.id,'intent',{kind:route==='code'?'code':command?.id==='plan'?'reason':'analysis'});
     if(route==='code')emitBuildStatus('streaming');
     else actionCard.hidden=true;
@@ -805,6 +810,7 @@ export function renderChatPanel(root, opts = {}) {
 
         if(visionResult){toolResult=toolResult||{};toolResult.contextBlock=(toolResult.contextBlock||'')+'\nImage analysis:\n'+visionResult.brief;}
         const cr = toolResult?.connectorResult;
+        if(cr?.ok&&!foregroundActivityId){quietActivity=false;beginActivity(assistant.id);foregroundActivityId=assistant.id;}
         if(cr?.ok&&!cr.write)activityStep(assistant.id,'context');
         if(cr?.ok&&cr.type==='github'&&['push','create_pull_request'].includes(cr.action))activityStep(assistant.id,'pr');
         if (linkedFix) {
@@ -845,16 +851,6 @@ export function renderChatPanel(root, opts = {}) {
             const last = engineMessages[engineMessages.length - 1];
             if (last.role === 'user') engineMessages = [...engineMessages.slice(0, -1), { role: 'user', content: last.content + toolResult.contextBlock }];
           }
-          // Groq plans/enhances specialized build requests.
-          if (isAuto && route === 'code') {
-            const brief = await planAndEnhance({ kind: 'code', request: quotedThread(history.slice(0,-1))+'\nCurrent request: '+text, signal: controller.signal });
-            if (brief && engineMessages.length) {
-              const last = engineMessages[engineMessages.length - 1];
-              if (last.role === 'user') {
-                engineMessages = [...engineMessages.slice(0, -1), { role: 'user', content: `${brief}\n\nOriginal request: ${last.content}` }];
-              }
-            }
-          }
           // Keep the actual latest request at the tail even when tool/code context is large.
           const latest=engineMessages.at(-1);
           if(latest?.role==='user')engineMessages=[...engineMessages.slice(0,-1),{role:'user',content:latest.content+'\n[Current user request]\n'+clipContext(textContext(text),6000)+quickContext}];
@@ -871,7 +867,7 @@ export function renderChatPanel(root, opts = {}) {
           if (isAuto) {
             result = await agentStream({
               kind: command?.id==='plan'?'reason':command?.id==='review'?'code':route === 'code' ? 'code' : 'chat',
-              system, messages: engineMessages, signal: controller.signal,
+              system, messages: engineMessages, request:text, signal: controller.signal,
               onStatus: (s, tag) => setAgentStatus(s, tag),
               onEngine: (e) => { engineLabel = PROVIDERS[e.provider]?.label || e.provider; },
               onToken,
@@ -1061,7 +1057,7 @@ export function renderChatView(root) {
       <div class="conv-item ${c.id === activeId ? 'active' : ''}" data-id="${c.id}">
         <div class="conv-item-main">
           <div class="conv-item-title" dir="auto">${esc(c.title)}</div>
-          <div class="conv-item-sub">${timeAgo(c.updated_at)} · ${c.provider === AUTO ? 'أبو علي Auto' : esc(PROVIDERS[c.provider]?.label || c.provider || '')}</div>
+          <div class="conv-item-sub">${timeAgo(c.updated_at)} · ${c.provider === AUTO ? 'أبو علي Auto' : 'أبو علي · يدوي'}</div>
         </div>
         <button class="icon-btn conv-del" title="Delete conversation">${icon('trash')}</button>
       </div>`).join('')
@@ -1089,6 +1085,7 @@ export function renderChatView(root) {
     });
   }
 
+  let loadingCleanup=null;
   function mountPanel() {
     panel?.cleanup();
     mainEl.innerHTML = '';
@@ -1107,6 +1104,7 @@ export function renderChatView(root) {
     const menuBtn = mainEl.querySelector('.conv-menu-btn');
     menuBtn?.addEventListener('click', () => openDrawer(true));
     renderList();
+    loadingCleanup?.();loadingCleanup=paintLoading(mainEl,'chat');
   }
 
   root.querySelector('.new-chat-btn').addEventListener('click', () => {
@@ -1120,6 +1118,7 @@ export function renderChatView(root) {
   offs.push(mountChatPreview(root.querySelector('.chat-layout'),{continueProject:mountPanel}));
 
   return () => {
+    loadingCleanup?.();
     panel?.cleanup();
     offs.forEach((off) => off());
   };

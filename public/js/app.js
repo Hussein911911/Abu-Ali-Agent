@@ -51,12 +51,13 @@ export function switchTab(tab) {
   renderNav();
   const view = document.getElementById('view');
   view.innerHTML = '';
+  view.removeAttribute('aria-busy');
   view.dataset.view = tab;
   try {
     currentCleanup = VIEWS[tab](view) || null;
   } catch (e) {
     console.error(`[app] failed to render ${tab}`, '[details suppressed]');
-    view.innerHTML = `<div class="view-error">${icon('alert')}<p>Something went wrong rendering this view.</p><pre>${esc(e.message)}</pre></div>`;
+    view.innerHTML = `<div class="view-error">${icon('alert')}<p>Something went wrong rendering this view.</p><small>أبو علي: تعذّر عرض الصفحة. حدّث الصفحة وحاول مجدداً.</small></div>`;
   }
 }
 
@@ -73,7 +74,7 @@ function renderSyncPill() {
   pill.className = `sync-pill ${cls}`;
   pill.innerHTML = `${icon(ic)}<span class="sync-pill-text">${esc(text)}</span>`;
   pill.title = s.status === 'error'
-    ? `Sync error: ${s.error || 'unknown'} — click to retry`
+    ? 'تعذّرت المزامنة — اضغط للمحاولة مجدداً'
     : signedIn ? 'Cloud sync active — click to sync now' : 'Connect Supabase in Settings to sync across devices';
 }
 
@@ -158,4 +159,4 @@ async function boot() {
   window.studio = { state, switchTab, sync, flushSave };
 }
 
-boot();
+boot().catch(()=>{const view=document.getElementById('view');view.removeAttribute('aria-busy');view.innerHTML='<p class="view-error" role="alert">أبو علي: تعذّر التحميل. حدّث الصفحة وحاول مجدداً.</p>';});

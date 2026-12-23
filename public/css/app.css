@@ -1054,3 +1054,19 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 .clarification-chip:disabled { opacity: .55; cursor: default; }
 .clarification-skip { flex-basis: auto; border-style: dashed; }
 .clarification-note { display: block; font-size: 11px; color: var(--muted); line-height: 1.7; overflow-wrap: anywhere; }
+
+/* Data-free loading surfaces. Colors follow the current dark/light tokens. */
+.studio-skeleton { width:100%; max-width:720px; margin:0 auto; padding:24px 18px; color:var(--muted); overflow:hidden; }
+.boot-skeleton { margin-top:10vh; }
+.skeleton-caption { display:block; font-size:11px; padding:4px 0 20px; text-align:center; }
+.skeleton-row { position:relative; margin:16px 0 24px; padding-inline-start:36px; min-width:0; }
+.skeleton-row i,.skeleton-row span { display:block; background:var(--panel2); border:1px solid var(--border); border-radius:7px; animation:studio-pulse 1.6s ease-in-out infinite; }
+.skeleton-row i { position:absolute; inset-inline-start:0; top:0; width:24px; height:24px; border-radius:50%; }
+.skeleton-row span { height:12px; margin:10px 0; width:90%; }
+.skeleton-row span:last-child { width:62%; }
+.skeleton-row.short { width:78%; margin-inline-start:auto; }
+.loading-layer { position:absolute; inset:0; z-index:12; pointer-events:none; background:var(--bg); overflow:hidden; border-radius:inherit; }
+.chat-main,.chat-artifact-panel,.artifact-remote { position:relative; }
+.artifact-remote .loading-layer { position:relative; }
+@keyframes studio-pulse { 50% { opacity:.45; } }
+@media(prefers-reduced-motion:reduce) { .skeleton-row i,.skeleton-row span { animation:none; } }
