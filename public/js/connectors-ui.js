@@ -1,158 +1,86 @@
 import {loadingMarkup} from './loading-ui.js';
 import {displayCode} from './project-changes.js';
-import {bindingFeedback} from './binding-feedback.js';
-import {sessionEpoch,activeWorkspaceId,workspaceList} from './store.js';
-import {openCloudflare,cloudflareRequest} from './cloudflare-ui.js';
-import { runtime } from './security.js';
-import { on } from './store.js';
-/**
- * Connectors drawer — scoped to ONE conversation.
- * App cards with one-tap access to the official dashboard/token pages,
- * inline bind/save forms, masked secrets, and per-chat ON/OFF toggles.
- * Shared by the Chat composer and the Builder composer.
- */
-import { esc } from './util.js';
-import { icon } from './icons.js';
-import { modal, toast, confirmModal } from './ui.js';
-import {
-  CONNECTOR_CATALOG, CONNECTOR_TYPES, getProfiles, getProfile, saveProfile,
-  deleteProfile, isBound, setBinding, maskSecret, profileSecretValues,
-} from './connectors.js';
+import {state,sessionEpoch,activeWorkspaceId,on,getRow} from './store.js';
+import {openCloudflare} from './cloudflare-ui.js';
+import {esc} from './util.js';
+import {icon} from './icons.js';
+import {modal,toast,confirmModal} from './ui.js';
+import {listConnectorTargets,chooseConnectorTarget,remoteTargetTypes} from './connector-targets.js';
+import {CONNECTOR_CATALOG,CONNECTOR_TYPES,getProfiles,getProfile,saveProfile,deleteProfile,isBound,selectedConnectorProfile,selectConnectorProfile,setConnectorEnabled,maskSecret} from './connectors.js';
 
-function safeTarget(value){
- let text=String(value||'');
- if(/^https?:\/\//i.test(text)){try{const url=new URL(text);text=url.origin+url.pathname;}catch{return 'هدف محفوظ';}}
- return displayCode(text,300);
-}
+function safeTarget(value){let text=String(value||'');if(/^https?:\/\//i.test(text)){try{const u=new URL(text);text=u.origin+u.pathname;}catch{return 'هدف محفوظ';}}return displayCode(text,300);}
+function targetLabel(p){if(!p)return 'لم يُحدد هدف بعد';return safeTarget(p.config.repo||p.config.projectRef||p.config.project||p.name);}
 
-/** Masked one-line summary of a profile — raw secrets never enter the DOM. */
-function profileSummary(p) {
-  const cat = CONNECTOR_CATALOG[p.type];
-  const parts = [];
-  const target = p.config.repo || p.config.url || p.config.baseUrl || p.config.accountId || p.config.chatId;
-  if (target) {
-    let shown = String(target);
-    if (profileSecretValues(p).includes(shown)) shown = maskSecret(shown);
-    else if (/^https?:\/\//.test(shown)) shown = safeTarget(shown).replace(/^https?:\/\//, '').slice(0, 40);
-    parts.push(shown);
-  }
-  for (const f of cat.fields) {
-    if (f.secret && p.secrets?.[f.key]) parts.push(maskSecret(p.secrets[f.key]));
-  }
-  return parts.join(' · ');
-}
-
-/**
- * Open the connectors drawer for a conversation.
- * opts: { conversationId, conversationTitle, onChange }
- */
-export function openConnectorsDrawer({ conversationId, conversationTitle = '', onChange } = {}) {
-  const body = document.createElement('div');
-  body.className = 'conn-drawer';
-  body.setAttribute('dir', 'rtl');
-  let live={},closed=false;const epoch=sessionEpoch,workspace=activeWorkspaceId();
-  const valid=()=>!closed&&epoch===sessionEpoch&&workspace===activeWorkspaceId();
-  let refreshGeneration=0;
-  const updateLive=type=>{
+/** One catalog-driven card, one switch and one target picker for every service. */
+export function openConnectorsDrawer({conversationId,conversationTitle='',onChange}={}){
+ const body=document.createElement('div');body.className='conn-drawer';body.dir='rtl';
+ const epoch=sessionEpoch,workspace=activeWorkspaceId(),chatAtOpen=state.ui.conversationId;
+ let closed=false,picker=null,rows=[],nextPage=null,query='',generation=0,busy=false,offs=[];
+ const valid=()=>!closed&&epoch===sessionEpoch&&workspace===activeWorkspaceId()&&chatAtOpen===state.ui.conversationId&&!!getRow('conversations',conversationId);
+ const m=modal({title:'اتصالات هذه المحادثة',body,wide:true,onClose:()=>{closed=true;generation++;offs.forEach(off=>off());}});
+ const invalidate=()=>{if(!valid())m.close();};offs=['session','workspace','ui','conversations'].map(event=>on(event,invalidate));
+ const change=()=>{onChange?.();window.dispatchEvent(new CustomEvent('studio:connector-updated'));};
+ function render(){
+  picker=null;generation++;busy=false;query='';rows=[];
+  body.innerHTML=`<div class="studio-drawer-intro"><span class="studio-kicker">CONVERSATION CONNECTIONS</span><p>ربط واضح، وصلاحيات بحدود اختيارك.</p></div><p class="conn-scope">أبو علي: التفعيل يخص «${esc(displayCode(conversationTitle||'الجديدة',120))}» فقط. إيقاف الربط ما يحذف الحساب أو أسراره.</p><div class="conn-cards">${CONNECTOR_TYPES.map(type=>{
+   const cat=CONNECTOR_CATALOG[type],chosen=selectedConnectorProfile(conversationId,type),enabled=getProfiles(type).some(p=>isBound(conversationId,p.id));
+   return `<article class="conn-card conn-unified" data-type="${type}"><div class="conn-card-head"><span class="conn-ic" aria-hidden="true">${icon(cat.icon)}</span><div class="conn-card-titles"><b>${esc(cat.name)}</b><small>${esc(cat.nameAr)}</small></div><label class="conn-enable" title="تفعيل ${esc(cat.name)} لهذه المحادثة"><input type="checkbox" role="switch" aria-label="تفعيل ${esc(cat.name)} لهذه المحادثة" ${enabled?'checked':''}><span aria-hidden="true"></span></label><button type="button" class="conn-select icon-btn" aria-label="اختيار هدف ${esc(cat.name)}" title="اختيار هدف ${esc(cat.name)}">${icon('target')}</button></div><p class="conn-linked-target" dir="auto">${esc(targetLabel(chosen))}</p><small class="conn-enable-state">${enabled?'مفعّل لهذه المحادثة':'متوقف · اختَر هدفاً ثم فعّل الربط'}</small></article>`;
+  }).join('')}</div><p class="conn-footnote">اختيار الهدف مو إذن للكتابة أو النشر؛ أي إجراء خارجي يبقى بتأكيد مستقل. ممنوع service_role أو Global API Key.</p>`;
+  for(const card of body.querySelectorAll('.conn-card')){
+   const type=card.dataset.type;
+   card.querySelector('.conn-select').onclick=()=>{renderPicker(type);void loadTargets(type);};
+   card.querySelector('input').onchange=e=>{
     if(!valid())return;
-    const node=body.querySelector(`[data-type="${type}"] .conn-live-status`);
-    if(!node)return;
-    node.setAttribute('aria-busy',String(!!live[type]?.loading));
-    if(live[type]?.loading)node.innerHTML=loadingMarkup('project');
-    else node.textContent=connectionStatus(type,getProfiles(type));
-    const badge=body.querySelector(`[data-type="${type}"] .conn-state-badge`);
-    if(badge)badge.textContent=live[type]?.loading?'جارٍ التحقق':live[type]?.connected?'الخدمة متصلة':'غير متحقق';
-  };
-  const refresh=async()=>{
-    const generation=++refreshGeneration;
-    await Promise.all(['github','supabase','cloudflare'].map(async type=>{
-      if(!valid())return;live[type]={loading:true};updateLive(type);
-      let result;
-      try{result=type==='cloudflare'?await cloudflareRequest('status'):await window.AbuAliOAuth?.request(type,'status');}
-      catch{result={connected:false};}
-      if(!valid()||generation!==refreshGeneration)return;
-      live[type]=result||{connected:false};updateLive(type);
-    }));
-  };
-  let off = () => {};let offScope=()=>{};
-  const m = modal({ title: 'اتصالات هذه المحادثة' , body, wide: true, onClose: () => {closed=true;off();offScope();} });
-  const stops=[on('workspace',()=>m.close()),on('session',()=>m.close())];offScope=()=>stops.forEach(stop=>stop());
-  off = on('oauth-connectors', () => {render();void refresh();});
-
-  function render() {
-    body.innerHTML = `
-      <div class="studio-drawer-intro"><span class="studio-kicker">CONVERSATION CONNECTIONS</span><p>ربط واضح، وصلاحيات بحدود اختيارك.</p></div>
-      <div class="conn-scope">
-        ${icon('info')}
-        <span>التفعيل هنا يخص محادثة <b dir="auto">«${esc(displayCode(conversationTitle || 'الجديدة',120))}»</b> فقط — كل محادثة إلها كونكتراتها المستقلة.</span>
-      </div>
-      <details class="conn-security"><summary>الأمان والتأكيدات</summary><p>
-        🔒 المفاتيح تُعرض مقنّعة (آخر 4 أحرف فقط) وما تظهر بالسجلات أو الرسائل.
-        استخدم توكنات محدودة الصلاحيات — <b>أبداً</b> مفتاح <code>service_role</code> من Supabase أو <code>Global API Key</code> من Cloudflare.
-        إجراءات الكتابة والنشر تحتاج تأكيدك بضغطة وحدة.
-      </p></details>
-      <div class="conn-cards">
-        ${['github','supabase','cloudflare'].map(type=>cardHtml(type)).join('')}<details class="conn-extra"><summary>تكاملات إضافية ومتقدمة</summary>${CONNECTOR_TYPES.filter(type=>!['github','supabase','cloudflare'].includes(type)).map(type=>cardHtml(type)).join('')}</details>
-      </div>`;
-    wire();
-    onChange?.();
+    if(!setConnectorEnabled(conversationId,type,e.target.checked)){e.target.checked=false;toast('أبو علي: اختَر هدفاً أولاً، وبعدين فعّل الربط.','info');renderPicker(type);void loadTargets(type);return;}
+    change();render();body.querySelector(`[data-type="${type}"] input`)?.focus();
+   };
   }
-
-  function connectionStatus(type,profiles){
-    const bound=profiles.filter(p=>isBound(conversationId,p.id));
-    if(type==='cloudflare'&&live[type]?.connected&&live[type]?.source==='server_env'&&!bound.length)return 'متصل عبر بيئة السيرفر — اختر مشروع Pages أو Worker لهذه المساحة؛ لا تحتاج إدخال توكن.';
-    if(!bound.length)return 'غير مرتبط بهذه المحادثة — اختر مستودعاً أو مشروعاً عبر Connect ثم فعّل الربط هنا.';
-    const target=bound.map(p=>(p.config.repo?(p.config.repo+(p.config.branch?' · '+p.config.branch:'')):p.config.projectRef||p.config.project||p.config.url)).map(safeTarget).join(' · ');
-    const status=live[type];
-    if(bound.some(p=>!p.config.oauth&&!p.config.serverSide))return target+' — ربط يدوي محفوظ؛ الكتابة تحتاج OAuth وتأكيد السيرفر.';
-    if(!status||status.loading)return target+' — جاري التحقق من اتصال OAuth…';
-    if(!status.connected)return target+' — الجلسة غير متصلة؛ أعد ربط الحساب.';
-    if(type==='cloudflare'&&(status.selected?.name!==bound[0].config.project||status.selected?.kind!==bound[0].config.kind))return target+' — الهدف المحفوظ تغيّر؛ افتح ربط Cloudflare وأعد اختيار الهدف.';
-    if(type==='supabase'&&status.selected?.selected_project_ref!==bound[0].config.projectRef)return target+' — اختر هذا المشروع في OAuth قبل الكتابة.';
-    if(type==='supabase'&&status.selected?.status!=='ACTIVE_HEALTHY')return target+' — حالة المشروع غير نشطة أو غير متحققة؛ فعّله أو أعد اختيار المشروع.';
-    if(type==='github'&&!status.repositories?.includes(bound[0].config.repo))return target+' — أعد اختيار المستودع للسماح بالوصول.';
-    return target+(type==='cloudflare'&&status.source==='server_env'?' — عبر بيئة السيرفر':'')+(status.guardReady?' — متصل؛ الكتابة بعد تأكيد محدد.':' — متصل؛ القراءة متاحة. الكتابة تحتاج تهيئة سجل التأكيد في قاعدة Studio أو استعادة اتصالها.');
+ }
+ function renderPicker(type){
+  picker=type;generation++;busy=false;rows=[];query='';nextPage=null;
+  const cat=CONNECTOR_CATALOG[type];
+  body.innerHTML=`<section class="conn-target-sheet"><header class="conn-picker-heading"><button type="button" class="conn-picker-back icon-btn" aria-label="العودة للاتصالات" title="العودة للاتصالات">${icon('chevronRight')}</button><div><span class="studio-kicker">CHOOSE A TARGET</span><h2>اختيار ${esc(cat.name)}</h2><small>لهذه المحادثة فقط · بدون تنفيذ كتابة</small></div></header><label class="conn-target-search">${icon('search')}<span class="sr-only">بحث بالأهداف</span><input type="search" aria-label="بحث بالأهداف" placeholder="ابحث بالاسم…" autocomplete="off"></label><div class="conn-picker-status" role="status"></div><div class="conn-target-list"></div><div class="conn-picker-actions"><button type="button" class="btn conn-picker-retry">تحديث الأهداف</button><button type="button" class="btn conn-picker-more" hidden>المزيد من الأهداف</button></div><details class="conn-picker-advanced"><summary>إعداد الحساب وخيارات متقدمة</summary><p class="conn-guide">${esc(cat.guide)}</p>${remoteTargetTypes.includes(type)?`<button class="btn conn-setup">إعداد اتصال ${esc(cat.name)}</button>`:''}${type!=='cloudflare'?'<button class="btn conn-add">ربط يدوي محلي…</button>':''}<div class="conn-saved-management"></div><div class="conn-form" hidden></div></details></section>`;
+  body.querySelector('.conn-picker-back').onclick=()=>{render();body.querySelector(`[data-type="${type}"] .conn-select`)?.focus();};
+  body.querySelector('input[type=search]').oninput=e=>{query=e.target.value;paintRows();};
+  body.querySelector('.conn-picker-retry').onclick=()=>void loadTargets(type);
+  body.querySelector('.conn-picker-more').onclick=()=>void loadTargets(type,nextPage);
+  body.querySelector('.conn-setup')?.addEventListener('click',()=>{
+   if(!valid())return;m.close();
+   if(type==='cloudflare')openCloudflare();
+   else window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:type,conversationId}}));
+  });
+  body.querySelector('.conn-add')?.addEventListener('click',()=>openForm(body,type,null));
+  const management=body.querySelector('.conn-saved-management');
+  for(const profile of getProfiles(type)){
+   const row=document.createElement('div');row.className='conn-saved-row';const label=document.createElement('span');label.textContent=targetLabel(profile);const edit=document.createElement('button');edit.className='btn';edit.textContent='تعديل';edit.onclick=()=>openForm(body,type,profile);const remove=document.createElement('button');remove.className='btn';remove.textContent='حذف…';remove.onclick=async()=>{const approved=await confirmModal('حذف الربط المحفوظ من هذه المساحة؟ ما راح نحذف موارد الخدمة.',{title:'حذف الربط',confirmLabel:'حذف'});if(approved&&valid()){deleteProfile(profile.id);renderPicker(type);void loadTargets(type);change();}};row.append(label,edit,remove);management.append(row);
   }
-  function cardHtml(type) {
-    const cat = CONNECTOR_CATALOG[type];
-    const profiles = getProfiles(type);
-    const dash = cat.dashboardUrl || profiles[0]?.config?.baseUrl || null;
-    return `
-      <div class="conn-card" data-type="${type}">
-        <div class="conn-card-head">
-          <span class="conn-ic" style="color:${cat.color}">${icon(cat.icon)}</span>
-          <div class="conn-card-titles">
-            <b>${esc(cat.name)} <small>${esc(cat.nameAr)}</small></b>
-            <small>${esc(cat.descAr)}</small>${['github','supabase','cloudflare'].includes(type)?`<span class="conn-state-badge">${live[type]?.loading?'جارٍ التحقق':live[type]?.connected?'الخدمة متصلة':'غير متحقق'}</span>`:''}
-          </div>
-          ${dash ? `<a class="btn btn-ghost btn-sm conn-open" href="${esc(dash)}" target="_blank" rel="noopener noreferrer" title="${esc(cat.dashboardLabel)}">${icon('external')}<span>لوحة الخدمة</span></a>` : ''}
-        </div>
-        ${['github','supabase','cloudflare'].includes(type)?`<div class="conn-linked-target" dir="auto"><small>هدف هذه المحادثة</small><b>${esc(profiles.filter(p=>isBound(conversationId,p.id)).map(p=>safeTarget(p.config.repo||p.config.projectRef||p.config.project||p.config.url||p.name)).join(' · ')||'لم يُحدد بعد' )}</b></div><div class="conn-guide conn-live-status" role="status" dir="auto">${live[type]?.loading?loadingMarkup('project'):esc(connectionStatus(type,profiles))}</div>`:''}
-        <details class="conn-saved-options" ${profiles.length?'':'hidden'}><summary>خيارات الربط المحفوظ</summary><div class="conn-profiles">
-          ${profiles.length ? profiles.map((p) => `
-            <div class="conn-profile ${isBound(conversationId, p.id) ? 'on' : ''}" data-id="${p.id}">
-              <label class="toggle-row conn-toggle" title="تفعيل/إيقاف لهذه المحادثة">
-                <input type="checkbox" ${isBound(conversationId, p.id) ? 'checked' : ''}><i class="switch"></i>
-              </label>
-              <div class="conn-profile-info">
-                <b dir="auto">${esc(p.name)}</b>
-                <small dir="ltr">${esc(profileSummary(p))}</small>
-              </div>
-              <button class="icon-btn conn-edit" title="تعديل">${icon('edit')}</button>
-              <button class="icon-btn conn-del" title="حذف الحساب">${icon('trash')}</button>
-            </div>`).join('')
-          : `<div class="conn-none">ماكو حساب محفوظ بعد — اضغط «اتصال» لفتح لوحة الخدمة، ثم «إضافة حساب».</div>`}
-        </div>
-        </details><div class="conn-card-foot">
-          ${runtime.publicMode && ['supabase','github'].includes(type) ? `<button class="btn btn-gold btn-sm conn-oauth">${icon('link')} Connect ${esc(cat.name)}</button>` : ''}
-          ${type==='cloudflare'?`<button class="btn btn-gold btn-sm conn-cloudflare">ربط Cloudflare الآمن</button>`:''}
-          ${type!=='cloudflare'?`<details class="advanced-connection"><summary>الربط اليدوي المتقدم</summary><button class="btn btn-blue btn-sm conn-add">${icon('plus')} إضافة حساب</button></details>`:''}
-          <details class="conn-guidance"><summary>تفاصيل الاستخدام</summary><span class="conn-guide">${esc(cat.guide)}</span></details>
-        </div>
-        <div class="conn-form" hidden></div>
-      </div>`;
+  body.querySelector('.conn-picker-back').focus();
+ }
+ function paintRows(){
+  const list=body.querySelector('.conn-target-list');if(!list)return;list.replaceChildren();
+  const matches=rows.filter(row=>(row.label+' '+(row.meta||'')).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  if(!matches.length){const empty=document.createElement('p');empty.className='studio-empty';empty.textContent=query?'ماكو أهداف تطابق البحث. جرّب كلمة ثانية.':'ماكو أهداف متاحة. حدّث القائمة أو راجع إعداد الحساب.';list.append(empty);}
+  for(const row of matches){
+   const button=document.createElement('button');button.type='button';button.className='conn-target-option';button.disabled=busy;
+   const label=document.createElement('strong');label.textContent=safeTarget(row.label);label.dir='auto';const meta=document.createElement('small');meta.textContent=safeTarget(row.meta||'هدف محفوظ');
+   const chosen=selectedConnectorProfile(conversationId,picker);const selected=row.profileId?chosen?.id===row.profileId:picker==='github'?chosen?.config.repo===row.repository:picker==='supabase'?chosen?.config.projectRef===row.projectRef:chosen?.config.project===row.label&&chosen?.config.kind===row.kind;button.setAttribute('aria-pressed',String(!!selected));button.append(label,meta);
+   button.onclick=async()=>{
+    if(!valid()||busy)return;const type=picker,g=++generation,enabled=getProfiles(type).some(p=>isBound(conversationId,p.id));busy=true;paintRows();body.querySelector('.conn-picker-status').textContent='أبو علي: جارٍ حفظ اختيارك…';
+    try{await chooseConnectorTarget(type,row,{conversationId,enabled,valid:()=>valid()&&g===generation&&picker===type});if(!valid()||g!==generation)return;busy=false;render();change();body.querySelector(`[data-type="${type}"] .conn-select`)?.focus();toast(enabled?'أبو علي: تم حفظ الهدف وتفعيل الربط لهذه المحادثة.':'أبو علي: تم حفظ الهدف؛ فعّل المفتاح لما تحتاجه.','success');}
+    catch{if(valid()&&g===generation){busy=false;body.querySelector('.conn-picker-status').textContent='أبو علي: تعذّر حفظ الهدف. حدّث الأهداف وحاول مجدداً؛ ما نفّذت كتابة.';paintRows();}}
+   };list.append(button);
   }
-
+ }
+ async function loadTargets(type,page=1){
+  if(!valid()||busy||picker!==type)return;const g=++generation;busy=true;
+  const status=body.querySelector('.conn-picker-status');status.innerHTML=loadingMarkup('project');status.setAttribute('aria-busy','true');body.querySelector('.conn-target-list').replaceChildren();
+  try{const result=await listConnectorTargets(type,{page,valid:()=>valid()&&g===generation&&picker===type});if(!valid()||g!==generation)return;
+   rows=page===1?result.rows:[...new Map([...rows,...result.rows].map(r=>[r.id,r])).values()];nextPage=result.nextPage;busy=false;
+   status.textContent=result.setup?'أبو علي: تحتاج إعداد الحساب أولاً من الخيارات المتقدمة.':result.partial?'أبو علي: ظهرت بعض الأهداف فقط؛ راجع صلاحيات الخدمة وحدّث القائمة.':'أبو علي: اختَر الهدف؛ التفعيل يبقى بمفتاح البطاقة.';
+   const more=body.querySelector('.conn-picker-more');more.hidden=!nextPage;paintRows();
+  }catch{if(valid()&&g===generation){busy=false;status.textContent='أبو علي: تعذّر تحميل الأهداف. راجع الاتصال والصلاحيات، ثم اضغط تحديث.';rows=[];paintRows();}}
+  finally{if(valid()&&g===generation)status.removeAttribute('aria-busy');}
+ }
   function formHtml(type, profile) {
     const cat = CONNECTOR_CATALOG[type];
     return `
@@ -178,7 +106,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
   }
 
   function openForm(card, type, profile) {
-    if(type==='cloudflare'){m.close();openCloudflare();return;}
+    if(type==='cloudflare'){openCloudflare();return;}
     const form = card.querySelector('.conn-form');
     form.hidden = false;
     form.innerHTML = formHtml(type, profile);
@@ -197,39 +125,14 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
       const res = saveProfile({legacyConsent:needsConsent, id: profile?.id, type, name, config, secrets, bindTo: conversationId });
       const errEl = form.querySelector('.conn-form-err');
       if (!res.ok) { errEl.textContent = res.error; errEl.hidden = false; return; }
-      render();
-      bindingFeedback({body,close:()=>m.close(),target:res.profile.name,workspace:workspaceList().find(w=>w.id===activeWorkspaceId())?.name||'المساحة الرئيسية',source:'اتصال محفوظ · '+type,valid:()=>m.el.isConnected&&m.el.classList.contains('show')});
+      selectConnectorProfile(conversationId,res.profile.id,{enabled:false});
+      renderPicker(type);void loadTargets(type);
     });
     form.querySelector('.conn-input')?.focus();
   }
 
-  function wire() {
-    body.querySelector('.conn-cloudflare')?.addEventListener('click',()=>{m.close();openCloudflare();});
-    for (const card of body.querySelectorAll('.conn-card')) {
-      const type = card.dataset.type;
-      card.querySelector('.conn-oauth')?.addEventListener('click', () => {if(!valid())return;m.close();window.dispatchEvent(new CustomEvent('studio:oauth', {detail:{provider:type,conversationId}}));});
-      card.querySelector('.conn-add')?.addEventListener('click', () => openForm(card, type, null));
-      for (const row of card.querySelectorAll('.conn-profile')) {
-        const id = row.dataset.id;
-        row.querySelector('.conn-toggle input').addEventListener('change', (e) => {
-          setBinding(conversationId, id, e.target.checked);
-          row.classList.toggle('on', e.target.checked);
-          onChange?.();
-        });
-        row.querySelector('.conn-edit').addEventListener('click', () => openForm(card, type, getProfile(id)));
-        row.querySelector('.conn-del').addEventListener('click', async () => {
-          const p = getProfile(id);
-          if (await confirmModal(`حساب «${p?.name || ''}» بينحذف من كل المحادثات. متأكد؟`, { title: 'حذف الحساب', confirmLabel: 'حذف' })) {
-            deleteProfile(id);
-            toast('انحذف الحساب.', 'success', 2000);
-            render();
-          }
-        });
-      }
-    }
-  }
 
-  render();
-  void refresh();
-  return m;
+ offs.push(on('oauth-connectors',()=>{if(!valid()||busy)return;if(picker)void loadTargets(picker);else render();}));
+ const updated=()=>{if(valid()&&picker&&!busy)void loadTargets(picker);};window.addEventListener('studio:connector-updated',updated);offs.push(()=>window.removeEventListener('studio:connector-updated',updated));
+ render();return m;
 }

@@ -29,7 +29,7 @@ const change=(select,value)=>{select.value=value;select.dispatchEvent(new w.Even
 try{
  w.eval(fs.readFileSync('dist/assets/connector-ui.js','utf8'));
  w.document.dispatchEvent(new w.Event('DOMContentLoaded'));await wait();await wait();
- check('header has one connector entry, no service pills',w.document.querySelectorAll('.workspace-connectors-toggle').length===1&&!w.document.querySelector('.oauth-pill'));
+ check('header delegates connectors to the in-chat composer without duplicate entry',w.document.querySelectorAll('.workspace-connectors-toggle').length===0&&!w.document.querySelector('.oauth-pill'));
  check('account identity is separate from chat/project title',w.document.querySelector('.workspace-active-name')?.textContent.includes('Active workspace')&&!w.document.querySelector('.workspace-title').textContent.includes('owner@test.local'));
  check('single header contains active workspace title',w.document.querySelector('.workspace-title').textContent.includes('Active workspace')&&!w.document.querySelector('.oauth-modes'));
  w.document.querySelector('.workspace-panel-toggle').click();await wait();check('workspace button opens existing panel through bridge',workspaceAction==='panel');

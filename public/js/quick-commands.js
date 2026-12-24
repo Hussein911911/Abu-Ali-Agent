@@ -1,3 +1,4 @@
+import {icon} from './icons.js';
 import {sessionEpoch,getRow,messagesFor} from './store.js';
 import {activeProfiles,runConnectorAction,redactSecrets} from './connectors.js';
 import {composeProjectHtml} from './codeextract.js';
@@ -11,7 +12,7 @@ export const QUICK_COMMANDS=[
 ];
 export function parseQuickCommand(value){const match=String(value||'').match(/^\/(status|plan|review|db|ci)(?:\s+([\s\S]*))?$/i);return match?{id:match[1].toLowerCase(),detail:(match[2]||'').trim()}:null;}
 export function mountQuickCommands({root,input}){
- const trigger=document.createElement('button');trigger.type='button';trigger.className='quick-command-trigger';trigger.textContent='/ الأوامر السريعة';trigger.setAttribute('aria-expanded','false');
+ const trigger=document.createElement('button');trigger.type='button';trigger.className='quick-command-trigger';trigger.innerHTML=icon('slash');trigger.setAttribute('aria-label','الأوامر السريعة');trigger.title='الأوامر السريعة /';trigger.setAttribute('aria-haspopup','true');trigger.setAttribute('aria-expanded','false');
  const menu=document.createElement('section');menu.className='quick-command-menu';menu.hidden=true;menu.setAttribute('aria-label','الأوامر السريعة');
  const heading=document.createElement('strong');heading.textContent='الأوامر السريعة · المساحة الحالية';menu.append(heading);
  const buttons=QUICK_COMMANDS.map(command=>{const button=document.createElement('button');button.type='button';button.dataset.command=command.id;const label=document.createElement('b');label.textContent='/'+command.id+' · '+command.label;const description=document.createElement('small');description.textContent=command.description;button.append(label,description);button.onclick=()=>{input.value='/'+command.id+' ';hide();input.focus();};menu.append(button);return button;});
@@ -19,9 +20,10 @@ export function mountQuickCommands({root,input}){
  const show=(query='')=>{buttons.forEach(b=>b.hidden=!b.dataset.command.startsWith(query));menu.hidden=!buttons.some(b=>!b.hidden);trigger.setAttribute('aria-expanded',String(!menu.hidden));};
  const update=()=>{const match=input.value.match(/^\/([a-z]*)$/i);if(match)show(match[1].toLowerCase());else hide();};
  trigger.onclick=()=>{if(menu.hidden)show();else hide();};
+ trigger.onkeydown=event=>{if(event.key==='ArrowDown'){event.preventDefault();show();buttons.find(b=>!b.hidden)?.focus();}else if(event.key==='Escape'){hide();input.focus();}};
  const key=event=>{if(menu.hidden||event.isComposing)return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();hide();input.focus();}else if(event.key==='Enter'){event.preventDefault();event.stopImmediatePropagation();buttons.find(b=>!b.hidden)?.click();}else if(event.key==='ArrowDown'){event.preventDefault();buttons.find(b=>!b.hidden)?.focus();}};
- const outside=event=>{if(!menu.contains(event.target)&&event.target!==trigger&&event.target!==input)hide();};
- root.prepend(menu,trigger);input.addEventListener('input',update);input.addEventListener('keydown',key);document.addEventListener('pointerdown',outside);menu.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();hide();input.focus();}else if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();const visible=buttons.filter(b=>!b.hidden),index=visible.indexOf(document.activeElement);visible[(index+(event.key==='ArrowDown'?1:visible.length-1))%visible.length]?.focus();}});
+ const outside=event=>{if(!menu.contains(event.target)&&!trigger.contains(event.target)&&event.target!==input)hide();};
+ root.prepend(menu);(root.querySelector('.composer-box')||root).append(trigger);input.addEventListener('input',update);input.addEventListener('keydown',key);document.addEventListener('pointerdown',outside);menu.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();hide();input.focus();}else if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();const visible=buttons.filter(b=>!b.hidden),index=visible.indexOf(document.activeElement);visible[(index+(event.key==='ArrowDown'?1:visible.length-1))%visible.length]?.focus();}});
  return {hide,cleanup(){input.removeEventListener('input',update);input.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside);menu.remove();trigger.remove();}};
 }
 
@@ -38,7 +40,7 @@ export async function quickCommandContext(command,{conversationId,projectId,sign
   if(epoch!==sessionEpoch)throw new DOMException('Workspace changed','AbortError');
   context+='\n'+job.profile.type+' / '+job.action+': '+(result.ok?clipContext(redactSecrets(result.summary||'تمت القراءة',profiles),1600):'تعذّرت القراءة؛ راجع الاتصال والصلاحيات ثم حاول مجدداً.');
  }
- if(['status','db','ci'].includes(command.id)&&!jobs.length)context='لا يوجد ربط فعّال مناسب لهذه المحادثة في المساحة الحالية. اطلب من المستخدم الربط من زر +؛ لا تخمّن أي حالة أو سكيمة.';
+ if(['status','db','ci'].includes(command.id)&&!jobs.length)context='لا يوجد ربط فعّال مناسب لهذه المحادثة في المساحة الحالية. اطلب من المستخدم الربط من زر الاتصالات داخل شريط الكتابة؛ لا تخمّن أي حالة أو سكيمة.';
  if(command.id==='review'){
   const inspected=document.querySelector('.chat-artifact-panel:not([hidden])')?.dataset.projectId;
   const project=getRow('projects',inspected)||getRow('projects',projectId);

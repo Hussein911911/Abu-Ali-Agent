@@ -7,10 +7,10 @@ import {esc,uuid} from './util.js';
 
 export async function cloudflareRequest(action,body){
  const epoch=sessionEpoch,workspaceId=activeWorkspaceId(),session=await ensureFreshToken();
- if(epoch!==sessionEpoch)throw new Error('SESSION_CHANGED');
+ if(epoch!==sessionEpoch||workspaceId!==activeWorkspaceId())throw new Error('SESSION_CHANGED');
  const response=await fetch(`/api/connectors/cloudflare/${action}${action.includes('?')?'&':'?'}workspaceId=${encodeURIComponent(workspaceId)}`,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:{Authorization:`Bearer ${session.access_token}`,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(30000)});
  const result=await response.json().catch(()=>({}));
- if(epoch!==sessionEpoch)throw new Error('SESSION_CHANGED');
+ if(epoch!==sessionEpoch||workspaceId!==activeWorkspaceId())throw new Error('SESSION_CHANGED');
  if(!response.ok){const code=/^[A-Z][A-Z0-9_]{0,99}$/.test(result.error||'')?result.error:'CLOUDFLARE_UNAVAILABLE';throw Object.assign(new Error(code),{code,status:response.status,resourceErrors:result.resourceErrors,upstreamStatus:result.upstreamStatus});}
  return result;
 }

@@ -13,8 +13,8 @@ import { ensureFreshToken } from './supabase.js';
  *   • strict timeouts and graceful, Arabic-first error handling.
  *
  * Storage lives in settings.connectors → persisted locally (quota-aware)
- * and synced through the private Supabase settings row (secrets follow the
- * user's syncKeys preference, exactly like provider API keys).
+ * and secret-free metadata syncs through app-safe-v2. Legacy secrets remain
+ * device-local; server credentials never enter these settings.
  */
 import { state, setSettings, activeWorkspaceId, getRow, sessionEpoch } from './store.js';
 import { uuid, nowISO, b64ToText, b64FromText, clamp } from './util.js';
@@ -318,6 +318,28 @@ export function setBinding(convId, profileId, on) {
   if (on) cur.add(profileId); else cur.delete(profileId);
   bindings[convId] = [...cur];
   setSettings({ connectors: { bindings } });
+}
+/** Target metadata is retained separately from per-chat enablement. */
+export function selectedConnectorProfile(convId,type){
+ if(!getRow('conversations',convId)||!CONNECTOR_CATALOG[type])return null;
+ const id=connState().targets?.[convId]?.[type];
+ if(id)return getProfile(id)?.type===type?getProfile(id):null;
+ return getProfiles(type).find(p=>isBound(convId,p.id))||null;
+}
+export function selectConnectorProfile(convId,profileId,{enabled=false}={}){
+ const profile=getProfile(profileId);if(!profile||!getRow('conversations',convId))return false;
+ const ids=bindingsFor(convId).filter(id=>getProfile(id)?.type!==profile.type);
+ if(enabled)ids.push(profile.id);
+ setSettings({connectors:{bindings:{...(connState().bindings||{}),[convId]:ids},targets:{...(connState().targets||{}),[convId]:{...connState().targets?.[convId],[profile.type]:profile.id}}}});
+ return true;
+}
+export function setConnectorEnabled(convId,type,enabled){
+ if(!getRow('conversations',convId)||!CONNECTOR_CATALOG[type])return false;
+ const chosen=selectedConnectorProfile(convId,type);
+ if(enabled&&!chosen)return false;
+ if(chosen)return selectConnectorProfile(convId,chosen.id,{enabled});
+ const ids=bindingsFor(convId).filter(id=>getProfile(id)?.type!==type);
+ setSettings({connectors:{bindings:{...(connState().bindings||{}),[convId]:ids}}});return true;
 }
 /** Only these profiles are exposed to أبو علي for this conversation. */
 export function activeProfiles(convId) {

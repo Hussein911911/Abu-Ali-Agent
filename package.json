@@ -34,6 +34,7 @@
     "test:quick-commands": "node scripts/quick-commands.mjs",
     "test:api-rate-limiter": "node scripts/api-rate-limiter.mjs",
     "test:closed-loop": "node scripts/closed-loop.mjs",
+    "test:connector-targets": "node scripts/connector-targets.mjs",
     "test:design-system": "node scripts/design-system.mjs",
     "test:task-lifecycle": "node scripts/task-lifecycle.mjs",
     "test:background-tasks": "node scripts/background-tasks.mjs",
