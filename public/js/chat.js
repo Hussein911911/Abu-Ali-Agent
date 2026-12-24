@@ -104,6 +104,8 @@ export function openModelPicker(anchor, current, onPick) {
 
 /* ================= chat panel ================= */
 
+const SUGGESTION_LABELS = ['خلّ نفهمها','كلمات بمكانها','خطوة بخطوة','حكاية من بغداد'];
+const SUGGESTION_NOTES = ['شرح بسيط لفكرة معقدة','رسالة مهنية بنبرة مناسبة','خطة أسبوع واقعية وقابلة للتعديل','مساحة للكتابة والخيال'];
 const SUGGESTIONS = [
   'Explain how the internet works, simply',
   'Write a professional email asking for a meeting',
@@ -125,7 +127,7 @@ export function renderChatPanel(root, opts = {}) {
   let controller = null;
   let streaming = false;
   let destroyed = false;
-  let foregroundActivityId=null;
+  let foregroundActivityId=null,foregroundMessageId=null;
   const offs = [];
   const ciViews=new Map();
   let clarification=null;
@@ -517,7 +519,9 @@ export function renderChatPanel(root, opts = {}) {
     if (force || nearBottom()) messagesEl.scrollTop = messagesEl.scrollHeight;
   }
 
+  const presentedMessages=new Set();
   function messageHtml(m) {
+    const entering=!presentedMessages.has(m.id);presentedMessages.add(m.id);
     // Chat-mode code-tool conversations carry a project_id → render artifact cards.
     const buildRender = mode === 'build' || (conv?.project_id && m.role === 'assistant');
     const generated = generatedImageMessage(m, state.images);
@@ -530,7 +534,7 @@ export function renderChatPanel(root, opts = {}) {
         : `<span class="typing-dots"><i></i><i></i><i></i></span>`)
       : (()=>{const match=m.content.match(/\n\n!\[Attached image\]\((data:image\/[^)]+)\)$/);const image=match&&validImageData(match[1])?match[1]:null;return esc(image?m.content.slice(0,match.index):m.content).replace(/\n/g,'<br>')+(image?`<img class="message-attachment" src="${image}" alt="Attached image" loading="lazy">`:'');})();
     return `
-      <div class="msg msg-${m.role}${generated ? ' msg-generated-image' : ''}" data-id="${m.id}">
+      <div class="msg msg-${m.role}${entering?' is-entering':''}${generated ? ' msg-generated-image' : ''}" data-id="${m.id}">
         <div class="msg-avatar" role="img" aria-label="${m.role === 'user' ? 'You' : AGENT_NAME}">${icon(m.role === 'user' ? 'user' : 'spark')}</div>
         <div class="msg-body">
           <div class="msg-activity">${activityHTML(m.id)}</div>
@@ -575,7 +579,7 @@ export function renderChatPanel(root, opts = {}) {
             ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} ${esc(providerSetupLabel())}</button>`}
           </div>
           <div class="suggestions new-chat-prompts" aria-label="Quick prompts">
-            ${SUGGESTIONS.map((s,i) => `${i===2?'<details class="prompt-more"><summary>View more · المزيد</summary>':''}<button class="suggestion" data-prompt="${esc(s)}"><span class="prompt-row-icon" aria-hidden="true">${icon(['chat','edit','check','spark'][i])}</span><span class="prompt-row-label" dir="auto">${esc(s)}</span><span class="prompt-row-arrow" aria-hidden="true">${icon('chevronRight')}</span></button>${i===SUGGESTIONS.length-1?'</details>':''}`).join('')}
+            ${SUGGESTIONS.map((s,i) => `${i===2?'<details class="prompt-more"><summary>View more · المزيد</summary>':''}<button class="suggestion" data-prompt="${esc(s)}"><span class="prompt-row-icon" aria-hidden="true">${icon(['chat','edit','check','spark'][i])}</span><span class="prompt-row-label" dir="auto"><strong>${esc(SUGGESTION_LABELS[i])}</strong><small>${esc(SUGGESTION_NOTES[i])}</small></span><span class="prompt-row-arrow" aria-hidden="true">${icon('chevronRight')}</span></button>${i===SUGGESTIONS.length-1?'</details>':''}`).join('')}
           </div>
         </div>`;
     }
@@ -588,18 +592,35 @@ export function renderChatPanel(root, opts = {}) {
   }
 
   function renderMessages() {
+    if(streaming&&foregroundMessageId){renderBackgroundMessages();return;}
     if (!conv) { renderEmpty(); return; }
     const msgs = messagesFor(conv.id);
     if (!msgs.length) { renderEmpty(); return; }
+    const follow=nearBottom()||!messagesEl.querySelector('.msg');const top=messagesEl.scrollTop;
     messagesEl.classList.remove('is-new-chat');
     messagesEl.innerHTML = msgs.map(messageHtml).join('');
     for(const node of messagesEl.querySelectorAll('.msg')){const view=ciViews.get(node.dataset.id);if(view)node.querySelector('.msg-ci').append(view.host);}
     clarification?.render();
     renderTaskCards();
-    scrollBottom(true);
+    if(follow)scrollBottom(true);else messagesEl.scrollTop=top;
   }
   function refreshActivity(id){if(destroyed)return;for(const node of messagesEl.querySelectorAll('.msg')){if(id&&node.dataset.id!==id)continue;const target=node.querySelector('.msg-activity');if(target){const open=[...target.querySelectorAll('details[open]')].map(d=>d.dataset.step);target.innerHTML=activityHTML(node.dataset.id);target.querySelectorAll('details').forEach(d=>{d.open=open.includes(d.dataset.step);});}}}
-  function renderBackgroundMessages(){if(!conv)return;for(const job of backgroundTasks.snapshot()){const row=getRow('messages',job.messageId);if(!row||row.conversation_id!==conv.id||row.id===foregroundActivityId)continue;const old=[...messagesEl.querySelectorAll('.msg')].find(n=>n.dataset.id===row.id);if(old)old.outerHTML=messageHtml(row);else messagesEl.insertAdjacentHTML('beforeend',messageHtml(row));}renderTaskCards();}
+  function renderBackgroundMessages(){
+    if(!conv)return;const follow=nearBottom(),top=messagesEl.scrollTop;
+    // Reconcile by conversation order, not completion order. Preserve the live
+    // foreground node: its stream owns that DOM reference until settlement.
+    messagesEl.classList.remove('is-new-chat');
+    for(const [index,row] of messagesFor(conv.id).entries()){
+      let node=[...messagesEl.querySelectorAll('.msg')].find(n=>n.dataset.id===row.id);
+      if(row.id!==foregroundMessageId){
+        const template=document.createElement('template');template.innerHTML=messageHtml(row);const fresh=template.content.firstElementChild;
+        if(node)node.replaceWith(fresh);node=fresh;
+      }
+      if(node){const at=messagesEl.children[index];if(at!==node)messagesEl.insertBefore(node,at||null);}
+    }
+    for(const [id,view]of ciViews){const node=[...messagesEl.querySelectorAll('.msg')].find(n=>n.dataset.id===id);if(node)node.querySelector('.msg-ci').append(view.host);}
+    clarification?.render();renderTaskCards();if(follow)scrollBottom(true);else messagesEl.scrollTop=top;
+  }
   offs.push(onActivity(refreshActivity));
   clarification=mountClarification({onCancel:id=>backgroundTasks.cancel(id),onStart:({text,conversationId})=>{if(!backgroundFirst)return;try{const {provider,model}=currentProviderModel();return submitBackground({text,conversationId,projectId:opts.projectId||conv?.project_id,provider,model,waitForInput:true,recordUser:false});}catch{toast('أبو علي: طابور المهام ممتلئ؛ التوضيح يبقى مسودة.','warn');}},onReady:(id,prompt)=>resumeBackground(id,prompt),canInteract:()=>!destroyed,messages:messagesEl,conversation:()=>conv,ensureConversation:()=>{if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}return conv;},draft:value=>{input.value=value;autosize();input.focus();},redraw:()=>{renderMessages();scrollBottom(true);}});
   renderMessages();
@@ -802,6 +823,7 @@ export function renderChatPanel(root, opts = {}) {
     }
 
     controller = new AbortController();
+    foregroundMessageId=assistant.id;
     setStreamingUI(true);
     setAgentStatus('planning', engineLabel);
     const bubble = messagesEl.querySelector(`.msg[data-id="${assistant.id}"] .msg-content`);
@@ -992,7 +1014,7 @@ export function renderChatPanel(root, opts = {}) {
       activityStep(assistant.id,activityOutcome);foregroundActivityId=null;
       resolveConnectorConfirm(false); // unblock any pending external-action confirmation
       setAgentStatus(null);
-      setStreamingUI(false);
+      setStreamingUI(false);foregroundMessageId=null;
       controller = null;
       attachment = null; attachInput.value = ''; renderAttachment();
       patchRow('conversations', conv.id, {});

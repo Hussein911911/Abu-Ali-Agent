@@ -29,11 +29,12 @@ export function toast(message, type = 'info', ms = 3800) {
  */
 export function modal({ title, body, actions = [], wide = false, onClose } = {}) {
   const root = document.getElementById('modal-root');
+  const previousFocus=document.activeElement;const titleId='modal-title-'+uuid();
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.innerHTML = `
-    <div class="modal ${wide ? 'modal-wide' : ''}" role="dialog" aria-modal="true">
-      <div class="modal-head"><h3>${esc(title || '')}</h3><button class="icon-btn modal-close" aria-label="Close">${icon('x')}</button></div>
+    <div class="modal ${wide ? 'modal-wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="${titleId}">
+      <div class="modal-head"><h3 id="${titleId}">${esc(title || '')}</h3><button class="icon-btn modal-close" aria-label="Close">${icon('x')}</button></div>
       <div class="modal-body"></div>
       <div class="modal-actions"></div>
     </div>`;
@@ -49,9 +50,18 @@ export function modal({ title, body, actions = [], wide = false, onClose } = {})
     overlay.classList.remove('show');
     setTimeout(() => overlay.remove(), 200);
     document.removeEventListener('keydown', onKey);
+    if(previousFocus?.isConnected)previousFocus.focus();
     onClose?.();
   };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const onKey = (e) => {
+    if(root.lastElementChild!==overlay)return;
+    if(e.key==='Escape'){e.preventDefault();close();return;}
+    if(e.key!=='Tab')return;
+    const items=[...overlay.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary,[tabindex="0"]')].filter(el=>el.getClientRects().length&&!el.closest('[hidden],[inert]'));
+    const first=items[0],last=items.at(-1);if(!first)return;
+    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
+    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+  };
   document.addEventListener('keydown', onKey);
 
   for (const a of actions) {
@@ -72,7 +82,7 @@ export function modal({ title, body, actions = [], wide = false, onClose } = {})
   root.appendChild(overlay);
   requestAnimationFrame(() => overlay.classList.add('show'));
   const firstInput = overlay.querySelector('input,textarea,select');
-  if (firstInput) setTimeout(() => firstInput.focus(), 60);
+  setTimeout(()=>{if(!closed&&root.lastElementChild===overlay)(firstInput||overlay.querySelector('.modal-close'))?.focus();},60);
   return { el: overlay, close };
 }
 
@@ -150,7 +160,7 @@ export function popover(anchor, contentEl, { align = 'start', width = 320 } = {}
   requestAnimationFrame(() => pop.classList.add('show'));
 
   const onDoc = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const onKey = (e) => { if(e.key==='Escape')close(); };
   const close = () => {
     observer?.disconnect();
     window.removeEventListener('resize', position);

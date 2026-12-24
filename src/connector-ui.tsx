@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import './connector-ui.css';
 import './workspace-polish.css';
+import './studio-design-system.css';
 import { WorkspaceHeader } from './workspace-header';
 import { SidebarDrawer } from './sidebar-drawer';
 
