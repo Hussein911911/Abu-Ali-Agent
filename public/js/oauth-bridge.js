@@ -3,7 +3,7 @@ import {openWorkspaceRules} from './workspace-rules.js';
 /** Narrow bridge between the existing workspace and the React OAuth surfaces. */
 import { state, sessionEpoch, activeWorkspaceId, workspaceRows, workspaceList, createWorkspace, renameWorkspace, switchWorkspace, on, emit, createConversation, setUI, getRow, patchRow, deleteConversation } from './store.js';
 import { ensureFreshToken, signOut } from './supabase.js';
-import { saveProfile, getProfiles, setBinding, deleteProfile } from './connectors.js';
+import { saveProfile, getProfiles, selectConnectorProfile, setConnectorEnabled, deleteProfile } from './connectors.js';
 import { toast } from './ui.js';
 import { openConnectorsDrawer } from './connectors-ui.js';
 import { runtime } from './security.js';
@@ -15,29 +15,32 @@ window.AbuAliOAuth = Object.freeze({
   subscribe: callback => {const offs=[on('session',callback),on('workspace',callback)];return()=>offs.forEach(off=>off());},
   async request(provider, action, body) {
     if (!['supabase','github'].includes(provider) || !['authorize','status','projects','repositories','select','disconnect'].includes(action.split('?')[0])) throw new Error('CONNECTOR_ROUTE_DENIED');
-    const epoch = sessionEpoch;
+    const epoch = sessionEpoch,workspace=activeWorkspaceId();
     const session = await ensureFreshToken();
-    const response = await fetch(`/api/connectors/${provider}/${action}${action.includes('?')?'&':'?'}workspaceId=${encodeURIComponent(activeWorkspaceId())}`, { method: body === undefined ? 'GET' : 'POST', credentials:'same-origin', cache:'no-store', headers:{Authorization:`Bearer ${session.access_token}`,...(body === undefined ? {} : {'Content-Type':'application/json'})}, body: body === undefined ? undefined : JSON.stringify(body), signal:AbortSignal.timeout(20000) });
+    if(epoch!==sessionEpoch||workspace!==activeWorkspaceId())throw new Error('SESSION_CHANGED');
+    const response = await fetch(`/api/connectors/${provider}/${action}${action.includes('?')?'&':'?'}workspaceId=${encodeURIComponent(workspace)}`, { method: body === undefined ? 'GET' : 'POST', credentials:'same-origin', cache:'no-store', headers:{Authorization:`Bearer ${session.access_token}`,...(body === undefined ? {} : {'Content-Type':'application/json'})}, body: body === undefined ? undefined : JSON.stringify(body), signal:AbortSignal.timeout(20000) });
     const data = await response.json().catch(()=>({error:'CONNECTOR_UNAVAILABLE'}));
-    if (epoch !== sessionEpoch) throw new Error('SESSION_CHANGED');
+    if (epoch !== sessionEpoch||workspace!==activeWorkspaceId()) throw new Error('SESSION_CHANGED');
     if (!response.ok) throw new Error(typeof data.error==='string' ? data.error : 'CONNECTOR_UNAVAILABLE');
     return data;
   },
-  link(provider, selected, scope) {
+  link(provider, selected, scope, {notify=true,enabled=true}={}) {
     if(scope&&!getRow('conversations',scope))throw new Error('WORKSPACE_CHANGED');
     let conversationId = scope || state.ui.conversationId;
     if (!conversationId) {
       const conversation = createConversation({mode:state.ui.tab==='builder'?'build':'chat',projectId:state.ui.projectId,title:'Connected workspace'});
       conversationId=conversation.id; setUI({conversationId});
     }
+    if(!enabled)setConnectorEnabled(conversationId,provider,false);
     const target = provider==='github' ? selected.repository : selected.selected_project_ref;
     const existing = getProfiles(provider).find(p=>p.config.oauth && (provider==='github'?p.config.repo:p.config.projectRef)===target);
-    const result=saveProfile({id:existing?.id,type:provider,name:selected.name,config:provider==='github'?{repo:selected.repository,branch:selected.default_branch||'',authMode:'oauth',oauth:true}:{url:selected.project_url,projectRef:selected.selected_project_ref,orgId:selected.selected_org_id,projectStatus:selected.status||'UNKNOWN',oauth:true},secrets:provider==='supabase'?{anonKey:selected.anon_key}:{},bindTo:conversationId});
+    const result=saveProfile({id:existing?.id,type:provider,name:selected.name,config:provider==='github'?{repo:selected.repository,branch:selected.default_branch||'',authMode:'oauth',oauth:true}:{url:selected.project_url,projectRef:selected.selected_project_ref,orgId:selected.selected_org_id,projectStatus:selected.status||'UNKNOWN',oauth:true},secrets:provider==='supabase'?{anonKey:selected.anon_key}:{},bindTo:enabled?conversationId:null});
     if (!result.ok) throw new Error(result.error);
-    setBinding(conversationId,result.profile.id,true);
+    selectConnectorProfile(conversationId,result.profile.id,{enabled});
     emit('oauth-connectors');
     window.dispatchEvent(new CustomEvent('studio:connector-updated'));
-    toast('تم ربط مساحة العمل ✓','success');
+    if(notify)toast('تم ربط مساحة العمل ✓','success');
+    return result.profile;
   },
   unlink(provider) {
     for (const profile of getProfiles(provider).filter(p=>p.config.oauth)) deleteProfile(profile.id);

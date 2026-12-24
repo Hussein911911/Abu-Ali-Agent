@@ -194,7 +194,7 @@ export function renderChatPanel(root, opts = {}) {
         <div class="attach-preview" hidden></div>
         <div class="composer-box">
           <button class="model-pill" title="Switch model">${icon('bolt')}<span class="model-pill-text"></span>${icon('chevronDown')}</button>
-          <button class="composer-add icon-btn" aria-label="الإرفاق وإجراءات المحادثة" title="الإرفاق وإجراءات المحادثة">${icon('plus')}</button><button class="conn-btn icon-btn" title="الكونكترات — اربط خدماتك الخارجية بهذه المحادثة">${icon('plug')}<span class="conn-badge" hidden></span></button>
+          <button class="composer-add icon-btn" aria-label="الإرفاق وإجراءات المحادثة" title="الإرفاق وإجراءات المحادثة">${icon('plus')}</button><button class="conn-btn icon-btn workspace-connectors-toggle" aria-label="اتصالات المحادثة" title="اتصالات المحادثة" aria-haspopup="dialog">${icon('plug')}<span class="conn-badge" hidden></span></button>
           <button class="attach-btn icon-btn" title="أرفق صورة — لقطة شاشة أو مخطط UI">${icon('image')}</button>
           <input type="file" class="attach-input" accept="image/*,.html,.css,.js,.ts,.tsx,.json,.md,.txt" hidden>
           <textarea class="composer-input" rows="1" dir="auto" aria-label="Prompt / رسالتك"
@@ -383,6 +383,7 @@ export function renderChatPanel(root, opts = {}) {
   updateConnBadge();
   offs.push(on('settings', updateConnBadge));
   connBtn.addEventListener('click', () => {
+    conv=resolveConversation();
     if (!conv) {
       conv = createConversation({ mode, projectId: opts.projectId || null });
       opts.onConversationChange?.(conv);

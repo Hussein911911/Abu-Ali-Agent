@@ -175,7 +175,7 @@ export function renderSettingsView(root) {
   githubCard.insertBefore(ghAdvanced,githubCard.querySelector('.settings-grid-2'));
   ['.settings-grid-2','.settings-actions','.gh-status'].forEach(selector=>ghAdvanced.append(githubCard.querySelector(selector)));
   const connections=document.createElement('section');connections.className='connection-cards';settingsView.insertBefore(connections,githubCard);
-  connections.innerHTML='<p>إدارة GitHub وSupabase وCloudflare لهذه المحادثة من زر «اتصالات المحادثة» أعلى الشاشة.</p>';
+  connections.innerHTML='<p>إدارة GitHub وSupabase وCloudflare لهذه المحادثة من أيقونة «اتصالات المحادثة» داخل شريط الكتابة.</p>';
   const loginForm=document.createElement('form');loginForm.className='studio-login-form';loginForm.noValidate=true;loginForm.autocomplete='on';
   configFields.before(loginForm);loginForm.append(configFields,authCard.querySelector('.settings-actions'));
   loginForm.querySelectorAll('button').forEach(button=>button.type='button');

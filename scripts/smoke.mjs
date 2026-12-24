@@ -1081,34 +1081,25 @@ await wait(60);
 const drawer = doc.querySelector('.conn-drawer');
 check('drawer opens scoped to the conversation', !!drawer && drawer.closest('.modal') && drawer.textContent.includes('محادثة الكونكترات'));
 check('drawer shows all 6 app cards', drawer.querySelectorAll('.conn-card').length === 6);
-const ghOpen = drawer.querySelector('.conn-card[data-type="github"] .conn-open');
-check('Connect opens official dashboard in new tab safely', ghOpen?.href.includes('github.com/settings/tokens') && ghOpen?.target === '_blank' && ghOpen?.rel.includes('noopener'));
-check('drawer masks secrets (last 4 only)', drawer.innerHTML.includes('••••1234') && !drawer.innerHTML.includes('AAHsecretsecret'));
+check('each connector has one selector and one toggle', [...drawer.querySelectorAll('.conn-card')].every(card=>card.querySelectorAll('.conn-select').length===1&&card.querySelectorAll('[role="switch"]').length===1));
+check('drawer never displays saved credentials', !drawer.innerHTML.includes('AAHsecretsecret')&&!drawer.innerHTML.includes(serviceRoleJwt));
 check('scoped-token security reminder shown', drawer.textContent.includes('service_role') && drawer.textContent.includes('Global API Key'));
-
-// Per-chat toggle inside the drawer binds sb1 to THIS conv without touching others.
-const sbRow = drawer.querySelector(`.conn-profile[data-id="${uiSupabase.id}"]`);
-sbRow.querySelector('.conn-toggle input').click();
-await wait(30);
+// Select a saved local target before enabling; selection alone stays off.
+drawer.querySelector('[data-type="supabase"] .conn-select').click();await wait(40);
+const localTarget=[...drawer.querySelectorAll('.conn-target-option')].find(node=>node.textContent.includes(uiSupabase.name));localTarget.click();await wait(40);
+check('selection alone leaves connector disabled',!conn.isBound(connConv.id,uiSupabase.id));
+drawer.querySelector('[data-type="supabase"] input').click();await wait(30);
 check('drawer toggle binds profile to this chat', conn.isBound(connConv.id, uiSupabase.id) && connBtnEl.querySelector('.conn-badge').textContent === '2');
 check('other chats keep their own bindings', store.state.settings.connectors.bindings[convA.id].includes(sb1.id)&&!conn.isBound(convB.id,sb1.id));
-
-// Inline add-account form: save → auto-bind; service_role rejected inline.
-const sbCard = drawer.querySelector('.conn-card[data-type="supabase"]');
-sbCard.querySelector('.conn-add').click();
-await wait(20);
-const setField = (form, key, val) => { form.querySelector(`.conn-input[data-key="${key}"]`).value = val; };
-setField(sbCard, 'name', 'مشروع ثالث'); setField(sbCard, 'url', 'https://third.supabase.co'); setField(sbCard, 'anonKey', serviceRoleJwt);
-sbCard.querySelector('.conn-save').click();
-await wait(20);
-check('service_role rejected inline with Arabic error', sbCard.querySelector('.conn-form-err').hidden === false && sbCard.querySelector('.conn-form-err').textContent.includes('service_role'));
-setField(sbCard, 'anonKey', 'sb_publishable_thirdkey999');
-sbCard.querySelector('.conn-save').click();
-await wait(40);
-const thirdProf = conn.getProfiles('supabase').find((p) => p.name === 'مشروع ثالث');
-check('inline form saves + auto-binds new profile', !!thirdProf && conn.isBound(connConv.id, thirdProf.id));
-doc.querySelector('.modal-close')?.click();
-await wait(40);
+// Advanced manual forms retain the existing local-consent and service_role gate.
+drawer.querySelector('[data-type="supabase"] .conn-select').click();await wait(30);
+drawer.querySelector('.conn-add').click();await wait(20);
+const setField=(form,key,val)=>{form.querySelector(`.conn-input[data-key="${key}"]`).value=val;};
+setField(drawer,'name','مشروع ثالث');setField(drawer,'url','https://third.supabase.co');setField(drawer,'anonKey',serviceRoleJwt);drawer.querySelector('.conn-save').click();await wait(20);
+check('service_role rejected inline with Arabic error',drawer.querySelector('.conn-form-err').hidden===false&&drawer.querySelector('.conn-form-err').textContent.includes('service_role'));
+setField(drawer,'anonKey','sb_publishable_thirdkey999');drawer.querySelector('.conn-save').click();await wait(40);
+const thirdProf=conn.getProfiles('supabase').find(p=>p.name==='مشروع ثالث');check('manual target save requires subsequent toggle enablement',!!thirdProf&&!conn.isBound(connConv.id,thirdProf.id));
+doc.querySelector('.modal-close')?.click();await wait(40);
 
 // End-to-end: telegram alert via chat → one-tap confirm banner → send.
 store.patchRow('conversations', connConv.id, { provider: 'auto', model: 'auto' });
