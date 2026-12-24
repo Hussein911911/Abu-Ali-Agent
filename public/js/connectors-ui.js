@@ -81,6 +81,7 @@ export function openConnectorsDrawer({ conversationId, conversationTitle = '', o
 
   function render() {
     body.innerHTML = `
+      <div class="studio-drawer-intro"><span class="studio-kicker">CONVERSATION CONNECTIONS</span><p>ربط واضح، وصلاحيات بحدود اختيارك.</p></div>
       <div class="conn-scope">
         ${icon('info')}
         <span>التفعيل هنا يخص محادثة <b dir="auto">«${esc(displayCode(conversationTitle || 'الجديدة',120))}»</b> فقط — كل محادثة إلها كونكتراتها المستقلة.</span>

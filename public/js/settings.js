@@ -199,6 +199,7 @@ export function renderSettingsView(root) {
   const appearance=document.createElement('section');appearance.className='card settings-card appearance-card';
   appearance.innerHTML='<h2>Appearance · المظهر</h2><div class="theme-choices" role="group" aria-label="Color theme"><button class="btn" data-theme-choice="dark">Dark · داكن</button><button class="btn" data-theme-choice="light">Light · فاتح</button></div><button class="btn back-to-chat">العودة للدردشة</button>';
   settingsView.prepend(appearance);
+  const heading=document.createElement('header');heading.className='settings-page-heading';heading.innerHTML='<span class="studio-kicker">YOUR STUDIO</span><h1>على طريقتك</h1><p>المظهر والحساب والتفضيلات · الإعدادات المتقدمة تبقى اختيارية.</p>';settingsView.prepend(heading);
   const themeButtons=appearance.querySelectorAll('[data-theme-choice]');
   const updateTheme=()=>themeButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.themeChoice===currentTheme())));
   themeButtons.forEach(b=>b.onclick=()=>{setTheme(b.dataset.themeChoice);updateTheme();});updateTheme();
