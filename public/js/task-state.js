@@ -30,28 +30,33 @@ export function taskStep(handle,stage,status){
  r.steps[stage]=status;notify();return true;
 }
 export function taskSnapshot(id){const r=row(id);return r?{id:r.id,revision:r.revision,flow:r.flow,steps:{...r.steps}}:null;}
-export function backgroundTaskState(id,statuses){if(!id)return;background.set(key(id),statuses.filter(s=>['queued','running','done','failed','cancelled'].includes(s)).slice(0,16));if(background.size>100)background.delete(background.keys().next().value);notify();}
+export function backgroundTaskState(id,statuses,{unread=0}={}){if(!id)return;background.set(key(id),{statuses:statuses.filter(s=>['queued','running','needs_input','completed','failed','cancelled'].includes(s)).slice(0,16),unread:Math.max(0,unread)});if(background.size>100)background.delete(background.keys().next().value);notify();}
 export function mountTaskState(host,conversation){
  function render(){
-  const id=conversation(),r=taskSnapshot(id),jobs=background.get(key(id))||[];
+  const id=conversation(),r=taskSnapshot(id),data=background.get(key(id))||{},jobs=data.statuses||[];
   host.hidden=!r&&!jobs.length;
   if(host.hidden){host.replaceChildren();return;}
-  const full=(r?`أبو علي: ${flows[r.flow]} · `+Object.entries(stages).map(([s,label])=>`${label}: ${labels[r.steps[s]]}`).join(' ← '):'أبو علي: لا تنفيذ أمامي مثبت')+(jobs.length?` · الخلفية: ${jobs.filter(s=>['queued','running'].includes(s)).length} نشطة/بالانتظار، ${jobs.filter(s=>s==='done').length} مسودة مكتملة — لا تطبيق أو نشر`:'');
+  const full=(r?`أبو علي: ${flows[r.flow]} · `+Object.entries(stages).map(([s,label])=>`${label}: ${labels[r.steps[s]]}`).join(' ← '):'أبو علي: لا تنفيذ أمامي مثبت')+(jobs.length?` · الخلفية: ${jobs.filter(s=>['queued','running'].includes(s)).length} نشطة/بالانتظار، ${jobs.filter(s=>s==='completed').length} مسودة مكتملة — لا تطبيق أو نشر`:'');
   host.title='حالة مؤقتة؛ طلب التنفيذ مو إثبات نجاح. الخلفية مسودة فقط.';
   let details=host.querySelector('details');
   if(!details){
    details=document.createElement('details');
    details.append(document.createElement('summary'),document.createElement('p'));
    host.replaceChildren(details);
+   const actions=document.createElement('div');actions.className='task-strip-actions';host.append(actions);
   }
   // Keep disclosure and keyboard focus stable while live events update the facts.
   const focus=r?Object.entries(r.steps).find(([,v])=>['failed','waiting','working','monitoring'].includes(v)):null;
-  const summary=r?`أبو علي · ${flows[r.flow]} · ${focus?stages[focus[0]]+': '+labels[focus[1]]:labels[r.steps.draft]}`:'أبو علي · مهمة بالخلفية';
+  const summary=r?`أبو علي · ${flows[r.flow]} · ${focus?stages[focus[0]]+': '+labels[focus[1]]:labels[r.steps.draft]}`:'أبو علي · مهام التبويب';
   if(details.firstElementChild.textContent!==summary)details.firstElementChild.textContent=summary;
   if(details.lastElementChild.textContent!==full)details.lastElementChild.textContent=full;
+  const actions=host.querySelector('.task-strip-actions');actions.replaceChildren();
+  const action=(label,event,cls)=>{const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=()=>window.dispatchEvent(new CustomEvent(event));actions.append(b);};
+  if(r?.flow==='workflow'||host.closest('.chat-panel')?.querySelector('.closed-loop-card'))action('فتح بطاقة النشر','studio:reopen-workflow','task-reopen-workflow');
+  if(jobs.length)action(`المهام${data.unread?' · '+data.unread+' جديدة':''}`,'studio:task-jobs','task-jobs-toggle');
  }
 
- listeners.add(render);const stops=['project-snapshot','projects','conversations','ui','settings','oauth-connectors'].map(e=>on(e,render));render();return()=>{listeners.delete(render);stops.forEach(fn=>fn());};
+ listeners.add(render);const stops=['project-snapshot','projects','conversations','ui','settings','oauth-connectors','workflow-card'].map(e=>on(e,render));render();return()=>{listeners.delete(render);stops.forEach(fn=>fn());};
 }
 let observedScope=scope();
 for(const event of ['session','workspace'])on(event,()=>{if(observedScope!==scope()){observedScope=scope();records.clear();background.clear();notify();}});

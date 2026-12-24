@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {createTaskQueue} from '../public/js/task-queue.js';
+let count=0;const check=(name,ok)=>{assert.ok(ok,name);count++;console.log(' ✓ '+name);};const tick=()=>new Promise(r=>setTimeout(r,10));
+let scope='a',runs=0,completed=0,input;const events=[];const q=createTaskQueue({scope:()=>scope,maxPending:2,maxHistory:2});q.subscribe(rows=>events.push(rows.map(r=>[r.id,r.status])));
+const id=q.enqueue({waitForInput:true,messageId:'question',run:async context=>{runs++;input=context.input;return 'private';},complete:()=>completed++});await tick();
+check('queued/running/needs_input are explicit transitions without inference',runs===0&&q.snapshot()[0].status==='needs_input'&&events.flat().some(([,s])=>s==='running'));
+check('resume rejects invalid task and requires explicit caller input',!q.resume('foreign','secret')&&q.resume(id,'approved draft scope'));
+await tick();check('resume runs once and completion is distinct from deployment',runs===1&&completed===1&&input==='approved draft scope'&&q.snapshot()[0].status==='completed'&&q.snapshot()[0].unread);
+q.acknowledge(id);check('unread is cleared only by explicit acknowledgement',!q.snapshot()[0].unread&&!q.resume(id,'duplicate'));
+check('public snapshots do not expose input or result',Object.keys(q.snapshot()[0]).sort().join()==='id,kind,messageId,status,unread'&&!JSON.stringify(q.snapshot()).match(/private|approved/));
+const paused=q.enqueue({waitForInput:true,run:async()=>{runs++;}});await tick();q.cancel(paused);check('needs_input can be cancelled without calling its runner',q.snapshot().find(j=>j.id===paused).status==='cancelled'&&runs===1&&!q.resume(paused,'late'));
+const failed=q.enqueue({run:async()=>{throw new Error('raw confidential error');}});await tick();check('failed is terminal and unread without raw errors',q.snapshot().find(j=>j.id===failed)?.status==='failed'&&q.snapshot().find(j=>j.id===failed)?.unread&&!JSON.stringify(q.snapshot()).includes('confidential'));
+let release;const stale=q.enqueue({run:()=>new Promise(r=>release=r),complete:()=>completed++});await tick();scope='b';q.invalidate();release();await tick();check('scope invalidation blocks stale completion and alerts metadata',q.snapshot().length===0&&completed===1&&!q.resume(stale,'old scope'));
+const bounded=createTaskQueue({scope:()=>scope,maxPending:1});bounded.enqueue({waitForInput:true,run(){}});await tick();bounded.enqueue({waitForInput:true,run(){}});await tick();assert.throws(()=>bounded.enqueue({run(){}}));check('input-waiting jobs participate in queue bounds',bounded.snapshot().every(j=>j.status==='needs_input'));
+bounded.invalidate();q.invalidate();
+console.log(`TASK LIFECYCLE PASSED: ${count} checks`);

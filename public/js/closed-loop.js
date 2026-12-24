@@ -7,7 +7,7 @@ import {confirmedConnectorWrite} from './connector-writes.js';
 const stages=['فحص السياق — قراءة فقط','تجهيز ملخص فرع/PR أو نشر','تأكيد مستقل لكل كتابة','متابعة النشر — قراءة فقط'];
 const abort=()=>new DOMException('Workflow stopped','AbortError');
 /** Ephemeral UI only: no tokens, approval IDs, logs or workflow payloads persisted. */
-export function mountClosedLoop(host,{conversationId,project,confirm,draft,cancelConfirm=()=>{},onProgress=()=>{},api:customAPI,write=confirmedConnectorWrite,pause=ms=>new Promise(r=>setTimeout(r,ms))}={}){
+export function mountClosedLoop(host,{conversationId,project,confirm,draft,cancelConfirm=()=>{},onProgress=()=>{},onDismiss=()=>{},api:customAPI,write=confirmedConnectorWrite,pause=ms=>new Promise(r=>setTimeout(r,ms))}={}){
  let task=taskHandle(conversationId(),'workflow');let pendingStage='pr';
  let controller,disposed=false,busy=false,current=0,profile,repo='',pr,commit='',base='',deploymentId='',selected=null,epoch,workspace;
  const card=document.createElement('section');card.className='closed-loop-card';card.dir='rtl';
@@ -15,6 +15,7 @@ export function mountClosedLoop(host,{conversationId,project,confirm,draft,cance
  const list=document.createElement('ol');const rows=stages.map(label=>{const li=document.createElement('li');li.textContent=label;list.append(li);return li;});
  const info=document.createElement('p');info.className='workflow-info';info.setAttribute('role','status');info.setAttribute('aria-live','polite');
  const actions=document.createElement('div');actions.className='workflow-actions';card.append(title,list,info,actions);host.replaceChildren(card);
+ function collapse(){host.hidden=true;onDismiss();}
  function step(n,message){current=n;rows.forEach((r,i)=>{r.dataset.state=i<n?'done':i===n?'active':'pending';r.setAttribute('aria-current',i===n?'step':'false');});info.textContent=message;}
  function button(label,run){const b=document.createElement('button');b.type='button';b.className='btn btn-ghost btn-sm';b.textContent=label;b.onclick=()=>{if(!busy&&!disposed)void guarded(run);};actions.append(b);return b;}
  function valid(){if(disposed||controller?.signal.aborted||epoch!==sessionEpoch||workspace!==activeWorkspaceId())throw abort();if(profile&&!activeProfiles(conversationId()).some(p=>p.id===profile.id&&(profile.type==='github'?p.config.repo===repo:p.config.project===profile.config.project)))throw abort();}
@@ -24,7 +25,7 @@ export function mountClosedLoop(host,{conversationId,project,confirm,draft,cance
   const response=await fetch(`/api/connectors/${provider}/${action}?${q}`,{method:body?'POST':'GET',signal:controller.signal,credentials:'same-origin',headers:{Authorization:'Bearer '+session.access_token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   const data=await response.json().catch(()=>({}));valid();if(!response.ok){const e=new Error('Workflow request failed');e.code=data.error;e.status=response.status;throw e;}return data;
  }
- async function guarded(run){busy=true;actions.replaceChildren();try{await run();}catch(e){if(disposed)return;taskStep(task,pendingStage,e.name==='AbortError'?'cancelled':'failed');onProgress(e.name==='AbortError'?'cancelled':'failed');step(current,e.name==='AbortError'?'أبو علي: توقفت المتابعة؛ لا توجد إعادة تنفيذ تلقائية.':e.code==='WORKFLOW_SOURCE_MISMATCH'?'أبو علي: ربط Pages لا يطابق المستودع أو فرع الإنتاج؛ صحّح الربط أولاً.':e.status===429?'أبو علي: طلبات كثيرة؛ انتظر قليلاً ثم أعد المتابعة.':'أبو علي: تعذّر إكمال المرحلة. راجع الربط والصلاحيات وحالة العملية قبل أي محاولة جديدة.');if(e.name!=='AbortError'&&(commit||deploymentId))button('متابعة الحالة — قراءة فقط',monitor);}finally{busy=false;}}
+ async function guarded(run){busy=true;actions.replaceChildren();try{await run();}catch(e){if(disposed)return;taskStep(task,pendingStage,e.name==='AbortError'?'cancelled':'failed');onProgress(e.name==='AbortError'?'cancelled':'failed');step(current,e.name==='AbortError'?'أبو علي: توقفت المتابعة؛ لا توجد إعادة تنفيذ تلقائية.':e.code==='WORKFLOW_SOURCE_MISMATCH'?'أبو علي: ربط Pages لا يطابق المستودع أو فرع الإنتاج؛ صحّح الربط أولاً.':e.status===429?'أبو علي: طلبات كثيرة؛ انتظر قليلاً ثم أعد المتابعة.':'أبو علي: تعذّر إكمال المرحلة. راجع الربط والصلاحيات وحالة العملية قبل أي محاولة جديدة.');if(e.name!=='AbortError'&&(commit||deploymentId))button('متابعة الحالة — قراءة فقط',monitor);collapse();}finally{busy=false;}}
  async function gated(action,params){valid();pendingStage=action==='trigger_deployment'?'deploy':'pr';taskStep(task,pendingStage,'waiting');onProgress('confirmation');step(2,'أبو علي: راجع ملخص الإجراء وأكّد؛ الإلغاء لا ينفذ كتابة.');const result=await write({profile,action,params,project:project(),signal:controller.signal,guard:valid,confirm:async details=>{valid();const approved=await confirm(details);valid();return approved;}});valid();if(!result.ok)throw abort();return result;}
  async function inspect(expectedId){
   onProgress('analysis');
@@ -44,15 +45,15 @@ export function mountClosedLoop(host,{conversationId,project,confirm,draft,cance
   for(let i=0;i<30;i++){
    const status=await api('cloudflare','status');if(status.selected?.name!==selected.name||status.selected?.revision!==selected.revision)throw abort();
    const result=await api('cloudflare','read',null,deploymentId?{action:'deployments'}:{action:'workflow',repo,commit,branch:base});const deployment=deploymentId?result.data?.find(d=>d.id===deploymentId):result.data?.[0];
-   if(deployment?.status==='success'){taskStep(task,'deploy','success');onProgress('done');step(4,'أبو علي: النشر جاهز ✓ — '+(commit?'commit '+commit.slice(0,8):'Pages'));return;}
+   if(deployment?.status==='success'){taskStep(task,'deploy','success');onProgress('done');step(4,'أبو علي: النشر جاهز ✓ — '+(commit?'commit '+commit.slice(0,8):'Pages'));collapse();return;}
    if(['failure','canceled','cancelled'].includes(deployment?.status)){
     taskStep(task,'deploy','failed');onProgress('failed');const stage={initialize:'التهيئة',clone_repo:'قراءة المستودع',build:'بناء المشروع',deploy:'رفع النشر'}[deployment.stage]||'معالجة النشر';
     step(3,'أبو علي: فشل أو أُلغي نشر Pages — مرحلة '+stage+'. راجع إعدادات البناء والاعتماديات؛ لا أعرض السجل الخام ولا أعيد النشر تلقائياً.');
-    button('مسودة طلب تشخيص وإصلاح',()=>{draft(`شخّص فشل بناء Cloudflare Pages للمستودع ${repo||selected.name}، ${pr?'PR #'+pr.number:'نشر Pages مؤكد'}، ${commit?'commit '+commit:'deployment '+deploymentId}. افحص السياق المتاح قراءةً فقط، واطلب تأكيداً مستقلاً لأي كتابة أو دمج أو نشر. لا تعرض أسراراً أو سجلات خاماً.`);});return;
+    button('مسودة طلب تشخيص وإصلاح',()=>{draft(`شخّص فشل بناء Cloudflare Pages للمستودع ${repo||selected.name}، ${pr?'PR #'+pr.number:'نشر Pages مؤكد'}، ${commit?'commit '+commit:'deployment '+deploymentId}. افحص السياق المتاح قراءةً فقط، واطلب تأكيداً مستقلاً لأي كتابة أو دمج أو نشر. لا تعرض أسراراً أو سجلات خاماً.`);});collapse();return;
    }
    await pause(10000);valid();
   }
-  taskStep(task,'deploy','unknown');step(3,'أبو علي: انتهت مهلة المتابعة؛ هذا لا يعني فشل النشر. تقدر تكمّل الفحص بدون إعادة دمج أو نشر.');button('متابعة الحالة — قراءة فقط',monitor);
+  taskStep(task,'deploy','unknown');step(3,'أبو علي: انتهت مهلة المتابعة؛ هذا لا يعني فشل النشر. تقدر تكمّل الفحص بدون إعادة دمج أو نشر.');button('متابعة الحالة — قراءة فقط',monitor);collapse();
  }
  async function merge(){
   valid();const status=await api('cloudflare','status');if(status.selected?.revision!==selected.revision||status.selected?.name!==selected.name)throw abort();await api('cloudflare','read',null,{action:'workflow',repo,commit:'0'.repeat(40),branch:base});const detail=await api('github','request',{path:`/repos/${repo}/pulls/${pr.number}`,method:'GET'});
@@ -75,12 +76,14 @@ export function mountClosedLoop(host,{conversationId,project,confirm,draft,cance
   onProgress('context');const result=await gated('push',{});pr=result.data;onProgress('pr');if(!Number.isSafeInteger(pr?.number))throw new Error('Invalid PR response');taskStep(task,'pr','opened');
   step(2,`أبو علي: تم إنشاء PR #${pr.number}. راجع التغييرات في GitHub؛ الدمج والنشر يحتاجان تأكيداً جديداً.`);
   if(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9][0-9]*$/.test(pr.url||'')){const a=document.createElement('a');a.href=pr.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='مراجعة PR';actions.append(a);}
-  button('مراجعة وتأكيد دمج PR',merge);
+  button('مراجعة وتأكيد دمج PR',merge);collapse();
  }
  step(0,'أبو علي: انشر تغييرات المشروع الحالي عبر فرع وPR، ثم تأكيد مستقل للدمج. دمج PR قد يشغّل نشر Pages تلقائياً.');button('فحص ثم طلب تأكيد إنشاء PR',start);button('مراجعة وتأكيد نشر Pages الحالي',deploy);
- const cancel=document.createElement('button');cancel.type='button';cancel.className='workflow-stop btn btn-ghost btn-sm';cancel.textContent='إيقاف المتابعة';cancel.onclick=()=>{controller?.abort();cancelConfirm();taskStep(task,pendingStage,'cancelled');onProgress('cancelled');step(current,'أبو علي: أوقفت المتابعة؛ لا يمكن إلغاء كتابة سبق إرسالها.');};card.append(cancel);
+ const cancel=document.createElement('button');cancel.type='button';cancel.className='workflow-stop btn btn-ghost btn-sm';cancel.textContent='إيقاف المتابعة';cancel.onclick=()=>{controller?.abort();cancelConfirm();taskStep(task,pendingStage,'cancelled');onProgress('cancelled');actions.replaceChildren();button('بدء فحص جديد — قراءة أولاً',start);step(current,'أبو علي: أوقفت المتابعة؛ لا يمكن إلغاء كتابة سبق إرسالها.');collapse();};card.append(cancel);
+ const dismiss=document.createElement('button');dismiss.type='button';dismiss.className='workflow-dismiss icon-btn';dismiss.setAttribute('aria-label','إخفاء بطاقة النشر');dismiss.textContent='×';dismiss.onclick=collapse;card.prepend(dismiss);
  return {
-  declined(){busy=false;taskStep(task,pendingStage,'cancelled');step(2,'أبو علي: أُلغي التأكيد؛ لم أرسل كتابة جديدة. افتح الخط مجدداً إذا تريد البدء.');},
+  reopen(){if(!disposed)host.hidden=false;},
+  declined(){busy=false;taskStep(task,pendingStage,'cancelled');step(2,'أبو علي: أُلغي التأكيد؛ لم أرسل كتابة جديدة. افتح الخط مجدداً إذا تريد البدء.');collapse();},
   waiting(){busy=true;actions.replaceChildren();step(2,'أبو علي: بانتظار تأكيدك للإجراء الخارجي؛ لا إعادة تنفيذ تلقائية.');},
   async adopt(result){
    if(!result?.ok)return;
@@ -93,5 +96,5 @@ export function mountClosedLoop(host,{conversationId,project,confirm,draft,cance
     epoch=sessionEpoch;workspace=activeWorkspaceId();controller=new AbortController();profile=activeProfiles(conversationId()).find(p=>p.id===result.profileId);if(!profile)throw abort();const status=await api('cloudflare','status');selected=status.selected;if(selected?.name!==profile.config.project)throw abort();deploymentId=result.data.id;await monitor();
    });
   },
-  cleanup(){disposed=true;controller?.abort();cancelConfirm();host.replaceChildren();}};
+  cleanup(){disposed=true;controller?.abort();cancelConfirm();host.replaceChildren();host.hidden=true;}};
 }

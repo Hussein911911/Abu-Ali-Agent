@@ -8,12 +8,13 @@ const normalize=value=>String(value||'').normalize('NFKC').replace(/[\u064B-\u06
 export function clarificationKind(value,{force=false}={}){
  const text=normalize(value).trim();
  if(!text||text.startsWith('/')||/(?:بدون اسئله|بدون اسئلة|لا تسال|بافضل تقدير|best (?:judg?ment|estimate)|no questions)/i.test(text))return null;
- if(!force&&(text.length>180||text.split(/\s+/).length>24||/```|\b(?:HTTP\s*\d{3}|TypeError|ReferenceError|SyntaxError)\b|\.(?:js|ts|tsx|css|html):\d+/i.test(text)))return null;
+ const decision=/trade.?offs?|which .*better|compare .*options|ايهما|أيهما|المفاضله|المفاضلة|مقارنة بدائل/i.test(text);
+ if(!force&&!decision&&(text.length>180||text.split(/\s+/).length>24||/```|\b(?:HTTP\s*\d{3}|TypeError|ReferenceError|SyntaxError)\b|\.(?:js|ts|tsx|css|html):\d+/i.test(text)))return null;
  if(/(?:خلل|عطل|ما يشتغل|لا يعمل|خطا|bug|broken|crash|fix.*error)/i.test(text))return 'bug';
  if(/(?:معماري|معماريه|معمارية|بنيه النظام|بنية النظام|architecture|architectural|system design)/i.test(text))return 'architecture';
  if(/(?:ميزه|ميزة|خاصيه|خاصية|feature|improve (?:my|the) (?:app|project)|طور مشروعي)/i.test(text))return 'feature';
  if(/(?:صمم|ابني|سوي|انشئ|اريد|build|design|create|make).*(?:موقع|تطبيق|واجهه|واجهة|صفحه|صفحة|website|web app|landing page|dashboard|app|something)/i.test(text))return 'design';
- return force?'feature':null;
+ return decision?'architecture':force?'feature':null;
 }
 function questions(kind,answers){
  const first=answers[0]?.choice;
@@ -39,16 +40,24 @@ function questions(kind,answers){
  ];
 }
 
+function tradeoff(label,index){
+ if(/بساطة|هادئ|مجاني|نموذج|تعريف/.test(label))return 'أسرع وأقل كلفة؛ نؤجل التفاصيل المتقدمة.';
+ if(/توسع|متزامنين|بيانات كثيرة|تقارير/.test(label))return 'أفضل للنمو؛ يحتاج تصميماً واختبارات أكثر.';
+ if(/كلفة|ميزانية|اشتراك/.test(label))return 'نوازن الميزانية مع حدود الخدمة والاعتمادية.';
+ if(/تأكيد|ربط|خارجي/.test(label))return 'تكامل أوسع؛ أي كتابة تبقى بتأكيد مستقل.';
+ return ['نطاق واضح لنسخة أولى؛ قابل للتعديل لاحقاً.','توازن بين المرونة والوقت؛ نحدد الحدود قبل التنفيذ.','تحقق أوسع قبل التغيير؛ قد يحتاج تفاصيل إضافية.'][index%3];
+}
+
 /** Chips only answer a question or draft a next action. No fetch, inference or write API. */
-export function mountClarification({messages,conversation,ensureConversation,draft,redraw,canInteract=()=>true}){
+export function mountClarification({messages,conversation,ensureConversation,draft,redraw,canInteract=()=>true,onStart,onReady,onCancel}){
  let flow=null,disposed=false,scopeEpoch=sessionEpoch;const controls=new Map();
  const safe=value=>scrub(redactSecrets(value,activeProfiles(flow?.conversationId||conversation()?.id)),Object.values(state.settings.keys||{}),3000).replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g,'[IP محجوب]').replace(/(?:[a-f0-9]{1,4}:){2,}[a-f0-9:]{0,39}/gi,'[IP محجوب]');
  const valid=()=>!disposed&&flow&&flow.epoch===sessionEpoch&&flow.workspace===activeWorkspaceId()&&conversation()?.id===flow.conversationId&&!!getRow('conversations',flow.conversationId);
- function reset(){for(const entry of controls.values())entry.active=false;flow=null;controls.clear();}
+ function reset(){if(flow?.jobId&&!flow.resumed)onCancel?.(flow.jobId);for(const entry of controls.values())entry.active=false;flow=null;controls.clear();}
  function add(role,text){return addMessage(flow.conversationId,role,text);}
  function question(){
   const index=flow.answers.length,q=questions(flow.kind,flow.answers)[index];
-  const message=add('assistant',`أبو علي: ${q.text}\n\nسؤال ${index+1} من 3 · اختار جواب، أو اضغط «جواب مخصص». الخيارات ما تنفّذ أي إجراء خارجي.`);
+  const message=add('assistant',`أبو علي: ${q.text}\n\nسؤال ${index+1} من 3 · اختار بطاقة، أو اكتب جواباً مخصصاً بالأسفل. الخيارات ما تنفّذ أي إجراء خارجي.`);
   controls.set(message.id,{type:'question',owner:flow,index,q,active:true,selected:null});redraw();
  }
  function context(){return 'المهمة الأصلية: '+flow.request+'\n'+flow.answers.map(a=>a.question+' '+a.text).join('\n');}
@@ -66,7 +75,7 @@ export function mountClarification({messages,conversation,ensureConversation,dra
   if(flow.answers.length>=3)summary();else question();
  }
  function skip(entry){if(!canInteract()||!valid()||entry.owner!==flow||flow.done||!entry.active)return;entry.active=false;summary(true);draftDirect();}
- function draftDirect(){if(!valid())return;draft('جهّز مسودة مقترحة فقط، بأفضل تقدير، واذكر الافتراضات. بدون كتابة خارجية أو دمج أو نشر تلقائي.\n'+context());}
+ function draftDirect(){if(!valid())return;onCancel?.(flow.jobId);draft('جهّز مسودة مقترحة فقط، بأفضل تقدير، واذكر الافتراضات. بدون كتابة خارجية أو دمج أو نشر تلقائي.\n'+context());}
  function render(){
   if(disposed)return;
   for(const node of messages.querySelectorAll('.msg')){
@@ -74,21 +83,28 @@ export function mountClarification({messages,conversation,ensureConversation,dra
    const group=document.createElement('div');group.className='clarification-chips';group.dir='rtl';group.setAttribute('role','group');group.setAttribute('aria-label',entry.type==='question'?'خيارات حوار التوضيح':'متابعة الخطة المتفق عليها');
    const button=(label,run,disabled=false)=>{const b=document.createElement('button');b.type='button';b.className='clarification-chip';b.textContent=label;b.disabled=disabled||!canInteract();b.onclick=()=>{if(canInteract()&&valid()&&entry.owner===flow&&entry.active)run();};group.append(b);return b;};
    if(entry.type==='question'){
-    entry.q.options.forEach((option,index)=>{const b=button(option,()=>answer(entry,option,index),!entry.active);b.setAttribute('aria-pressed',String(entry.selected===index));});
-    button('جواب مخصص',()=>{flow.custom=true;flow.customEntry=entry;draft('');render();},!entry.active);
-    button('جهّز مسودة بأفضل تقدير',()=>skip(entry),!entry.active).classList.add('clarification-skip');
+    entry.q.options.forEach((option,index)=>{const item=document.createElement('div');item.className='clarification-option-card';const b=button(option,()=>answer(entry,option,index),!entry.active);b.setAttribute('aria-pressed',String(entry.selected===index));const note=document.createElement('small');note.textContent=tradeoff(option,index);item.append(b,note);group.append(item);});
+    button('جواب مخصص',()=>{flow.custom=true;flow.customEntry=entry;render();host.querySelector('.clarification-custom')?.focus();},!entry.active);
+    button('Skip · تخطي',()=>skip(entry),!entry.active).classList.add('clarification-skip');
    }else{
-    button('مسودة /plan',()=>draft('/plan '+context()));
-    button('مسودة أمر النشر',()=>draft('/workflow'));
+    button('مسودة /plan',()=>{onCancel?.(flow.jobId);draft('/plan '+context());});
+    button('مسودة أمر النشر',()=>{onCancel?.(flow.jobId);draft('/workflow');});
     button('مسودة مباشرة',draftDirect);
+    if(onReady&&flow.jobId)button('إرسال كمهمة بالخلفية',()=>{if(onReady(flow.jobId,'جهّز مقترحاً فقط بأفضل تقدير، بدون تنفيذ كتابة أو نشر.\n'+context())){flow.resumed=true;entry.active=false;render();}});
    }
    host.append(group);
+   if(entry.active){
+    const form=document.createElement('form');form.className='clarification-inline';
+    const field=document.createElement('textarea');field.className='clarification-custom';field.rows=2;field.dir='auto';field.setAttribute('aria-label',entry.type==='question'?'جواب مخصص أو تعديل الاختيار':'تعديل النطاق');field.placeholder=entry.type==='question'?'اكتب اختيارك أو عدّله…':'عدّل النطاق ثم جهّز مسودة…';field.value=entry.customValue||'';field.oninput=()=>{entry.customValue=field.value;};
+    const submit=document.createElement('button');submit.type='submit';submit.className='clarification-submit btn';submit.textContent='Submit · تثبيت';
+    form.append(field,submit);form.onsubmit=e=>{e.preventDefault();if(!canInteract()||!valid()||entry.owner!==flow||!entry.active)return;const value=safe(field.value).trim();if(!value)return;if(entry.type==='question')answer(entry,value);else draft('/plan تعديل النطاق: '+value+'\n'+context());};host.append(form);
+   }
    if(entry.active&&entry.type==='question'){const note=document.createElement('small');note.className='clarification-note';note.textContent=flow.custom?'أبو علي: اكتب جوابك المخصص بالرسالة ثم اضغط إرسال؛ راح نكمل السؤال التالي فقط. لا تكتب مفاتيح أو سجلات خام.':'أبو علي: التخطي يجهّز مسودة بأفضل تقدير، وما يرسلها تلقائياً.';host.append(note);}
   }
  }
  function start(text,kind){
   reset();const c=ensureConversation();if(!c)return false;
-  flow={conversationId:c.id,epoch:sessionEpoch,workspace:activeWorkspaceId(),kind,request:'',answers:[],custom:false,done:false};flow.task=taskHandle(c.id,'clarify',{fresh:true});taskStep(flow.task,'draft','working');flow.request=safe(text);add('user',flow.request);question();return true;
+  flow={conversationId:c.id,epoch:sessionEpoch,workspace:activeWorkspaceId(),kind,request:'',answers:[],custom:false,done:false};flow.task=taskHandle(c.id,'clarify',{fresh:true});taskStep(flow.task,'draft','working');flow.request=safe(text);add('user',flow.request);flow.jobId=onStart?.({text:flow.request,conversationId:c.id});question();return true;
  }
  const changed=()=>{if(scopeEpoch!==sessionEpoch){scopeEpoch=sessionEpoch;reset();render();}};
  const offs=[on('session',changed),on('workspace',changed)];
