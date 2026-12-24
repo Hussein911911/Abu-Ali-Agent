@@ -4,7 +4,7 @@ import {freshChatWorkspace,openChatWorkspace,chatHistory,activeWorkspaceId} from
 import {mountClarification} from './clarification.js';
 import {mountGitHubCI} from './github-ci.js';
 import {beginActivity,activityStep,activityHTML,onActivity,draftStats} from './activity.js';
-import {submitBackground,backgroundTasks} from './background-tasks.js';
+import {submitBackground,backgroundTasks,resumeBackground,backgroundRequest} from './background-tasks.js';
 import {mountClosedLoop} from './closed-loop.js';
 import {mountQuickCommands,parseQuickCommand,quickCommandPrompt,quickCommandContext} from './quick-commands.js';
 import {mountChatPreview} from './chat-preview.js';
@@ -22,11 +22,11 @@ import { safeError } from './store.js';
  * In build mode it streams HTML into the live preview via onCode().
  */
 import { state, on, emit, setUI, createConversation, addMessage, patchRow, putRow, getRow,
-  messagesFor, deleteConversation, removeRow, sortedRows, createProject, workspaceRows } from './store.js';
+  setSettings,messagesFor, deleteConversation, removeRow, sortedRows, createProject, workspaceRows } from './store.js';
 import { esc, fmtClock, timeAgo, copyText, throttle, b64ToText, uuid, nowISO } from './util.js';
 import { extractCodeArtifacts, artifactsFromCodeBlock, splitCodeSegments } from './codeextract.js';
 import { icon, ISHTAR_GATE_SVG } from './icons.js';
-import { toast, confirmModal, popover, closePopovers } from './ui.js';
+import { toast, modal,confirmModal, popover, closePopovers } from './ui.js';
 import { renderMarkdown, renderBuilderMessage } from './markdown.js';
 import { PROVIDERS, modelsFor, fetchModels, streamChat, isGatewayAccessError, CHAT_SYSTEM, BUILD_SYSTEM } from './ai.js';
 import { AGENT_NAME, AGENT_STAGES, AUTO, routeRequest, needsTaskActivity, planAndEnhance, agentStream, prepareTools } from './agent.js';
@@ -120,6 +120,7 @@ export function renderChatPanel(root, opts = {}) {
   const mode = opts.mode || 'chat';
   const compact = !!opts.compact;
   const mdOpts = { builderButtons: mode === 'build' };
+  let backgroundFirst=opts.backgroundFirst??(mode!=='build');
   let conv = resolveConversation();
   let controller = null;
   let streaming = false;
@@ -198,6 +199,7 @@ export function renderChatPanel(root, opts = {}) {
             placeholder="${mode === 'build' ? 'صف الموقع أو التعديل لأبو علي…' : 'اسأل أبو علي أي شيء…'}"></textarea>
           <button class="send-btn" title="Send" aria-label="Send message">${icon('send')}</button>
         </div>
+        <div class="task-composer-controls"><button type="button" class="task-mode-toggle" aria-pressed="${backgroundFirst}">${backgroundFirst?'مهام بالخلفية':'تنفيذ مباشر'}</button><button type="button" class="stop-response" hidden>إيقاف الرد</button></div>
         <button type="button" class="background-dispatch btn btn-ghost btn-sm">إرسال بالخلفية</button>
         <div class="composer-hint">${mode === 'build' ? 'أبو علي يبني موقعك → المعاينة تتحدث فوراً' : 'Enter للإرسال · Shift+Enter لسطر جديد'}</div>
       </div>
@@ -239,7 +241,8 @@ export function renderChatPanel(root, opts = {}) {
   const actionLabels={streaming:'أبو علي يبني… · Building',complete:'اكتمل البناء · Build complete',truncated:'الملف غير مكتمل · Incomplete',stopped:'تم الإيقاف · Stopped',error:'تعذّر البناء · Build failed'};
   offs.push(on('build-status',event=>{
     if(destroyed||!event?.projectId||event.projectId!==(opts.projectId||conv?.project_id))return;
-    const label=actionLabels[event.status];actionCard.hidden=!label;
+    const label=actionLabels[event.status];actionCard.hidden=event.status!=='streaming'&&event.status!=='truncated';
+    if(['complete','stopped','error'].includes(event.status))root.querySelector('.closed-loop-host').hidden=true;
     actionCard.dataset.status=event.status;
     actionCard.querySelector('.workspace-action-label').textContent=label||'';
   }));
@@ -287,9 +290,12 @@ export function renderChatPanel(root, opts = {}) {
     const activityMessageId=activityId||addMessage(conv.id,'assistant','أبو علي: راح أفحص سياق المستودع وأجهّز ملخصاً؛ أي كتابة أو دمج تحتاج تأكيدك.').id;
     if(!activityId)beginActivity(activityMessageId);
     const host=root.querySelector('.closed-loop-host');host.hidden=false;
-    closedLoop=mountClosedLoop(host,{onProgress:key=>activityStep(activityMessageId,key),conversationId:()=>conv?.id,project:()=>getRow('projects',opts.projectId||getRow('conversations',conv?.id)?.project_id),cancelConfirm:()=>resolveConnectorConfirm(false),confirm:details=>confirmConnectorAction({...details,description:details.description+' — دمج PR قد يبدأ نشر Pages تلقائياً.'}),draft:text=>{input.value=text;autosize();input.focus();}});
+    closedLoop=mountClosedLoop(host,{onDismiss:()=>{actionCard.hidden=true;},onProgress:key=>activityStep(activityMessageId,key),conversationId:()=>conv?.id,project:()=>getRow('projects',opts.projectId||getRow('conversations',conv?.id)?.project_id),cancelConfirm:()=>resolveConnectorConfirm(false),confirm:details=>confirmConnectorAction({...details,description:details.description+' — دمج PR قد يبدأ نشر Pages تلقائياً.'}),draft:text=>{input.value=text;autosize();input.focus();}});
+    emit('workflow-card');
   }
   offs.push(()=>closedLoop?.cleanup());
+  const reopenWorkflow=()=>{if(closedLoop)closedLoop.reopen();else openClosedLoop();};
+  window.addEventListener('studio:reopen-workflow',reopenWorkflow);offs.push(()=>window.removeEventListener('studio:reopen-workflow',reopenWorkflow));
   function dispatchBackground(raw=input.value){
     if(attachment||attaching){showError('أبو علي: إرسال الصور بالخلفية غير متاح؛ استخدم الإرسال العادي.');return;}
     const text=String(raw||'').trim();if(!text){toast('أبو علي: اكتب المهمة أولاً ثم اضغط إرسال بالخلفية.','warn');return;}
@@ -298,12 +304,56 @@ export function renderChatPanel(root, opts = {}) {
     catch{showError('أبو علي: تعذّر إضافة المهمة؛ الحد مهمة نشطة وثلاث بانتظار الدور.');}
   }
   root.querySelector('.background-dispatch').onclick=()=>dispatchBackground();
-  function renderJobs(){
-    if(destroyed)return;const host=root.querySelector('.background-jobs'),jobs=backgroundTasks.snapshot();host.hidden=!jobs.length;
-    host.innerHTML='<p>مهام هذا التبويب · مو طرفية دائمة. CLI/tests تحتاج GitHub Actions أو runner خارجي مهيّأ.</p>'+[...jobs.filter(j=>['running','queued'].includes(j.status)),...jobs.filter(j=>!['running','queued'].includes(j.status)).slice(-2)].slice(0,6).map(j=>`<span class="background-job" data-job="${esc(j.id)}"><b>${esc({code:"Code · كود",reason:"Plan · تخطيط",context:"Context · سياق",analysis:"Analysis · تحليل"}[j.kind])} · ${esc(j.id.slice(0,4))}</b><span>${esc({running:'Running · قيد العمل',queued:'Queued · بالدور',done:'Done · تم',cancelled:'Cancelled · توقفت',failed:'Failed · تعذّرت'}[j.status])}</span>${['running','queued'].includes(j.status)?`<button type="button" data-cancel-job="${esc(j.id)}">Cancel · إلغاء</button>`:''}</span>`).join('');
+  function renderTaskCards(){
+    if(destroyed)return;
+    for(const job of backgroundTasks.snapshot()){
+      const node=[...messagesEl.querySelectorAll('.msg')].find(n=>n.dataset.id===job.messageId);if(!node)continue;
+      let card=node.querySelector('.msg-task');if(!card){card=document.createElement('section');card.className='msg-task';node.querySelector('.msg-body').append(card);}
+      const labels={queued:'بالدور',running:'قيد العمل',needs_input:'بانتظار اختيارك',completed:'اكتملت المسودة',failed:'تعذّرت المهمة',cancelled:'توقفت المهمة'};
+      card.innerHTML=`<strong>أبو علي · ${labels[job.status]}${job.unread?' · جديد':''}</strong><small>مهمة مؤقتة بهذا التبويب · المقترح مو تطبيق أو نشر.</small>`;
+      const actions=document.createElement('div');actions.className='task-result-actions';
+      const action=(label,name)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.taskAction=name;b.dataset.job=job.id;actions.append(b);};
+      if(['queued','running','needs_input'].includes(job.status))action('إلغاء','cancel');
+      if(job.status==='needs_input')action('إكمال التوضيح','input');
+      if(job.status==='completed'){action('عرض النتيجة','read');action('معاينة المقترح','preview');action('Changes الحالية','changes');action('مسودة /ci','ci');}
+      if(['failed','cancelled'].includes(job.status))action('مسودة إعادة المحاولة','retry');
+      card.append(actions);
+    }
   }
-  root.querySelector('.background-jobs').onclick=e=>{const button=e.target.closest('[data-cancel-job]');if(button)backgroundTasks.cancel(button.dataset.cancelJob);};
+  function renderJobs(){
+    if(destroyed)return;const host=root.querySelector('.background-jobs'),jobs=backgroundTasks.snapshot().filter(j=>getRow('messages',j.messageId)?.conversation_id===conv?.id);host.hidden=!jobs.length;
+    const open=host.querySelector('details')?.open||false;
+    host.innerHTML=`<details class="task-job-drawer" ${open?'open':''}><summary>مهام التبويب · ${jobs.filter(j=>['running','queued','needs_input'].includes(j.status)).length} نشطة${jobs.some(j=>j.unread)?' · '+jobs.filter(j=>j.unread).length+' جديدة':''}</summary><p>مو طرفية دائمة. CLI/tests تحتاج GitHub Actions أو runner خارجي مهيّأ. تبديل المساحة يلغي المهام غير المكتملة.</p><div class="task-job-items"></div><div class="task-alert-options"><label><input type="checkbox" class="task-alert-browser" ${state.settings.taskAlerts?.browser?'checked':''}> إشعار المتصفح (اختياري)</label><label><input type="checkbox" class="task-alert-sound" ${state.settings.taskAlerts?.sound?'checked':''}> صوت قصير (اختياري)</label></div></details>`;
+    const items=host.querySelector('.task-job-items');
+    for(const job of jobs.slice(-12)){const item=document.createElement('div');item.className='background-job';item.dataset.job=job.id;const label=document.createElement('span');label.textContent={queued:'Queued · بالدور',running:'Running · قيد العمل',needs_input:'Needs input · بانتظارك',completed:'Completed · تم',failed:'Failed · تعذّرت',cancelled:'Cancelled · توقفت'}[job.status];item.append(label);const b=document.createElement('button');b.type='button';b.dataset.taskAction=['queued','running','needs_input'].includes(job.status)?'cancel':'read';b.dataset.job=job.id;b.textContent=b.dataset.taskAction==='cancel'?'Cancel · إلغاء':job.unread?'عرض · جديد':'عرض';item.append(b);items.append(item);}
+    renderTaskCards();
+  }
+  function taskAction(e){
+    const b=e.target.closest('[data-task-action]');if(!b)return;const job=backgroundTasks.snapshot().find(j=>j.id===b.dataset.job);if(!job)return;
+    const message=getRow('messages',job.messageId);if(!message||message.conversation_id!==conv?.id)return;
+    const action=b.dataset.taskAction;
+    if(action==='cancel'){backgroundTasks.cancel(job.id);return;}
+    if(action==='input'){messagesEl.querySelector('.clarification-inline textarea:not(:disabled)')?.focus();return;}
+    if(action==='retry'){input.value=backgroundRequest(job.id);autosize();input.focus();return;}
+    if(action==='ci'){input.value='/ci';autosize();input.focus();return;}
+    if(action==='changes'){window.dispatchEvent(new CustomEvent('studio:workspace-panel',{detail:'changes'}));return;}
+    if(action==='preview'){
+      const artifacts=extractCodeArtifacts(message.content);if(!artifacts.html){toast('أبو علي: ماكو HTML مستقل بهالمقترح؛ راجع نص النتيجة.','info');return;}
+      const body=document.createElement('div'),note=document.createElement('p'),frame=document.createElement('iframe');note.textContent='معاينة مقترح فقط — لم يتغير المشروع المحفوظ.';frame.setAttribute('sandbox','allow-scripts');frame.title='Draft preview';frame.referrerPolicy='no-referrer';frame.srcdoc=artifacts.html;frame.style.cssText='width:100%;height:50vh;border:0';body.append(note,frame);modal({title:'أبو علي · معاينة المسودة',body,wide:true});
+    }
+    if(action==='read'||action==='preview'){backgroundTasks.acknowledge(job.id);messagesEl.querySelector(`[data-id="${job.messageId}"]`)?.scrollIntoView?.({block:'nearest'});}
+  }
+  root.querySelector('.background-jobs').addEventListener('click',taskAction);messagesEl.addEventListener('click',taskAction);
+  root.querySelector('.background-jobs').addEventListener('change',async e=>{
+    const field=e.target;if(!field.matches('.task-alert-browser,.task-alert-sound'))return;const workspace=activeWorkspaceId();let enabled=field.checked;
+    if(field.matches('.task-alert-browser')&&enabled){try{enabled=!!globalThis.Notification&&(await Notification.requestPermission())==='granted';}catch{enabled=false;}}
+    if(destroyed||workspace!==activeWorkspaceId())return;
+    setSettings({taskAlerts:{...state.settings.taskAlerts,[field.matches('.task-alert-browser')?'browser':'sound']:enabled}});field.checked=enabled;
+  });
+  const showJobs=()=>{const host=root.querySelector('.background-jobs');if(host?.querySelector('details'))host.querySelector('details').open=true;};window.addEventListener('studio:task-jobs',showJobs);offs.push(()=>window.removeEventListener('studio:task-jobs',showJobs));
   offs.push(backgroundTasks.subscribe(renderJobs));renderJobs();
+  root.querySelector('.task-mode-toggle').onclick=e=>{backgroundFirst=!backgroundFirst;e.currentTarget.textContent=backgroundFirst?'مهام بالخلفية':'تنفيذ مباشر';e.currentTarget.setAttribute('aria-pressed',String(backgroundFirst));};
+  root.querySelector('.stop-response').onclick=()=>controller?.abort();
   /* ---------- connectors: per-conversation button + drawer ---------- */
 
   root.querySelector('.composer-add').addEventListener('click',e=>{
@@ -545,12 +595,13 @@ export function renderChatPanel(root, opts = {}) {
     messagesEl.innerHTML = msgs.map(messageHtml).join('');
     for(const node of messagesEl.querySelectorAll('.msg')){const view=ciViews.get(node.dataset.id);if(view)node.querySelector('.msg-ci').append(view.host);}
     clarification?.render();
+    renderTaskCards();
     scrollBottom(true);
   }
   function refreshActivity(id){if(destroyed)return;for(const node of messagesEl.querySelectorAll('.msg')){if(id&&node.dataset.id!==id)continue;const target=node.querySelector('.msg-activity');if(target){const open=[...target.querySelectorAll('details[open]')].map(d=>d.dataset.step);target.innerHTML=activityHTML(node.dataset.id);target.querySelectorAll('details').forEach(d=>{d.open=open.includes(d.dataset.step);});}}}
-  function renderBackgroundMessages(){if(!conv)return;for(const job of backgroundTasks.snapshot()){const row=getRow('messages',job.messageId);if(!row||row.conversation_id!==conv.id||row.id===foregroundActivityId)continue;const old=[...messagesEl.querySelectorAll('.msg')].find(n=>n.dataset.id===row.id);if(old)old.outerHTML=messageHtml(row);else messagesEl.insertAdjacentHTML('beforeend',messageHtml(row));}}
+  function renderBackgroundMessages(){if(!conv)return;for(const job of backgroundTasks.snapshot()){const row=getRow('messages',job.messageId);if(!row||row.conversation_id!==conv.id||row.id===foregroundActivityId)continue;const old=[...messagesEl.querySelectorAll('.msg')].find(n=>n.dataset.id===row.id);if(old)old.outerHTML=messageHtml(row);else messagesEl.insertAdjacentHTML('beforeend',messageHtml(row));}renderTaskCards();}
   offs.push(onActivity(refreshActivity));
-  clarification=mountClarification({canInteract:()=>!streaming&&!destroyed,messages:messagesEl,conversation:()=>conv,ensureConversation:()=>{if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}return conv;},draft:value=>{input.value=value;autosize();input.focus();},redraw:()=>{renderMessages();scrollBottom(true);}});
+  clarification=mountClarification({onCancel:id=>backgroundTasks.cancel(id),onStart:({text,conversationId})=>{if(!backgroundFirst)return;try{const {provider,model}=currentProviderModel();return submitBackground({text,conversationId,projectId:opts.projectId||conv?.project_id,provider,model,waitForInput:true,recordUser:false});}catch{toast('أبو علي: طابور المهام ممتلئ؛ التوضيح يبقى مسودة.','warn');}},onReady:(id,prompt)=>resumeBackground(id,prompt),canInteract:()=>!destroyed,messages:messagesEl,conversation:()=>conv,ensureConversation:()=>{if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}return conv;},draft:value=>{input.value=value;autosize();input.focus();},redraw:()=>{renderMessages();scrollBottom(true);}});
   renderMessages();
   offs.push(on('providers', () => { if (!streaming && !destroyed && (!conv || !messagesFor(conv.id).length)) renderEmpty(); }));
   offs.push(on('settings', () => { if (!streaming && !destroyed && (!conv || !messagesFor(conv.id).length)) renderEmpty(); }));
@@ -667,21 +718,24 @@ export function renderChatPanel(root, opts = {}) {
 
   function setStreamingUI(on_) {
     streaming = on_;
+    root.querySelector('.stop-response').hidden=!on_;
     sendBtn.innerHTML = on_ ? icon('stop') : icon('send');
     sendBtn.classList.toggle('stopping', on_);
     sendBtn.setAttribute('aria-label',on_?'Stop response':'Send message');
     sendBtn.title = on_ ? 'Stop generating' : 'Send';
     input.disabled = false;
     clarification?.render();
+    renderTaskCards();
   }
 
   async function send(rawText, forceImage = false) {
     if(attaching){showError('Wait for the image to attach. / انتظر تحميل الصورة.');return;}
     let text = (rawText ?? input.value).trim()||(attachment?'Describe this image. / صف هذه الصورة.':'');
-    if(!streaming&&!forceImage&&!attachment){
+    if(!forceImage&&!attachment){
       const explicit=text.match(/^\/clarify\s+([\s\S]+)$/i);
       if(clarification.handle(explicit?explicit[1]:text,{force:!!explicit})){input.value='';quickMenu.hide();autosize();return;}
     }
+    if(streaming&&text&&!forceImage&&!attachment&&!/^\/(?:ci|workflow)\b/.test(text)){dispatchBackground(text);return;}
     const background=text.match(/^\/(?:background|bg)\s+([\s\S]+)$/i);if(background){dispatchBackground(background[1]);return;}
     if(/^\/workflow\s*$/i.test(text)){if(!streaming){input.value='';openClosedLoop();}return;}
     const command=parseQuickCommand(text);
@@ -694,6 +748,7 @@ export function renderChatPanel(root, opts = {}) {
       if(ciViews.size>=3){const first=ciViews.keys().next().value;ciViews.get(first).cleanup();ciViews.delete(first);}
       const host=document.createElement('div');const view=mountGitHubCI(host,{conversationId:conv.id,confirm:confirmConnectorAction,cancelConfirm:()=>resolveConnectorConfirm(false)});ciViews.set(message.id,{host,...view});renderMessages();scrollBottom(true);return;
     }
+    if(backgroundFirst&&!forceImage&&!attachment&&routeRequest(text,mode)!=='image'&&needsTaskActivity({text,mode,command:!!command})){dispatchBackground(text);return;}
     if(command)text=quickCommandPrompt(command);
     if (!text || streaming) return;
     if (!conv) {
@@ -994,13 +1049,13 @@ export function renderChatPanel(root, opts = {}) {
   const quickMenu=mountQuickCommands({root:root.querySelector('.composer'),input});
   offs.push(()=>quickMenu.cleanup());
   sendBtn.addEventListener('click', () => {
-    if (streaming) controller?.abort();
+    if (streaming&&!input.value.trim()) controller?.abort();
     else send();
   });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      if (!streaming) send();
+      send();
     }
   });
   function autosize() {

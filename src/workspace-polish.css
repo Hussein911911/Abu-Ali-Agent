@@ -367,3 +367,48 @@ html[data-theme] .has-oauth .composer-box .composer-input { background:transpare
 .conn-drawer .conn-guidance { flex-basis:auto; }
 .conn-drawer .conn-card-foot .btn { font-size:11px; padding:7px 10px; }
 .conn-drawer .conn-card-foot .btn-gold { background:var(--panel2); border-color:var(--border2); color:var(--text); box-shadow:none; }
+
+/* Conversation roles use physical edges, independently of the paragraph direction. */
+.has-oauth .messages { direction:ltr; }
+.has-oauth .messages .msg { width:100%; min-width:0; display:flex; direction:ltr; }
+.has-oauth .messages .msg-user { max-width:min(90%,720px); margin-left:auto; margin-right:0; flex-direction:row-reverse; justify-content:flex-start; }
+.has-oauth .messages .msg-assistant { max-width:min(96%,780px); margin-left:0; margin-right:auto; flex-direction:row; justify-content:flex-start; }
+.has-oauth .messages .msg-avatar { display:none; }
+.has-oauth .messages .msg-body { min-width:0; max-width:100%; flex:0 1 auto; }
+.has-oauth .messages .msg-user .msg-body { margin-left:auto; text-align:right; }
+.has-oauth .messages .msg-assistant .msg-body { width:100%; margin-right:auto; }
+.has-oauth .messages .msg-content { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.has-oauth .messages .msg-user .msg-content { text-align:start; }
+.has-oauth .messages .msg-meta { flex-wrap:wrap; }
+.task-strip-actions { display:flex; gap:6px; flex-wrap:wrap; }
+.task-strip-actions button,.task-composer-controls button,.task-result-actions button { border:1px solid var(--border); background:var(--panel2); color:var(--muted); border-radius:8px; padding:5px 8px; font:11px var(--font); cursor:pointer; min-height:30px; max-width:100%; white-space:normal; }
+.task-composer-controls { display:flex; justify-content:space-between; gap:6px; padding:4px 2px 0; }
+.task-composer-controls button { border:0; background:transparent; font-size:10px; min-height:26px; }
+.has-oauth .background-jobs { padding:3px 12px; max-height:32vh; border:0; }
+.task-job-drawer > summary { font-size:11px; color:var(--muted); padding:5px 0; cursor:pointer; }
+.task-job-drawer > p { padding:5px 0; }
+.task-job-items { display:flex; flex-wrap:wrap; gap:5px; }
+.task-alert-options { display:flex; flex-wrap:wrap; gap:10px; font-size:11px; color:var(--muted); margin:8px 0; }
+.task-alert-options label { display:flex; gap:4px; align-items:center; }
+.msg-task { margin:12px 0 6px; padding:10px; border:1px solid var(--border); border-radius:12px; background:var(--panel); min-width:0; direction:rtl; }
+.msg-task strong,.msg-task small { display:block; font-size:12px; line-height:1.7; }
+.msg-task small { font-size:10px; color:var(--muted); }
+.task-result-actions { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
+.clarification-chips { display:grid; grid-template-columns:1fr; gap:8px; }
+.clarification-option-card { border:1px solid var(--border); background:var(--panel); border-radius:12px; padding:4px 10px 9px; }
+.clarification-option-card:has([aria-pressed=true]) { border-color:var(--muted); background:var(--panel2); }
+.clarification-option-card .clarification-chip { width:100%; text-align:start; border:0; background:transparent; padding:6px 0; font-weight:550; }
+.clarification-option-card small { display:block; color:var(--muted); font-size:11px; line-height:1.7; }
+.clarification-inline { display:flex; flex-wrap:wrap; align-items:flex-end; gap:6px; margin:10px 0; }
+.clarification-custom { flex:1 1 180px; min-width:0; max-width:100%; border:1px solid var(--border2); border-radius:10px; padding:9px; background:var(--panel2); color:var(--text); font:16px var(--font); resize:vertical; }
+.clarification-submit { min-height:38px; padding:8px; font-size:12px; }
+.closed-loop-card { position:relative; }
+.workflow-dismiss { position:absolute; left:6px; top:5px; }
+.closed-loop-card > strong { padding-inline-end:24px; }
+@media(max-width:460px) { .has-oauth .messages { padding-inline:12px; } .has-oauth .messages .msg-assistant { max-width:97%; } .task-state-line { padding:2px 12px; max-height:18vh; } }
+.task-state-line { display:flex; align-items:flex-start; flex-wrap:wrap; gap:3px 6px; }
+.task-state-line[hidden] { display:none; }
+.task-state-line > details { flex:1 1 90px; min-width:0; }
+.task-state-line:has(>details[open]) > details { flex-basis:100%; }
+.task-strip-actions { flex:0 1 auto; align-self:center; }
+.task-strip-actions button { font-size:10px; min-height:25px; padding:3px 6px; }

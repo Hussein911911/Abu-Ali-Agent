@@ -236,7 +236,7 @@ check('no error banner after success', doc.querySelector('.builder-chat .chat-er
 check('assistant message kept full response', store.state.messages.some((m) => m.content.includes('All done')));
 check('chat bubble shows artifact card, no raw code dump', !!doc.querySelector('.builder-chat .artifact-card[data-file="index.html"]') && !doc.querySelector('.builder-chat .md-codeblock pre'));
 check('build status chip shows complete', [...doc.querySelectorAll('.build-status')].some((el) => !el.hidden && el.className.includes('bs-ok')));
-check('build result remains scannable in chat action card',!doc.querySelector('.workspace-action-card').hidden&&doc.querySelector('.workspace-action-card').dataset.status==='complete'&&doc.querySelector('.workspace-action-label').textContent.includes('Build complete'));
+check('completed build action card clears the composer region',doc.querySelector('.workspace-action-card').hidden&&doc.querySelector('.workspace-action-card').dataset.status==='complete'&&doc.querySelector('.workspace-action-label').textContent.includes('Build complete'));
 store.emit('build-status',{projectId:'unrelated-project',status:'error'});
 check('action status ignores unrelated project events',doc.querySelector('.workspace-action-card').dataset.status==='complete');
 check('file cards expose ready state and named inspection group',doc.querySelector('.artifact-card').dataset.status==='ready'&&doc.querySelector('.artifact-card').getAttribute('role')==='group');
@@ -629,13 +629,15 @@ await wait(500);
 check('fallback answered via Gemini after Groq 429', store.state.messages.some((m) => m.conversation_id === autoConv.id && m.content.includes('المحرك البديل')));
 check('no error banner after successful fallback', doc.querySelector('.chat-main .chat-error').hidden === true);
 
+// Explicit direct mode retains the local project-building path.
 // Chat-mode code tool: creates a project, saves artifacts, offers Preview/Code cards.
 fetchHandler = async (u) => {
   if (u.includes('api.groq.com') && u.includes('chat/completions')) return sseResponse(['build brief: a portfolio page']); // planning
   if (u.includes('generativelanguage.googleapis.com')) return sseGemini(['```html\n<!doctype html><html><body><h1>Agent Portfolio</h1></body></html>\n```']);
   return null;
 };
-// Exercise the existing direct code path; ambiguous requests now discover requirements first.
+// Exercise the explicitly selected direct code path; queued tasks never auto-apply.
+if(doc.querySelector('.task-mode-toggle')?.getAttribute('aria-pressed')==='true')doc.querySelector('.task-mode-toggle').click();
 cInput.value = 'ابني موقع portfolio شخصي بأفضل تقدير بدون أسئلة';
 cSend.click();
 await wait(600);
@@ -1116,6 +1118,7 @@ fetchHandler = async (u, opts) => {
   if (u.includes('/sendMessage')) { tgSends++; return jsonRes({ ok: true, result: { message_id: tgSends } }); }
   return null;
 };
+if(doc.querySelector('.task-mode-toggle')?.getAttribute('aria-pressed')==='true')doc.querySelector('.task-mode-toggle').click();
 const ccInput = doc.querySelector('.chat-main .composer-input');
 ccInput.value = 'أرسل تنبيه تليكرام: تم النشر بنجاح';
 doc.querySelector('.chat-main .send-btn').click();

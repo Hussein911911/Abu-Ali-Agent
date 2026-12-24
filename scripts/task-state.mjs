@@ -27,7 +27,7 @@ const next=t.taskHandle(c.id,'chat',{fresh:true});t.taskStep(next,'draft','worki
 check('old task callback cannot overwrite a new task',!t.taskStep(draft,'draft','ready')&&t.taskSnapshot(c.id).steps.draft==='working');
 s.setSession({user:{id:'task-owner'},access_token:'fixture-refreshed',expires_at:Date.now()+3600000});
 check('same-owner token refresh retains task progression',t.taskSnapshot(c.id)?.steps.draft==='working');
-t.backgroundTaskState(c.id,['done','running']);
+t.backgroundTaskState(c.id,['completed','running']);
 check('background is explicitly draft-only and cannot promote foreground stages',host.textContent.includes('مسودة مكتملة — لا تطبيق أو نشر')&&t.taskSnapshot(c.id).steps.pr==='pending');
 check('task presentation never mutates or persists conversation execution fields',!('task' in s.getRow('conversations',c.id))&&!JSON.stringify(localStorage).includes('task-state')&&s.state.settings.keys.groq===keyBefore);
 check('unknown enum or missing chat rejected',!t.taskHandle('missing')&&!t.taskStep(next,'deploy','token-or-untrusted-status'));

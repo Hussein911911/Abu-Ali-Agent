@@ -205,12 +205,14 @@ try{
   await page.waitForFunction(n=>document.querySelectorAll('.response-provider').length>n,noteCount);
   assert.equal(await page.evaluate(()=>window.studio.state.projects.length),projectCount);
   await page.waitForFunction(()=>!document.querySelector('.send-btn')?.classList.contains('stopping'));
+  if(await page.locator('.task-mode-toggle').getAttribute('aria-pressed')==='true')await page.locator('.task-mode-toggle').click();
   gatewayLimited=true;const beforeQuota=autoRequests.length;await page.locator('.composer-input').fill('/plan quota test');await page.locator('.send-btn').click();
   await page.waitForFunction(()=>document.querySelector('.chat-error')?.textContent.includes('37'));
   assert.equal(autoRequests.length,beforeQuota+1);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.evaluate(()=>window.AbuAliOAuth.switchWorkspace('primary'));await page.waitForSelector('.composer-input');
   assert.ok(!(await page.evaluate(async()=>{const r=await import('/js/workspace-rules-context.js');return r.workspaceRulesContext();})).includes('MOBILE_WORKSPACE_GUIDELINE'));
-  await page.getByRole('button',{name:'Open navigation',exact:true}).click();
+  const navigation=page.getByRole('button',{name:'Open navigation',exact:true});if(await navigation.count())await navigation.click();
+  await page.locator('.studio-nav-drawer').waitFor({state:'visible'});
   const navText=await page.locator('.studio-nav-drawer').textContent();assert.ok(!navText.includes('Builder')&&!navText.includes('Image Studio')&&!navText.includes('البلد'));
   }
   await page.close();
