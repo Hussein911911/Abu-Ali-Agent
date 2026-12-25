@@ -6,14 +6,25 @@ const root=path.resolve('dist'),policy=fs.readFileSync('public/_headers','utf8')
 await new Promise(r=>server.listen(0,'0.0.0.0',r));let browser;
 try{
  browser=await playwright.launch({executablePath:await chromium.executablePath(),args:[...chromium.args,'--host-resolver-rules=MAP studio.test 127.0.0.1','--no-proxy-server'],headless:true});
- for(const width of [360,390,430]){
+ for(const width of [360,390,430,1440]){
   const page=await browser.newPage({viewport:{width,height:850},hasTouch:true,acceptDownloads:true});let writes=0,reads=0;
-  await page.addInitScript(()=>{localStorage.setItem('abu-ali-studio:session',JSON.stringify({user:{id:'drawer-browser',email:'owner@gmail.com'},access_token:'fixture-jwt',expires_at:Date.now()+3600000}));});
+  await page.addInitScript(()=>{if(window.top!==window)return;localStorage.setItem('abu-ali-studio:session',JSON.stringify({user:{id:'drawer-browser',email:'owner@gmail.com'},access_token:'fixture-jwt',expires_at:Date.now()+3600000}));});
   await page.route('**/api/config',r=>r.fulfill({json:{publicMode:true,supabaseUrl:'https://auth.test',supabaseKey:'sb_publishable_fixture'}}));
   await page.route('https://auth.test/**',r=>r.request().method()==='GET'?r.fulfill({json:[]}):r.fulfill({status:204}));await page.route('**/api/providers/status',r=>r.fulfill({json:{groq:true,gemini:true}}));
   await page.route('**/api/connectors/**',r=>{const u=new URL(r.request().url());if(/prepare|confirm|execute|dispatch/.test(u.pathname))writes++;if(u.pathname.endsWith('/ci')){reads++;return r.fulfill({json:{runs:[{status:'completed',conclusion:'success',commit:'a'.repeat(40)}]}});}if(u.pathname.endsWith('/request')){assert.equal(r.request().postDataJSON().method,'GET');reads++;return r.fulfill({json:[{number:12,draft:true,title:'PRIVATE_RAW_TITLE'}]});}return r.fulfill({json:{connected:false,configured:false}});});
   await page.goto(`http://studio.test:${server.address().port}/`);await page.waitForFunction(()=>!!window.studio&&!!window.AbuAliOAuth);await page.waitForSelector('.composer-input');
   await page.getByRole('button',{name:'Open navigation',exact:true}).click();assert.equal(await page.locator('.workspace-selector').count(),0);assert.equal(await page.locator('.sidebar-new').count(),1);assert.equal(await page.getByLabel('Search conversations').count(),1);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:`/tmp/clean-sidebar-${width}.png`});await page.getByRole('button',{name:'Collapse sidebar'}).click();
+  await page.locator('.workspace-panel-toggle').click();
+  await page.waitForSelector('.artifact-empty:not([hidden])');
+  assert.equal(await page.locator('.artifact-files-section').isVisible(),false);
+  assert.equal(await page.locator('.artifact-actions').isVisible(),false);
+  assert.equal(await page.locator('.chat-artifact-panel iframe').isVisible(),false);
+  assert.equal(await page.locator('.artifact-tabs button').count(),3);
+  assert.equal(reads,0);assert.equal(writes,0);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.screenshot({path:`/tmp/workspace-empty-${width}.png`,animations:'disabled'});
+  await page.locator('.artifact-start').click();assert.equal(await page.locator('.chat-artifact-panel').isHidden(),true);
+  assert.equal(await page.locator('.workspace-panel-toggle').evaluate(el=>el===document.activeElement),true);
   const ids=await page.evaluate(async()=>{const s=await import('/js/store.js'),c=await import('/js/connectors.js');const chat=s.createConversation({title:'Project workspace'}),p=s.createProject('Mobile workspace','<h1>Original</h1>');s.patchRow('conversations',chat.id,{project_id:p.id});s.setUI({conversationId:chat.id});c.saveProfile({legacyConsent:true,type:'github',name:'Repo',config:{oauth:true,authMode:'oauth',repo:'owner/repo',branch:'main'},bindTo:chat.id});window.AbuAliOAuth.openChat(chat.id);return {chat:chat.id,project:p.id};});
   await page.locator('.workspace-panel-toggle').click();await page.waitForSelector('.chat-artifact-panel:not([hidden])');assert.equal(reads,0);assert.equal(writes,0);assert.equal(await page.locator('.chat-artifact-panel iframe').getAttribute('sandbox'),'allow-scripts');
   await page.evaluate(async id=>{const s=await import('/js/store.js');s.patchRow('projects',id,{html:'<h1>Updated</h1>',files:{'styles-with-a-very-long-mobile-friendly-name.css':'body { color: red; }\n/* ghp_abcdefghijklmnop 192.0.2.5 */'}});},ids.project);
@@ -28,5 +39,5 @@ try{
   assert.equal(await page.locator('.artifact-connectors').count(),0);await page.locator('.artifact-close').click();await page.evaluate(()=>window.AbuAliOAuth.newChat());await page.waitForSelector('.chat-empty');assert.equal(await page.locator('.chat-artifact-panel').isHidden(),true);assert.equal(writes,0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   console.log(` ✓ ${width}px: chat-only sidebar, changed files/stats, safe code/diff viewer, explicit PR/check reads, scoped connector entry, workspace invalidation, zero overflow/writes`);await page.close();
  }
- console.log('PROJECT DRAWER BROWSER PASSED: 3 mobile viewports');
+ console.log('PROJECT DRAWER BROWSER PASSED: 3 mobile + 1 desktop viewports');
 }finally{await browser?.close();server.closeAllConnections();await new Promise(r=>server.close(r));}

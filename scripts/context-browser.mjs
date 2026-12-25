@@ -37,21 +37,22 @@ try{
   await page.evaluate(()=>window.AbuAliOAuth.openChat('thread'));
   await page.locator('img.md-img').evaluate(image=>image.decode());
   await page.evaluate(()=>window.AbuAliOAuth.connectors());
-  await page.waitForSelector('.conn-live-status');
-  assert.ok((await page.locator('.conn-live-status').first().textContent()).includes('غير مرتبط'));
+  await page.locator('.conn-unified').first().waitFor();
+  assert.ok((await page.locator('[data-type="github"] .conn-enable-state').textContent()).includes('متوقف'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.locator('.modal-close').click();await page.waitForSelector('.modal-overlay',{state:'detached'});
   await page.route('**/api/connectors/github/status*',route=>route.fulfill({json:{configured:true,connected:true,guardReady:true,repositories:['fixture/mobile-repo']}}));
   await page.evaluate(()=>{window.AbuAliOAuth.link('github',{repository:'fixture/mobile-repo',name:'Mobile repository'},'thread');window.AbuAliOAuth.connectors();});
-  await page.waitForFunction(()=>document.querySelector('.conn-live-status')?.textContent.includes('متصل؛ الكتابة بعد تأكيد'));
-  assert.ok((await page.locator('.conn-live-status').first().textContent()).includes('fixture/mobile-repo'));
+  await page.locator('[data-type="github"]').waitFor();assert.equal(await page.locator('[data-type="github"]').getByRole('switch').isChecked(),true);
+  assert.ok((await page.locator('[data-type="github"] .conn-linked-target').textContent()).includes('fixture/mobile-repo'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.locator('.modal-close').click();await page.waitForSelector('.modal-overlay',{state:'detached'});
-  await page.route('**/api/connectors/github/status*',route=>route.fulfill({json:{configured:true,connected:true,guardReady:false,guardMode:'pages-hmac-studio-replay',repositories:['fixture/mobile-repo']}}));
-  await page.evaluate(()=>window.AbuAliOAuth.connectors());
-  await page.waitForFunction(()=>document.querySelector('.conn-live-status')?.textContent.includes('سجل التأكيد'));
+  await page.route('**/api/connectors/github/status*',route=>route.fulfill({json:{configured:true,connected:true,guardReady:false,repositories:['fixture/mobile-repo']}}));
+  await page.evaluate(()=>window.AbuAliOAuth.connectors());await page.locator('.conn-footnote').waitFor();
+  // A local enable switch is not proof of authorization or readiness to write.
+  assert.ok((await page.locator('.conn-footnote').textContent()).includes('بتأكيد مستقل'));
+  assert.ok(!(await page.locator('.conn-drawer').textContent()).includes('متصل؛ الكتابة بعد تأكيد'));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  assert.ok(!(await page.locator('.conn-live-status').first().textContent()).includes('CONNECTOR_GUARD'));
   await page.locator('.modal-close').click();await page.waitForSelector('.modal-overlay',{state:'detached'});
 
   await page.waitForSelector('.modal-overlay',{state:'detached'});
