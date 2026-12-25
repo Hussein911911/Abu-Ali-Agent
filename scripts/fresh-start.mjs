@@ -45,7 +45,7 @@ if(!scenario){
     assert.ok(RESPONSE_STYLE.includes('exact-format outputs')&&BUILD_SYSTEM.includes('1–3 short sentences'));
     assert.ok(writes.every(url=>url.startsWith('https://auth.test/rest/v1/settings')),'startup may sync only owner workspace metadata, never create projects/chats or dispatch writes');
     if(scenario==='signed-out'){
-      assert.equal(document.querySelector('#view').dataset.view,'settings','existing public sign-in gate retained');
+      assert.equal(document.querySelector('#view').dataset.view,'chat','signed-out users start in chat; account entry lives in sidebar');
       assert.equal(store.state.session,null);
       assert.ok(!document.querySelector('.msg'));
       assert.equal(JSON.parse(localStorage.getItem(partition)).projects[0].id,'saved-project','guest cache not deleted');

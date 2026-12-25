@@ -39,7 +39,7 @@ function keyCard(id) {
     </div>`;
 }
 
-export function renderSettingsView(root) {
+export function renderSettingsView(root, {accountOnly=false} = {}) {
   const s = state.settings;
   const sess = state.session;
   const deployedSupabase = sb.sbConfig();
@@ -49,7 +49,7 @@ export function renderSettingsView(root) {
     <div class="settings-view concise-settings">
 
       <section class="card settings-card">
-        <h2>${icon('bolt')} AI preferences</h2>
+        <h2>${icon('bolt')} الذكاء الاصطناعي</h2>
         <button class="btn btn-ghost btn-sm refresh-providers" hidden>Refresh Server Status</button>
         <p class="card-sub">Use Cloudflare server providers without entering a browser key. A personal key is optional and overrides the server default for your requests. Legacy personal keys require explicit device-storage consent and are never synced.</p>
         <div class="providers-grid" hidden inert>${Object.keys(PROVIDERS).map(keyCard).join('')}</div>
@@ -71,14 +71,14 @@ export function renderSettingsView(root) {
           </div>
         </div>
         <div class="settings-toggles">
-          <label class="toggle-row"><span>Auto-fix preview errors <small dir="rtl">إصلاح المعاينة تلقائياً</small></span><input type="checkbox" class="tg-autofix" ${s.agent?.autoFixPreview ? 'checked' : ''}><i class="switch"></i></label>
+          <label class="toggle-row"><span>إصلاح أخطاء المعاينة <small>محاولات إصلاح محلية تلقائية؛ مو نشر للمشروع.</small></span><input type="checkbox" class="tg-autofix" ${s.agent?.autoFixPreview ? 'checked' : ''}><i class="switch"></i></label>
         </div>
         <p class="card-note">أبو علي يستخدم أدوات تلقائياً: تعديل موضعي للكود، إصلاح أخطاء المعاينة، قراءة الروابط، ذاكرة دائمة، GitHub، وتحويل الصور إلى واجهات — Groq يختار الأداة المناسبة.</p>
       </section>
 
       <section class="card settings-card auth-card">
         <div class="auth-brand">${LOGO_SVG}<span>ABU ALI STUDIO</span></div><h1>أهلاً بيك، خلّ نبني شي مميز.</h1><p class="auth-subtitle">Your ideas. An intelligent workspace.<br>مساحتك الذكية للمحادثة والبناء</p>
-        <h2>${icon('cloud')} Account &amp; Sync</h2>
+        <h2>${icon('cloud')} الحساب والمزامنة</h2>
         <p class="card-sub">${runtime.publicMode ? 'Cloudflare manages the project URL and public key. Saved device/account settings cannot override them. ' : ''}Your projects, chats, images and settings sync automatically to your own Supabase project (<code>hqrprutdylqjjhceprxk</code>). Sign in once — everything else is automatic.</p>
         <div class="settings-grid-2">
           <label class="field"><span class="field-label">Project URL</span>
@@ -98,7 +98,7 @@ export function renderSettingsView(root) {
         </div>
         <div id="auth-feedback" class="auth-feedback" role="alert" aria-live="polite"></div><div class="sb-status settings-status"></div>
         <div class="settings-toggles">
-          <label class="toggle-row"><span>Auto-sync changes</span><input type="checkbox" class="tg-sync" ${s.sync.enabled ? 'checked' : ''}><i class="switch"></i></label>
+          <label class="toggle-row"><span>مزامنة التغييرات تلقائياً</span><input type="checkbox" class="tg-sync" ${s.sync.enabled ? 'checked' : ''}><i class="switch"></i></label>
           <label class="toggle-row"><span>Sync API keys across my devices <small>(stored in your private, RLS-protected row)</small></span><input type="checkbox" class="tg-keys" ${s.sync.syncKeys ? 'checked' : ''}><i class="switch"></i></label>
         </div>
         <p class="card-note">First time? Tap <b>Create account</b> — email confirmation is already disabled on your project, so it works instantly. Your data is protected by row-level security: only your account can read it.</p>
@@ -166,7 +166,7 @@ export function renderSettingsView(root) {
 
   const authCard=root.querySelector('.auth-card');
   const settingsView=root.querySelector('.settings-view');
-  if (!sess) {settingsView.classList.add('signed-out');settingsView.prepend(authCard);}
+  if (!sess && accountOnly) settingsView.classList.add('signed-out');
   const configFields=authCard.querySelector('.settings-grid-2');
   const advanced=document.createElement('details');advanced.className='advanced-connection';advanced.innerHTML='<summary>الربط اليدوي المتقدم</summary>';
   [...configFields.children].slice(0,2).forEach(el=>advanced.append(el));authCard.append(advanced);
@@ -195,17 +195,27 @@ export function renderSettingsView(root) {
   const imageCard=root.querySelector('.img-default-model').closest('section');
   const imageAdvanced=document.createElement('details');imageAdvanced.className='advanced-connection';imageAdvanced.innerHTML='<summary>Advanced image options</summary>';
   ['.img-endpoint','.img-key'].forEach(selector=>imageAdvanced.append(root.querySelector(selector).closest('.field')));imageCard.append(imageAdvanced);
-  const backupCard=root.querySelector('.data-export').closest('section');imageCard.append(backupCard.querySelector('.settings-actions'));backupCard.remove();
+  const backupCard=root.querySelector('.data-export').closest('section');
+  backupCard.querySelector('h2').innerHTML=icon('folder')+' البيانات والنسخ الاحتياطي';
+  backupCard.querySelector('h2').insertAdjacentHTML('afterend','<p class="settings-section-description" dir="rtl">صدّر نسخة أو استورد نسخة سابقة. مسح البيانات المحلية ما يحذف بيانات السحابة.</p>');
+  const danger=document.createElement('details');danger.className='settings-danger';danger.innerHTML='<summary>إدارة بيانات هذا الجهاز</summary>';danger.append(root.querySelector('.data-clear'));backupCard.append(danger);
+  imageCard.querySelector('h2').innerHTML=icon('image')+' تفضيلات الصور';
   const appearance=document.createElement('section');appearance.className='card settings-card appearance-card';
-  appearance.innerHTML='<h2>Appearance · المظهر</h2><div class="theme-choices" role="group" aria-label="Color theme"><button class="btn" data-theme-choice="dark">Dark · داكن</button><button class="btn" data-theme-choice="light">Light · فاتح</button></div><button class="btn back-to-chat">العودة للدردشة</button>';
+  appearance.innerHTML='<h2>المظهر</h2><div class="theme-choices" role="group" aria-label="Color theme"><button class="btn" data-theme-choice="dark">Dark · داكن</button><button class="btn" data-theme-choice="light">Light · فاتح</button></div><button class="btn back-to-chat">العودة للدردشة</button>';
   settingsView.prepend(appearance);
-  const heading=document.createElement('header');heading.className='settings-page-heading';heading.innerHTML='<span class="studio-kicker">YOUR STUDIO</span><h1>على طريقتك</h1><p>المظهر والحساب والتفضيلات · الإعدادات المتقدمة تبقى اختيارية.</p>';settingsView.prepend(heading);
+  const heading=document.createElement('header');heading.className='settings-page-heading';heading.innerHTML='<span class="studio-kicker">PREFERENCES</span><h1>إعداداتك، على طريقتك</h1><p>المظهر وتفضيلات العمل، بمكان واحد. حسابك بأسفل قائمة المحادثات.</p>';settingsView.prepend(heading);
   const themeButtons=appearance.querySelectorAll('[data-theme-choice]');
   const updateTheme=()=>themeButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.themeChoice===currentTheme())));
   themeButtons.forEach(b=>b.onclick=()=>{setTheme(b.dataset.themeChoice);updateTheme();});updateTheme();
   appearance.querySelector('.back-to-chat').onclick=()=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));
-  const extras=document.createElement('details');extras.className='settings-extras';extras.innerHTML='<summary>More preferences & backup · خيارات إضافية</summary>';
-  settingsView.append(extras);extras.append(githubCard,imageCard,root.querySelector('.about-card'));
+  const extras=document.createElement('details');extras.className='settings-extras';extras.innerHTML='<summary>إعدادات متقدمة · Advanced</summary>';
+  settingsView.append(extras);extras.append(githubCard,root.querySelector('.about-card'),root.querySelector('.migration-panel'));
+  settingsView.insertBefore(imageCard,extras);settingsView.insertBefore(backupCard,extras);
+  const aiCard=root.querySelector('.tg-autofix').closest('section');
+  const aiAdvanced=document.createElement('details');aiAdvanced.className='advanced-connection';aiAdvanced.innerHTML='<summary>تفضيلات المسارات القديمة · Advanced AI</summary>';
+  aiAdvanced.append(root.querySelector('.default-provider').closest('.settings-row'));aiCard.append(aiAdvanced);
+  aiCard.querySelector('h2').insertAdjacentHTML('afterend','<p class="settings-section-description" dir="rtl">المحادثات الجديدة تبدأ بوضع Auto. تختار وضع المحادثة من داخلها.</p>');
+  connectorGroup.querySelector('h2').textContent='اتصالات المحادثة';
   // No duplicate OAuth CTA: connection status cards own Connect/Switch actions.
 
 
@@ -427,6 +437,19 @@ export function renderSettingsView(root) {
       location.reload();
     }
   });
+
+  // One shared account implementation, but separate user-facing destinations.
+  // Hidden sections stay inert so legacy handlers retain their scoped references.
+  settingsView.classList.toggle('account-view',accountOnly);
+  for(const section of settingsView.children){
+    const visible=section===heading || (accountOnly?section===authCard:section!==authCard);
+    if(!visible){section.hidden=true;section.setAttribute('inert','');}
+  }
+  if(accountOnly){
+    heading.innerHTML='<span class="studio-kicker">YOUR ACCOUNT</span><h1>حسابك ومساحتك</h1><p>تسجيل الدخول والمزامنة وإدارة الحساب.</p><button class="btn account-back">العودة للدردشة</button>';
+    heading.querySelector('.account-back').onclick=()=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));
+    authCard.querySelector('h2').insertAdjacentHTML('afterend','<p class="settings-section-description" dir="rtl">سجّل دخولك لمزامنة محادثاتك ومشاريعك. إعدادات ربط الموقع يديرها مسؤول النشر.</p>');
+  }
 
   return () => offs.forEach((off) => off());
 }

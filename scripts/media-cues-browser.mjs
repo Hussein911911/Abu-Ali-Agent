@@ -92,7 +92,7 @@ try{
   await page.locator('.studio-menu-toggle').click();
   assert.equal(await page.locator('.sidebar-views').count(),0);assert.equal(await page.locator('.sidebar-new svg').count(),1);assert.equal(await page.locator('.sidebar-account svg').count(),1);
   assert.equal(await page.locator('.studio-nav-drawer').evaluate(el=>el.scrollWidth>el.clientWidth),false);
-  await page.locator('.sidebar-account svg').dispatchEvent('click');
+  await page.locator('.sidebar-account svg').dispatchEvent('click');await page.locator('.sidebar-account-menu button').nth(1).click();
   assert.equal(await page.evaluate(()=>window.chromeNavigate),'settings');await page.locator('.studio-nav-drawer').waitFor({state:'detached'});
   console.log(`  ✓ Chromium ${width}px: real Chat/Gallery icons, compact badge, unchanged skin/spacing, no control overflow, nested clicks, collapsed/expanded prompt, exact prompt copy/regeneration, single-row mobile actions, viewer download and React navigation`);
   await page.close();
