@@ -240,7 +240,8 @@ const timeoutSignal = (ms) =>
  * A watchdog aborts stalled requests (no first token / no tokens for a while)
  * so the UI never hangs: timeouts surface as clear, actionable errors.
  */
-export async function streamChat({ provider, model, system, messages, signal, onToken }) {
+export const INTERACTIVE_STREAM = Object.freeze({firstTokenMs:8000,idleMs:20000,maxTokens:768});
+export async function streamChat({ provider, model, system, messages, signal, onToken, latency='default' }) {
   const epoch=sessionEpoch,rules=workspaceRulesContext();
   await ensureProviderAccess();
   if(epoch!==sessionEpoch||signal?.aborted)throw new DOMException('Stopped','AbortError');
@@ -262,14 +263,16 @@ export async function streamChat({ provider, model, system, messages, signal, on
     if (signal.aborted) wd.abort();
     else signal.addEventListener('abort', onExternalAbort, { once: true });
   }
-  arm(FIRST_TOKEN_TIMEOUT);
-  const wrappedToken = (t) => { arm(IDLE_TIMEOUT); onToken?.(t); };
+  const interactive=latency==='interactive';
+  const maxTokens=interactive?INTERACTIVE_STREAM.maxTokens:4096;
+  arm(interactive?INTERACTIVE_STREAM.firstTokenMs:FIRST_TOKEN_TIMEOUT);
+  const wrappedToken = (t) => { arm(interactive?INTERACTIVE_STREAM.idleMs:IDLE_TIMEOUT); onToken?.(t); };
 
   try {
     if (provider === 'gemini') {
-      return await streamGemini({ key, model, system, messages, signal: wd.signal, onToken: wrappedToken });
+      return await streamGemini({ key, model, system, messages, maxTokens, signal: wd.signal, onToken: wrappedToken });
     }
-    return await streamOpenAICompatible({ provider, key, model, system, messages, signal: wd.signal, onToken: wrappedToken });
+    return await streamOpenAICompatible({ provider, key, model, system, messages, maxTokens, signal: wd.signal, onToken: wrappedToken });
   } catch (err) {
     if (timedOut) {
       const e = new Error(`${p.label} timed out — the model stopped responding. Try again, or switch to another model.`);
@@ -310,7 +313,7 @@ async function readSSE(res, onData) {
   }
 }
 
-async function streamOpenAICompatible({ provider, key, model, system, messages, signal, onToken }) {
+async function streamOpenAICompatible({ provider, key, model, system, messages, maxTokens, signal, onToken }) {
   const p = PROVIDERS[provider];
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
   if (provider === 'openrouter') {
@@ -323,6 +326,7 @@ async function streamOpenAICompatible({ provider, key, model, system, messages, 
     signal,
     body: JSON.stringify({
       model,
+      max_tokens:maxTokens,
       stream: true,
       messages: [{ role: 'system', content: system }, ...messages],
     }),
@@ -343,7 +347,7 @@ async function streamOpenAICompatible({ provider, key, model, system, messages, 
   return { text: full, finishReason };
 }
 
-async function streamGemini({ key, model, system, messages, signal, onToken }) {
+async function streamGemini({ key, model, system, messages, maxTokens, signal, onToken }) {
   const url = `${PROVIDERS.gemini.base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
   const contents = [];
   for (const m of messages) {
@@ -367,7 +371,7 @@ async function streamGemini({ key, model, system, messages, signal, onToken }) {
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents,
-      generationConfig: { temperature: 0.7 },
+      generationConfig: { temperature: 0.7, maxOutputTokens:maxTokens },
     }),
   });
   if (!res.ok) throw await apiError(res);

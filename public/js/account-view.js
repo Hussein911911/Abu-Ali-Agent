@@ -5,7 +5,7 @@ import {icon} from './icons.js';
 import {toast} from './ui.js';
 import * as sb from './supabase.js';
 
-export function renderAccountView(root){
+export function renderAccountView(root,{mode='signin'}={}){
  let active=true,busy=false;
  const navigate=()=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));
  root.innerHTML=`<div class="settings-view concise-settings account-view">
@@ -43,8 +43,9 @@ export function renderAccountView(root){
   finally{busy=false;if(active)form.querySelectorAll('button').forEach(b=>b.disabled=false);}
  };
  root.querySelector('.account-back').onclick=navigate;
- form.onsubmit=e=>{e.preventDefault();void auth('signin');};
- root.querySelector('.sb-signup').onclick=()=>void auth('signup');
+ form.onsubmit=e=>{e.preventDefault();void auth(mode==='signup'?'signup':'signin');};
+ root.querySelector('.sb-signup').onclick=()=>void auth(mode==='signup'?'signin':'signup');
+ if(mode==='signup'){root.querySelector('.sb-signin').textContent='إنشاء حساب';root.querySelector('.sb-signup').textContent='عندي حساب · تسجيل الدخول';pass.autocomplete='new-password';}
  root.querySelector('.password-toggle').onclick=e=>{const show=pass.type==='password';pass.type=show?'text':'password';e.currentTarget.textContent=show?'إخفاء':'إظهار';e.currentTarget.setAttribute('aria-pressed',String(show));};
  signout.onclick=async()=>{signout.disabled=true;try{await sb.signOut();if(active)render();}catch(err){if(active)toast(safeError(err),'error');}finally{if(active)signout.disabled=false;}};
  const off=on('session',render);render();

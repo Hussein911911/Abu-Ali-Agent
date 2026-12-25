@@ -1,3 +1,5 @@
+import {runtime} from './security.js';
+import {openGuestAuth} from './guest-auth.js';
 import {paintLoading} from './loading-ui.js';
 import {taskHandle,taskStep,mountTaskState,taskSnapshot} from './task-state.js';
 import {freshChatWorkspace,openChatWorkspace,chatHistory,activeWorkspaceId} from './store.js';
@@ -299,6 +301,7 @@ export function renderChatPanel(root, opts = {}) {
   const reopenWorkflow=()=>{if(closedLoop)closedLoop.reopen();else openClosedLoop();};
   window.addEventListener('studio:reopen-workflow',reopenWorkflow);offs.push(()=>window.removeEventListener('studio:reopen-workflow',reopenWorkflow));
   function dispatchBackground(raw=input.value){
+    if(runtime.publicMode&&!state.session?.user?.id){if(String(raw||'').trim())openGuestAuth({text:String(raw)});return;}
     if(attachment||attaching){showError('أبو علي: إرسال الصور بالخلفية غير متاح؛ استخدم الإرسال العادي.');return;}
     const text=String(raw||'').trim();if(!text){toast('أبو علي: اكتب المهمة أولاً ثم اضغط إرسال بالخلفية.','warn');return;}
     if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}
@@ -753,6 +756,7 @@ export function renderChatPanel(root, opts = {}) {
   async function send(rawText, forceImage = false) {
     if(attaching){showError('Wait for the image to attach. / انتظر تحميل الصورة.');return;}
     let text = (rawText ?? input.value).trim()||(attachment?'Describe this image. / صف هذه الصورة.':'');
+    if(runtime.publicMode&&!state.session?.user?.id){if(text){input.value=text;autosize();openGuestAuth({text});}return;}
     if(!forceImage&&!attachment){
       const explicit=text.match(/^\/clarify\s+([\s\S]+)$/i);
       if(clarification.handle(explicit?explicit[1]:text,{force:!!explicit})){input.value='';quickMenu.hide();autosize();return;}
