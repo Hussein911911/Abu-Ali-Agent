@@ -1,3 +1,5 @@
+import {workspaceRulesContext} from './workspace-rules-context.js';
+import {greetingReply} from './conversation-intent.js';
 import {runtime} from './security.js';
 import {openGuestAuth} from './guest-auth.js';
 import {paintLoading} from './loading-ui.js';
@@ -792,6 +794,10 @@ export function renderChatPanel(root, opts = {}) {
     hideWarn();
     const sentImage=forceImage?null:attachment;
     addMessage(conv.id, 'user', text+(sentImage?`\n\n![Attached image](${sentImage})`:''));
+    // Exact Auto courtesy turns need no network, tool planning or typing delay.
+    // Mixed requests, attachments, build mode and manual models always use their path.
+    const courtesy=mode==='chat'&&!workspaceRulesContext()&&!sentImage&&!forceImage&&!command&&currentProviderModel().provider===AUTO?greetingReply(text):null;
+    if(courtesy){addMessage(conv.id,'assistant',courtesy);renderMessages();scrollBottom(true);return;}
     const assistant = addMessage(conv.id, 'assistant', '');
     foregroundActivityId=null;
     renderMessages();

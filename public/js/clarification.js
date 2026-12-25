@@ -1,3 +1,4 @@
+import {greetingReply,simpleInquiry} from './conversation-intent.js';
 import {taskHandle,taskStep} from './task-state.js';
 import {state,sessionEpoch,activeWorkspaceId,getRow,addMessage,on} from './store.js';
 import {activeProfiles,redactSecrets} from './connectors.js';
@@ -8,7 +9,12 @@ const normalize=value=>String(value||'').normalize('NFKC').replace(/[\u064B-\u06
 export function clarificationKind(value,{force=false}={}){
  const text=normalize(value).trim();
  if(!text||text.startsWith('/')||/(?:بدون اسئله|بدون اسئلة|لا تسال|بافضل تقدير|best (?:judg?ment|estimate)|no questions)/i.test(text))return null;
+ if(greetingReply(text)&&!force)return null;
  const decision=/trade.?offs?|which .*better|compare .*options|ايهما|أيهما|المفاضله|المفاضلة|مقارنة بدائل/i.test(text);
+ if(simpleInquiry(text)&&!force&&!decision)return null;
+ const taskRequest=/(?:سوي|ابني|انشئ|صمم|طور|اضف|اريد.*(?:موقع|تطبيق|متجر)|build|create|make|design|implement)/i.test(text);
+ const majorChoice=/(?:دفع|مدفوعات|تسجيل دخول|صلاحيات|قاعدة بيانات|متعدد المستخدمين|ما اعرف|مو متاكد|اختار انت|payments?|checkout|authentication|multi.tenant|database|not sure|you choose)/i.test(text);
+ if(!force&&taskRequest&&majorChoice&&!/```|TypeError|ReferenceError|SyntaxError|\.(?:js|ts|tsx|css|html):\d+/i.test(text))return 'scope';
  if(!force&&!decision&&(text.length>180||text.split(/\s+/).length>24||/```|\b(?:HTTP\s*\d{3}|TypeError|ReferenceError|SyntaxError)\b|\.(?:js|ts|tsx|css|html):\d+/i.test(text)))return null;
  if(/(?:خلل|عطل|ما يشتغل|لا يعمل|خطا|bug|broken|crash|fix.*error)/i.test(text))return 'bug';
  if(/(?:معماري|معماريه|معمارية|بنيه النظام|بنية النظام|architecture|architectural|system design)/i.test(text))return 'architecture';
@@ -18,6 +24,11 @@ export function clarificationKind(value,{force=false}={}){
 }
 function questions(kind,answers){
  const first=answers[0]?.choice;
+ if(kind==='scope')return [
+  {text:'قبل لا نبدي، شنو نطاق النسخة اللي تريدها؟',options:['واجهة تجريبية أولاً','نظام ببيانات حقيقية','خطة ومقارنة قبل التنفيذ']},
+  first===1?{text:'شنو وضع خدمات البيانات والدخول عندك؟',options:['عندي خدمات مربوطة','أحتاج مقارنة الخدمات','ما محدد بعد']}: {text:'شنو أهم شي نتحقق منه بأول نسخة؟',options:['تجربة المستخدم','متطلبات البيانات والأمان','الكلفة وحدود الخدمات']},
+  {text:'شنو تحب أجهّز قبل أي تنفيذ؟',options:['ملخّص نطاق مقترح','خطة مراحل ومخاطر','مقارنة بديلين']},
+ ];
  if(kind==='design')return [
   {text:'شنو نوع الواجهة اللي تحتاجها؟',options:['صفحة تعريفية','متجر بسيط','لوحة تحكم']},
   first===1?{text:'شنو أولوية المتجر بأول نسخة؟',options:['عرض المنتجات','تجربة سلة تجريبية','دليل منتجات وتواصل']}:first===2?{text:'شنو أهم شغل بلوحة التحكم؟',options:['تقارير وبيانات','إدارة مهام','مراقبة الحالة']}: {text:'شنو أهم نتيجة تريدها من الواجهة؟',options:['تعريف بالخدمة','حجوزات وطلبات','عرض أعمال']},
@@ -40,6 +51,12 @@ function questions(kind,answers){
  ];
 }
 
+function recommendedChoice(q,request){
+ const cost=/مجاني|ميزانية|كلفة|budget|cost/i.test(request);
+ const index=cost?q.options.findIndex(option=>/كلفة|مجاني|ميزانية/.test(option)):-1;
+ return index<0?0:index;
+}
+
 function tradeoff(label,index){
  if(/بساطة|هادئ|مجاني|نموذج|تعريف/.test(label))return 'أسرع وأقل كلفة؛ نؤجل التفاصيل المتقدمة.';
  if(/توسع|متزامنين|بيانات كثيرة|تقارير/.test(label))return 'أفضل للنمو؛ يحتاج تصميماً واختبارات أكثر.';
@@ -57,7 +74,8 @@ export function mountClarification({messages,conversation,ensureConversation,dra
  function add(role,text){return addMessage(flow.conversationId,role,text);}
  function question(){
   const index=flow.answers.length,q=questions(flow.kind,flow.answers)[index];
-  const message=add('assistant',`أبو علي: ${q.text}\n\nسؤال ${index+1} من 3 · اختار بطاقة، أو اكتب جواباً مخصصاً بالأسفل. الخيارات ما تنفّذ أي إجراء خارجي.`);
+  const suggested=recommendedChoice(q,flow.request);
+  const message=add('assistant',`أبو علي: ${q.text}\n\nاقتراحي: «${q.options[suggested]}» كبداية؛ نثبت النطاق أولاً ونوسّعه حسب اختيارك. هذا اقتراح مو قرار عنك.\n\nسؤال ${index+1} من 3 · اختار بطاقة، أو اكتب جواباً مخصصاً بالأسفل. الخيارات ما تنفّذ أي إجراء خارجي.`);
   controls.set(message.id,{type:'question',owner:flow,index,q,active:true,selected:null});redraw();
  }
  function context(){return 'المهمة الأصلية: '+flow.request+'\n'+flow.answers.map(a=>a.question+' '+a.text).join('\n');}
@@ -83,7 +101,7 @@ export function mountClarification({messages,conversation,ensureConversation,dra
    const group=document.createElement('div');group.className='clarification-chips';group.dir='rtl';group.setAttribute('role','group');group.setAttribute('aria-label',entry.type==='question'?'خيارات حوار التوضيح':'متابعة الخطة المتفق عليها');
    const button=(label,run,disabled=false)=>{const b=document.createElement('button');b.type='button';b.className='clarification-chip';b.textContent=label;b.disabled=disabled||!canInteract();b.onclick=()=>{if(canInteract()&&valid()&&entry.owner===flow&&entry.active)run();};group.append(b);return b;};
    if(entry.type==='question'){
-    entry.q.options.forEach((option,index)=>{const item=document.createElement('div');item.className='clarification-option-card';const b=button(option,()=>answer(entry,option,index),!entry.active);b.setAttribute('aria-pressed',String(entry.selected===index));const note=document.createElement('small');note.textContent=tradeoff(option,index);item.append(b,note);group.append(item);});
+    entry.q.options.forEach((option,index)=>{const item=document.createElement('div');item.className='clarification-option-card';const b=button(option,()=>answer(entry,option,index),!entry.active);b.setAttribute('aria-pressed',String(entry.selected===index));const note=document.createElement('small');const suggested=index===recommendedChoice(entry.q,flow.request);if(suggested)item.dataset.recommended='true';note.textContent=(suggested?'مقترح كبداية · ':'')+tradeoff(option,index);item.append(b,note);group.append(item);});
     button('جواب مخصص',()=>{flow.custom=true;flow.customEntry=entry;render();host.querySelector('.clarification-custom')?.focus();},!entry.active);
     button('Skip · تخطي',()=>skip(entry),!entry.active).classList.add('clarification-skip');
    }else{
