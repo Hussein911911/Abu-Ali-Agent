@@ -45,7 +45,8 @@
     "test:task-state": "node scripts/task-state.mjs",
     "test:project-snapshot": "node scripts/project-snapshot.mjs",
     "test:security-boundaries": "node scripts/security-boundaries.mjs",
-    "test:mediator-routing": "node scripts/mediator-routing.mjs"
+    "test:mediator-routing": "node scripts/mediator-routing.mjs",
+    "test:conversation-intent": "node scripts/conversation-intent.mjs"
   },
   "engines": {
     "node": ">=18"

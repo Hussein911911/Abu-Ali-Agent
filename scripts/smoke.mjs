@@ -595,7 +595,7 @@ check('simple turn has no heavy status on send', statusHidden() === true);
 await wait(220);
 check('simple turn keeps status quiet while streaming', statusHidden() === true);
 await wait(600);
-check('auto chat answered via Groq', store.state.messages.some((m) => m.conversation_id === autoConv.id && m.content.includes('أنا أبو علي')));
+check('exact Auto greeting uses local courtesy without model delay', store.state.messages.some((m) => m.conversation_id === autoConv.id && m.content==='أبو علي: هلا بيك، شنو تحب نسوي اليوم؟'));
 check('status cleared when done', statusHidden() === true);
 check('assistant bubble labeled أبو علي', !!doc.querySelector('.chat-main .msg-agent'));
 
