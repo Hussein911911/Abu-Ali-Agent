@@ -196,7 +196,7 @@ check('account logout cannot replace deployment configuration',sbConfig().key===
 store.setSettings({supabase:{url:'https://synced.supabase.co',anonKey:'old-synced-key'}},{legacyConsent:true});
 check('synced settings cannot replace deployment configuration',sbConfig().url==='https://deployed.supabase.co');
 const settingsCleanup=renderSettingsView(root);
-check('Settings displays deployment values read-only',root.querySelector('.sb-url').value==='https://deployed.supabase.co' && root.querySelector('.sb-key').readOnly);
+check('Settings does not render deployment credentials or sync controls',!root.querySelector('.sb-url,.sb-key,.sb-sync,.tg-keys,.tg-sync'));
 settingsCleanup();root.replaceChildren();
 setServerConfig({supabaseUrl:'https://deployed.supabase.co',supabaseKey:'sb_secret_never-public'});
 check('runtime rejects secret Supabase keys without falling back to device key',sbConfig().key==='');
