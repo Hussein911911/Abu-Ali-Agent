@@ -1210,19 +1210,22 @@ check('eye button only displays last four characters', securedProvider.querySele
 check('provider setup is hidden and inert in concise settings',settingsSecurityRoot.querySelector('.providers-grid').hidden&&settingsSecurityRoot.querySelector('.providers-grid').hasAttribute('inert')&&settingsSecurityRoot.querySelector('.refresh-providers').hidden);
 check('custom model editor is hidden',settingsSecurityRoot.querySelector('.custom-model-input').closest('.settings-row').hidden);
 check('settings has no hero or verbose setup paragraphs',!settingsSecurityRoot.querySelector('.auth-brand,.auth-card h1,.auth-subtitle,.card-sub,.card-note'));
-check('settings uses compact essential groups',settingsSecurityRoot.querySelector('.appearance-card')&&settingsSecurityRoot.querySelector('.settings-extras')&&settingsSecurityRoot.querySelector('.settings-extras .gh-token')&&!settingsSecurityRoot.querySelector('.img-default-model').closest('section').contains(settingsSecurityRoot.querySelector('.data-export'))&&settingsSecurityRoot.querySelector('.auth-card').hidden&&settingsSecurityRoot.querySelector('.auth-card').hasAttribute('inert'));
-check('advanced image settings and sync-key toggle remain collapsed',!settingsSecurityRoot.querySelector('.img-key').closest('details').open&&!settingsSecurityRoot.querySelector('.tg-keys').closest('details').open);
+check('settings uses compact essential groups',settingsSecurityRoot.querySelector('.appearance-card')&&settingsSecurityRoot.querySelector('.settings-extras')&&settingsSecurityRoot.querySelector('.settings-extras .gh-token')&&!settingsSecurityRoot.querySelector('.img-default-model').closest('section').contains(settingsSecurityRoot.querySelector('.data-export'))&&!settingsSecurityRoot.querySelector('.auth-card,.sb-url,.sb-key,.tg-keys,.tg-sync'));
+check('advanced image settings remain collapsed and retired sync toggle is absent',!settingsSecurityRoot.querySelector('.img-key').closest('details').open&&!settingsSecurityRoot.querySelector('.tg-keys'));
 check('about summary stays concise',settingsSecurityRoot.querySelector('.about-summary').textContent.length<180);
-check('login form supports password-manager autofill',settingsSecurityRoot.querySelector('form .sb-email').name==='email'&&settingsSecurityRoot.querySelector('form .sb-pass').autocomplete==='current-password');
-const passField=settingsSecurityRoot.querySelector('.sb-pass');
-settingsSecurityRoot.querySelector('.password-toggle').click();
+const {renderAccountView}=await import('../public/js/account-view.js');
+const accountSecurityRoot=doc.createElement('div');const accountCleanup=renderAccountView(accountSecurityRoot);
+check('login form supports password-manager autofill',accountSecurityRoot.querySelector('form .sb-email').name==='email'&&accountSecurityRoot.querySelector('form .sb-pass').autocomplete==='current-password');
+const passField=accountSecurityRoot.querySelector('.sb-pass');
+accountSecurityRoot.querySelector('.password-toggle').click();
 check('password toggle reveals entered password only',passField.type==='text');
-settingsSecurityRoot.querySelector('.password-toggle').click();
+accountSecurityRoot.querySelector('.password-toggle').click();
 check('password toggle masks password again',passField.type==='password');
-check('manual GitHub and Supabase configuration starts collapsed',[...settingsSecurityRoot.querySelectorAll('.advanced-connection')].every(el=>!el.open));
-settingsSecurityRoot.querySelector('.sb-email').value='invalid-email';passField.value='';
-settingsSecurityRoot.querySelector('.studio-login-form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
-check('invalid login gives inline feedback without network',settingsSecurityRoot.querySelector('.auth-feedback').textContent.includes('valid email')&&settingsSecurityRoot.querySelector('.sb-email').getAttribute('aria-invalid')==='true');
+check('account contains no connection or sync controls',!accountSecurityRoot.querySelector('.advanced-connection,.sb-url,.sb-key,.sb-sync,.tg-sync,.tg-keys'));
+accountSecurityRoot.querySelector('.sb-email').value='invalid-email';passField.value='';
+accountSecurityRoot.querySelector('.studio-login-form').dispatchEvent(new window.Event('submit',{bubbles:true,cancelable:true}));
+check('invalid login gives inline feedback without network',accountSecurityRoot.querySelector('.auth-feedback').textContent.includes('أدخل')&&accountSecurityRoot.querySelector('.sb-email').getAttribute('aria-invalid')==='true');
+accountCleanup();
 settingsSecurityCleanup?.();
 
 // Switching accounts must never adopt another user's local rows, memory or bindings.
@@ -1230,8 +1233,8 @@ store.setSettings({ supabase: { url: '', anonKey: '' } },{legacyConsent:true});
 const sessionA = { user: { id: 'isolation-user-a' }, access_token: 'a-test-session', expires_at: Date.now() + 3600000 };
 const sessionB = { user: { id: 'isolation-user-b' }, access_token: 'b-test-session', expires_at: Date.now() + 3600000 };
 store.setSession(sessionA);
-const compactSignedInRoot=doc.createElement('div');const compactSignedInCleanup=renderSettingsView(compactSignedInRoot,{accountOnly:true});
-check('signed-in account card hides login fields but keeps sync and sign-out',compactSignedInRoot.querySelector('.sb-email').closest('.field').hidden&&compactSignedInRoot.querySelector('.sb-signin').hidden&&!compactSignedInRoot.querySelector('.sb-sync').hidden&&!compactSignedInRoot.querySelector('.sb-signout').hidden);
+const compactSignedInRoot=doc.createElement('div');const compactSignedInCleanup=renderAccountView(compactSignedInRoot);
+check('signed-in account hides login form and exposes only sign-out',compactSignedInRoot.querySelector('form').hidden&&!compactSignedInRoot.querySelector('.sb-sync,.sb-url,.sb-key')&&!compactSignedInRoot.querySelector('.sb-signout').hidden);
 compactSignedInCleanup?.();
 
 check('sign-in does not adopt guest projects', store.state.projects.length === 0);

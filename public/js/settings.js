@@ -1,18 +1,16 @@
 import {currentTheme,setTheme} from './theme.js';
 import { providerConfigured, providerStatusLabel, refreshProviderStatus } from './provider-access.js';
-import { mountMigrationPanel } from './migration-export.js';
 import { runtime, maskKey } from './security.js';
 import { safeError } from './store.js';
 /**
- * Settings: AI provider keys, Supabase cloud sync (sign in / create account),
- * GitHub token, image defaults, backup export/import.
+ * Preferences only: appearance, AI behavior, images and backup.
+ * Authentication has a separate, credential-free account surface.
  */
-import { state, meta, sessionEpoch, activeWorkspaceId, on, setSettings, defaultSettings, replaceAll, clearLocalAccount } from './store.js';
-import { esc, timeAgo, downloadText, deepClone } from './util.js';
-import { icon, LOGO_SVG } from './icons.js';
+import { state, sessionEpoch, activeWorkspaceId, on, setSettings, replaceAll, clearLocalAccount } from './store.js';
+import { esc, downloadText, deepClone } from './util.js';
+import { icon } from './icons.js';
 import { toast, confirmModal } from './ui.js';
 import { PROVIDERS, modelsFor, testProvider } from './ai.js';
-import * as sb from './supabase.js';
 import { syncNow, stripSecrets } from './sync.js';
 import { testGitHub } from './github.js';
 import { imageModels } from './pollinations.js';
@@ -39,10 +37,8 @@ function keyCard(id) {
     </div>`;
 }
 
-export function renderSettingsView(root, {accountOnly=false} = {}) {
+export function renderSettingsView(root) {
   const s = state.settings;
-  const sess = state.session;
-  const deployedSupabase = sb.sbConfig();
   const offs = [];
 
   root.innerHTML = `
@@ -74,34 +70,6 @@ export function renderSettingsView(root, {accountOnly=false} = {}) {
           <label class="toggle-row"><span>إصلاح أخطاء المعاينة <small>محاولات إصلاح محلية تلقائية؛ مو نشر للمشروع.</small></span><input type="checkbox" class="tg-autofix" ${s.agent?.autoFixPreview ? 'checked' : ''}><i class="switch"></i></label>
         </div>
         <p class="card-note">أبو علي يستخدم أدوات تلقائياً: تعديل موضعي للكود، إصلاح أخطاء المعاينة، قراءة الروابط، ذاكرة دائمة، GitHub، وتحويل الصور إلى واجهات — Groq يختار الأداة المناسبة.</p>
-      </section>
-
-      <section class="card settings-card auth-card">
-        <div class="auth-brand">${LOGO_SVG}<span>ABU ALI STUDIO</span></div><h1>أهلاً بيك، خلّ نبني شي مميز.</h1><p class="auth-subtitle">Your ideas. An intelligent workspace.<br>مساحتك الذكية للمحادثة والبناء</p>
-        <h2>${icon('cloud')} الحساب والمزامنة</h2>
-        <p class="card-sub">${runtime.publicMode ? 'Cloudflare manages the project URL and public key. Saved device/account settings cannot override them. ' : ''}Your projects, chats, images and settings sync automatically to your own Supabase project (<code>hqrprutdylqjjhceprxk</code>). Sign in once — everything else is automatic.</p>
-        <div class="settings-grid-2">
-          <label class="field"><span class="field-label">Project URL</span>
-            <input class="inp sb-url" value="${esc(deployedSupabase.url)}" placeholder="https://xxxx.supabase.co" spellcheck="false"></label>
-          <label class="field"><span class="field-label">Publishable / anon key</span>
-            <input class="inp sb-key" value="${esc(maskKey(deployedSupabase.key))}" placeholder="sb_publishable_… or eyJ…" spellcheck="false"></label>
-          <label class="field"><span class="field-label">Email</span>
-            <input class="inp sb-email" id="studio-email" name="email" inputmode="email" autocapitalize="none" spellcheck="false" type="email" value="${esc(s.supabase.email)}" placeholder="you@example.com" autocomplete="username"></label>
-          <label class="field"><span class="field-label">Password</span>
-            <input class="inp sb-pass" id="studio-password" name="password" type="password" placeholder="••••••••" autocomplete="current-password" aria-describedby="auth-feedback"><button type="button" class="password-toggle" aria-controls="studio-password" aria-pressed="false">Show / إظهار</button></label>
-        </div>
-        <div class="settings-actions">
-          <button class="btn btn-gold sb-signin">${icon('cloud')} Sign in</button>
-          <button class="btn btn-blue sb-signup">${icon('plus')} Create account</button>
-          <button class="btn btn-ghost sb-sync">${icon('sync')} Sync now</button>
-          <button class="btn btn-ghost sb-signout" ${sess ? '' : 'hidden'}>${icon('logout')} Sign out</button>
-        </div>
-        <div id="auth-feedback" class="auth-feedback" role="alert" aria-live="polite"></div><div class="sb-status settings-status"></div>
-        <div class="settings-toggles">
-          <label class="toggle-row"><span>مزامنة التغييرات تلقائياً</span><input type="checkbox" class="tg-sync" ${s.sync.enabled ? 'checked' : ''}><i class="switch"></i></label>
-          <label class="toggle-row"><span>Sync API keys across my devices <small>(stored in your private, RLS-protected row)</small></span><input type="checkbox" class="tg-keys" ${s.sync.syncKeys ? 'checked' : ''}><i class="switch"></i></label>
-        </div>
-        <p class="card-note">First time? Tap <b>Create account</b> — email confirmation is already disabled on your project, so it works instantly. Your data is protected by row-level security: only your account can read it.</p>
       </section>
 
       <section class="card settings-card">
@@ -164,32 +132,18 @@ export function renderSettingsView(root, {accountOnly=false} = {}) {
       </section>
     </div>`;
 
-  const authCard=root.querySelector('.auth-card');
   const settingsView=root.querySelector('.settings-view');
-  if (!sess && accountOnly) settingsView.classList.add('signed-out');
-  const configFields=authCard.querySelector('.settings-grid-2');
-  const advanced=document.createElement('details');advanced.className='advanced-connection';advanced.innerHTML='<summary>الربط اليدوي المتقدم</summary>';
-  [...configFields.children].slice(0,2).forEach(el=>advanced.append(el));authCard.append(advanced);
   const githubCard=root.querySelector('.gh-token').closest('section');
   const ghAdvanced=document.createElement('details');ghAdvanced.className='advanced-connection';ghAdvanced.innerHTML='<summary>الربط اليدوي المتقدم</summary>';
   githubCard.insertBefore(ghAdvanced,githubCard.querySelector('.settings-grid-2'));
   ['.settings-grid-2','.settings-actions','.gh-status'].forEach(selector=>ghAdvanced.append(githubCard.querySelector(selector)));
   const connections=document.createElement('section');connections.className='connection-cards';settingsView.insertBefore(connections,githubCard);
   connections.innerHTML='<p>إدارة GitHub وSupabase وCloudflare لهذه المحادثة من أيقونة «اتصالات المحادثة» داخل شريط الكتابة.</p>';
-  const loginForm=document.createElement('form');loginForm.className='studio-login-form';loginForm.noValidate=true;loginForm.autocomplete='on';
-  configFields.before(loginForm);loginForm.append(configFields,authCard.querySelector('.settings-actions'));
-  loginForm.querySelectorAll('button').forEach(button=>button.type='button');
-  loginForm.addEventListener('submit',e=>{e.preventDefault();void doAuth('signin');});
-  loginForm.querySelector('.sb-signin').type='submit';
-  const feedback=root.querySelector('.auth-feedback');
-  root.querySelector('.password-toggle').addEventListener('click',e=>{const input=root.querySelector('.sb-pass');const show=input.type==='password';input.type=show?'text':'password';e.currentTarget.textContent=show?'Hide / إخفاء':'Show / إظهار';e.currentTarget.setAttribute('aria-pressed',String(show));});
   // Keep masked legacy provider controls inert for compatibility, without
   // exposing developer setup in the user-facing Settings surface.
   const customEditor=root.querySelector('.custom-model-input').closest('.settings-row');customEditor.hidden=true;customEditor.setAttribute('inert','');
   root.querySelectorAll('.card-sub,.card-note,.auth-brand,.auth-card h1,.auth-subtitle').forEach(el=>el.remove());
   root.querySelector('.about-card').insertAdjacentHTML('beforeend','<p class="about-summary"><bdi>Abu Ali Studio</bdi> · محادثة وبناء وصور بمساعدة الذكاء الاصطناعي.</p>');
-  advanced.append(root.querySelector('.tg-keys').closest('.toggle-row'));
-  offs.push(mountMigrationPanel(root.querySelector('.settings-view')));
   const connectorGroup=document.createElement('section');connectorGroup.className='card settings-card connector-group';
   connectorGroup.innerHTML='<h2>Connectors <small dir="rtl">الربط</small></h2>';connections.before(connectorGroup);connectorGroup.append(connections,githubCard);
   const imageCard=root.querySelector('.img-default-model').closest('section');
@@ -203,13 +157,13 @@ export function renderSettingsView(root, {accountOnly=false} = {}) {
   const appearance=document.createElement('section');appearance.className='card settings-card appearance-card';
   appearance.innerHTML='<h2>المظهر</h2><div class="theme-choices" role="group" aria-label="Color theme"><button class="btn" data-theme-choice="dark">Dark · داكن</button><button class="btn" data-theme-choice="light">Light · فاتح</button></div><button class="btn back-to-chat">العودة للدردشة</button>';
   settingsView.prepend(appearance);
-  const heading=document.createElement('header');heading.className='settings-page-heading';heading.innerHTML='<span class="studio-kicker">PREFERENCES</span><h1>إعداداتك، على طريقتك</h1><p>المظهر وتفضيلات العمل، بمكان واحد. حسابك بأسفل قائمة المحادثات.</p>';settingsView.prepend(heading);
+  const heading=document.createElement('header');heading.className='settings-page-heading';heading.innerHTML='<span class="studio-kicker">PREFERENCES</span><h1>إعداداتك، على طريقتك</h1><p>المظهر وتفضيلات العمل، بمكان واحد.</p>';settingsView.prepend(heading);
   const themeButtons=appearance.querySelectorAll('[data-theme-choice]');
   const updateTheme=()=>themeButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.themeChoice===currentTheme())));
   themeButtons.forEach(b=>b.onclick=()=>{setTheme(b.dataset.themeChoice);updateTheme();});updateTheme();
   appearance.querySelector('.back-to-chat').onclick=()=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));
   const extras=document.createElement('details');extras.className='settings-extras';extras.innerHTML='<summary>إعدادات متقدمة · Advanced</summary>';
-  settingsView.append(extras);extras.append(githubCard,root.querySelector('.about-card'),root.querySelector('.migration-panel'));
+  settingsView.append(extras);extras.append(githubCard,root.querySelector('.about-card'));
   settingsView.insertBefore(imageCard,extras);settingsView.insertBefore(backupCard,extras);
   const aiCard=root.querySelector('.tg-autofix').closest('section');
   const aiAdvanced=document.createElement('details');aiAdvanced.className='advanced-connection';aiAdvanced.innerHTML='<summary>تفضيلات المسارات القديمة · Advanced AI</summary>';
@@ -226,8 +180,6 @@ export function renderSettingsView(root, {accountOnly=false} = {}) {
   offs.push(on('providers', updateProviderBadges));
   root.querySelector('.refresh-providers').addEventListener('click', () => refreshProviderStatus());
 
-  const legacyNote=document.createElement('p');legacyNote.className='legacy-secret-boundary';legacyNote.dir='rtl';legacyNote.textContent='أبو علي: أسرار OAuth ومزوّدي السيرفر تبقى بالسيرفر. المفاتيح القديمة الموجودة لم تُحذف؛ أي مفتاح يدوي جديد يحتاج موافقة لحفظه على هذا الجهاز. مزامنة الأسرار متوقفة حتى لو كان syncKeys مفعّلاً سابقاً؛ صف app القديم بالسحابة لا يُعدَّل تلقائياً.';advanced.prepend(legacyNote);
-  const keySync=root.querySelector('.tg-keys');keySync.disabled=true;keySync.checked=false;keySync.closest('.toggle-row').querySelector('span').textContent='مزامنة الأسرار القديمة متوقفة — الإعدادات غير السرية فقط';
   async function saveLegacy(patch){const epoch=sessionEpoch,workspace=activeWorkspaceId();const approved=await confirmModal('أبو علي: هذا مسار يدوي قديم. سيتم حفظ المفتاح بنص قابل للقراءة في تخزين هذا الجهاز، وليس في خزنة السيرفر، ولن تتم مزامنته للسحابة. هل توافق؟',{title:'حفظ مفتاح محلي قديم',confirmLabel:'أوافق على الحفظ بهذا الجهاز'});if(!approved||epoch!==sessionEpoch||workspace!==activeWorkspaceId())return false;setSettings(patch,{legacyConsent:true});return true;}
   /* ---------- provider keys ---------- */
   root.querySelectorAll('.provider-card').forEach((card) => {
@@ -291,76 +243,7 @@ export function renderSettingsView(root, {accountOnly=false} = {}) {
     toast(`Custom model added: ${id}`, 'success');
   });
 
-  /* ---------- supabase ---------- */
-  const sbUrl = root.querySelector('.sb-url');
-  const sbKey = root.querySelector('.sb-key');
-  const sbEmail = root.querySelector('.sb-email');
-  if (runtime.publicMode) { sbUrl.readOnly = true; sbKey.readOnly = true; }
-  const sbPass = root.querySelector('.sb-pass');
-  const sbStatus = root.querySelector('.sb-status');
-  const signoutBtn = root.querySelector('.sb-signout');
-
-  function renderSbStatus(syncState) {
-    const session = state.session;
-    signoutBtn.hidden = !session;
-    [sbEmail.closest('.field'),sbPass.closest('.field'),root.querySelector('.sb-signin'),root.querySelector('.sb-signup')].forEach(el=>el.hidden=!!session);
-    root.querySelector('.sb-sync').hidden=!session;
-    if (session) {
-      const syncTxt = syncState?.status === 'syncing' ? 'syncing…'
-        : syncState?.status === 'error' ? `sync error: ${esc(syncState.error || '')}`
-        : meta.lastSyncAt ? `synced ${timeAgo(meta.lastSyncAt)}` : 'connected';
-      sbStatus.innerHTML = `<span class="ok-dot"></span> Signed in as <bdi>${esc(session.user?.email || '')}</bdi> · ${syncTxt}`;
-    } else if (sb.sbReady()) {
-      sbStatus.innerHTML = '<span class="muted-dot"></span> Configured — sign in or create your account to start syncing.';
-    } else {
-      sbStatus.innerHTML = '<span class="muted-dot"></span> Not connected — local-only mode. Everything still saves on this device.';
-    }
-  }
-  renderSbStatus();
-  offs.push(on('sync', renderSbStatus));
-  offs.push(on('session', () => renderSbStatus()));
-
-  function persistSbFields() {
-    setSettings({ supabase: runtime.publicMode ? { email: sbEmail.value.trim() } : { url: sbUrl.value.trim(), anonKey: sbKey.value.startsWith('••••') ? state.settings.supabase.anonKey : sbKey.value.trim(), email: sbEmail.value.trim() } });
-  }
-  [sbUrl, sbKey, sbEmail].forEach((el) => el.addEventListener('change', persistSbFields));
-
-  async function doAuth(kind) {
-    persistSbFields();
-    const email = sbEmail.value.trim();
-    const pass = sbPass.value;
-    feedback.textContent='';sbEmail.removeAttribute('aria-invalid');sbPass.removeAttribute('aria-invalid');
-    if (!email || !sbEmail.validity.valid || !pass) { feedback.textContent='Enter a valid email and password. / أدخل بريد صحيح وكلمة المرور.';sbEmail.setAttribute('aria-invalid',String(!email||!sbEmail.validity.valid));sbPass.setAttribute('aria-invalid',String(!pass));return; }
-    if (kind === 'signup' && pass.length < 6) { feedback.textContent='Password must be at least 6 characters. / كلمة المرور 6 أحرف على الأقل.'; return; }
-    if (!runtime.publicMode && !sb.sbReady()) { toast('Enter the project URL and key first', 'error'); return; }
-    const btn = root.querySelector(kind === 'signup' ? '.sb-signup' : '.sb-signin');
-    btn.disabled = true;
-    try {
-      const session = kind === 'signup' ? await sb.signUp(email, pass) : await sb.signIn(email, pass);
-      sbPass.value = '';
-      toast(`Connected as ${session.user.email} — syncing everything now ☁️`, 'success');
-      syncNow('signin');
-    } catch (err) {
-      const hint = /invalid login/i.test(err.message) ? ' — if this is your first time, tap “Create account”.' : '';
-      feedback.textContent=safeError(err)+hint;
-      toast(err.message + hint, 'error', 6500);
-    } finally { btn.disabled = false; }
-  }
-  // Sign-in is handled through the form submit event for password managers.
-  root.querySelector('.sb-signup').addEventListener('click', () => doAuth('signup'));
-
-  root.querySelector('.sb-sync').addEventListener('click', async () => {
-    if (!state.session) { toast('Sign in first to sync', 'info'); return; }
-    await syncNow('manual');
-    toast(meta.lastSyncAt ? 'Sync complete ✓' : 'Sync finished with errors — check the status pill', meta.lastSyncAt ? 'success' : 'warn');
-  });
-  signoutBtn.addEventListener('click', async () => {
-    await sb.signOut();
-    toast('Signed out — local data stays on this device', 'info');
-  });
   root.querySelector('.tg-autofix')?.addEventListener('change', (e) => setSettings({ agent: { autoFixPreview: e.target.checked } }));
-  root.querySelector('.tg-sync').addEventListener('change', (e) => setSettings({ sync: { enabled: e.target.checked } }));
-  // Legacy syncKeys is retained for compatibility but never authorizes secret sync.
 
   /* ---------- github ---------- */
   if (runtime.githubOAuth) {
@@ -437,19 +320,6 @@ export function renderSettingsView(root, {accountOnly=false} = {}) {
       location.reload();
     }
   });
-
-  // One shared account implementation, but separate user-facing destinations.
-  // Hidden sections stay inert so legacy handlers retain their scoped references.
-  settingsView.classList.toggle('account-view',accountOnly);
-  for(const section of settingsView.children){
-    const visible=section===heading || (accountOnly?section===authCard:section!==authCard);
-    if(!visible){section.hidden=true;section.setAttribute('inert','');}
-  }
-  if(accountOnly){
-    heading.innerHTML='<span class="studio-kicker">YOUR ACCOUNT</span><h1>حسابك ومساحتك</h1><p>تسجيل الدخول والمزامنة وإدارة الحساب.</p><button class="btn account-back">العودة للدردشة</button>';
-    heading.querySelector('.account-back').onclick=()=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:'chat'}));
-    authCard.querySelector('h2').insertAdjacentHTML('afterend','<p class="settings-section-description" dir="rtl">سجّل دخولك لمزامنة محادثاتك ومشاريعك. إعدادات ربط الموقع يديرها مسؤول النشر.</p>');
-  }
 
   return () => offs.forEach((off) => off());
 }

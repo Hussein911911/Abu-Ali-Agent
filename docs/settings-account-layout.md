@@ -1,19 +1,18 @@
-# Settings and sidebar account
+# Settings shortcut and minimal account
 
-## User-facing destinations
-- Settings: appearance, AI preview behavior, chat-connector guidance, image preferences, backup, and collapsed advanced settings.
-- Account: sign in / create account, sync state, manual sync, sign out, auto-sync, and collapsed manual connection diagnostics.
-- The account row below conversation history opens account/settings choices. Escape closes the choices and restores focus to the account row.
-- Signed-out launch opens Chat; server authentication requirements remain unchanged. No account or credential inheritance is added.
+## Current destinations
+- A standalone, icon-only Settings button sits beside the account identity below conversation history. It has an accessible label, keyboard activation, visible focus, and a 44×44px target.
+- The account row opens Account directly; there is no account/settings disclosure menu or duplicated “account and settings” caption.
+- Settings contains appearance, AI behavior, chat-connector guidance, image preferences, backup, and collapsed advanced preferences.
+- Account contains email/password sign-in or account creation when signed out; when signed in it contains the account identity and sign-out. No manual sync action, sync timestamp/status, auto-sync switch, legacy key-sync switch, project URL, public-key field, or manual connection disclosure is rendered.
 
-## Implementation boundaries
-`app.js` adds the account destination. `settings.js` keeps one shared implementation of account validation and lifecycle handlers; sections outside the chosen destination are hidden and inert, not duplicate account forms. Account changes continue to use the existing session, sync, and owner-isolation implementation. Provider-specific legacy defaults are collapsed. Local data deletion is behind a separate disclosure and retains its confirmation. Migration visibility remains controlled by owner authorization and is tucked inside advanced settings.
+## Boundaries
+`account-view.js` is a separate minimal implementation using the established Supabase authentication module. `settings.js` no longer builds a hidden account form or connection-credential fields. The owner migration/export panel is no longer mounted on the normal Settings surface; its underlying authorization implementation is unchanged. Existing optional GitHub/image legacy preferences are not modified or deleted by this account cleanup.
 
-No runtime dependencies, deployment configuration changes, secret rotation, external writes, or manual CI workflow dispatch were added.
+This is removal of UI, not deletion/rotation of credentials or cloud data. Background sync settings, session isolation, backend authentication requirements, connector confirmation, and storage protections are unchanged. Session-driven sync still belongs to `sync.js`. No dependencies or deployment configuration changed.
 
 ## Validation
-- TypeScript/build and smoke passed.
-- All 35 existing test suites passed (fresh-start updated to expect Chat for signed-out startup; smoke updated for separate backup and account destinations).
-- New `scripts/settings-account-browser.mjs`: 360/390/430/1440px × dark/light. Checks footer menu/Escape/focus, destination separation, collapsed legacy controls, preference persistence, validation, password toggle, mocked login/sync/logout, hidden unauthorized migration panel, no page errors, no horizontal overflow and no connector writes.
-- Related browser suites passed: cleanup navigation, design system, legacy boundary, media cues, button audit, chat workspaces, fresh start.
-- Browser login/sync/logout are mocked; these checks do not prove production Supabase connectivity or live external account behavior.
+- Build/typecheck, smoke and all 35 existing test suites passed.
+- `settings-account-browser.mjs`: 360/390/430/1440px × dark/light; direct Settings shortcut/keyboard/target size, distinct destinations, absence of account connection/sync controls from DOM, preference persistence, invalid form feedback, password toggle, mocked sign-in/sign-out, zero page errors, no overflow, no connector writes.
+- Related browser coverage passed: legacy boundary, media cues, cleanup navigation, design system, and six-case button audit.
+- Browser auth and service calls are mocked; production login/connectivity and live external writes are not asserted. No merge or deployment was performed for these changes.

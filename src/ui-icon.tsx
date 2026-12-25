@@ -10,7 +10,7 @@ const shapes = {
   panel: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M14 3v18"/></>,
   down: <path d="m6 9 6 6 6-6"/>,
   back: <path d="M4 4v16M19 6l-6 6 6 6M13 12H4"/>,
-  settings: <><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></>,
+  settings: <><path d="m9 3-.6 2.4-2.1 1.2L4 6l-2 3.5 1.7 1.8v1.4L2 14.5 4 18l2.3-.6 2.1 1.2L9 21h6l.6-2.4 2.1-1.2 2.3.6 2-3.5-1.7-1.8v-1.4L22 9.5 20 6l-2.3.6-2.1-1.2L15 3Z"/><circle cx="12" cy="12" r="3"/></>,
   link: <><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/></>,
 };
 export function UiIcon({name}:{name:keyof typeof shapes}) {

@@ -390,12 +390,17 @@ body.has-oauth {
 .has-oauth .account-view .sb-status { overflow-wrap:anywhere; line-height:1.8; }
 .has-oauth .sidebar-footer { position:relative; flex-shrink:0; }
 .has-oauth .sidebar-account small { display:block; margin-top:4px; font-size:11px; color:var(--studio-muted); }
-.has-oauth .sidebar-account-menu { display:grid; gap:4px; margin-bottom:8px; padding:8px; background:var(--studio-canvas); border:1px solid var(--studio-line); border-radius:12px; }
-.has-oauth .sidebar-account-menu button { display:flex; align-items:center; gap:12px; background:transparent; color:var(--studio-text); border:0; border-radius:8px; padding:8px 12px; text-align:start; min-height:44px; }
-.has-oauth .sidebar-account-menu button:hover { background:var(--studio-surface); }
-.has-oauth .sidebar-account-caption { color:var(--studio-muted); padding:4px 12px; font-size:11px; }
-.has-oauth :is(.sidebar-account-menu button,.sidebar-account,.concise-settings button,.concise-settings summary):focus-visible { outline:2px solid var(--gold-deep); outline-offset:2px; }
+.has-oauth :is(.sidebar-settings,.sidebar-account,.concise-settings button,.concise-settings summary):focus-visible { outline:2px solid var(--gold-deep); outline-offset:2px; }
 @media(max-width:600px) {
  .has-oauth .concise-settings > .settings-card { padding:16px; }
  .has-oauth .concise-settings .settings-actions > .btn { flex:1 1 140px; }
 }
+
+/* Independent settings shortcut: no account disclosure or sync badge. */
+.has-oauth .sidebar-footer { display:flex; align-items:center; gap:8px; }
+.has-oauth .compact-sidebar .sidebar-account { flex:1; width:auto; min-width:0; }
+.has-oauth .sidebar-settings { display:grid; place-items:center; flex:none; width:44px; height:44px; color:var(--studio-muted); border:1px solid transparent; border-radius:10px; background:transparent; }
+.has-oauth .sidebar-settings:hover { color:var(--studio-text); background:var(--studio-raised); border-color:var(--studio-line); }
+.has-oauth .account-view .account-identity { overflow-wrap:anywhere; margin:8px 0 20px; }
+.has-oauth .account-view .studio-login-form .settings-grid-2 { grid-template-columns:1fr; }
+.has-oauth .account-view .sb-signout { margin-top:12px; }

@@ -6,9 +6,6 @@ export function SidebarDrawer({mode,onClose}:{mode:string;onClose:()=>void}){
  const [chats,setChats]=useState<Chat[]>(bridge?.history?.()||[]);
  const [context,setContext]=useState(bridge?.context());
  const [query,setQuery]=useState(''),[menu,setMenu]=useState<string|null>(null);
- const [accountOpen,setAccountOpen]=useState(false);
- const accountRef=React.useRef<HTMLButtonElement>(null);
- useEffect(()=>{const close=(e:KeyboardEvent)=>{if(e.key==='Escape'&&accountOpen){e.stopPropagation();setAccountOpen(false);accountRef.current?.focus();}};window.addEventListener('keydown',close,true);return()=>window.removeEventListener('keydown',close,true);},[accountOpen]);
  useEffect(()=>{const update=()=>{setChats(bridge?.history?.()||[]);setContext(bridge?.context());setMenu(null);};return bridge?.subscribeHistory?.(update);},[bridge]);
  const navigate=(tab:string)=>{window.dispatchEvent(new CustomEvent('studio:navigate',{detail:tab}));onClose();};
  const today=new Date();today.setHours(0,0,0,0);const yesterday=new Date(today);yesterday.setDate(yesterday.getDate()-1);
@@ -24,12 +21,8 @@ export function SidebarDrawer({mode,onClose}:{mode:string;onClose:()=>void}){
     {!Object.values(groups).some(rows=>rows.length>0)&&<p className="sidebar-empty studio-empty"><><strong>{query?'ماكو نتائج مطابقة':'ابدأ بفكرة'}</strong>{query?'جرّب كلمة ثانية من عنوان المحادثة.':'محادثاتك تظهر هنا؛ كل محادثة إلها سياقها المستقل.'}</></p>}
    </div>
    <footer className="sidebar-footer">
-    {accountOpen&&<div className="sidebar-account-menu" id="sidebar-account-options" aria-label="Account options">
-     <span className="sidebar-account-caption">حسابك ومساحتك</span>
-     <button onClick={()=>navigate('account')}><UiIcon name="chat"/>{context?.signedIn?'الحساب والمزامنة':'تسجيل الدخول / إنشاء حساب'}</button>
-     <button onClick={()=>navigate('settings')}><UiIcon name="settings"/>الإعدادات · Settings</button>
-    </div>}
-    <button ref={accountRef} className="sidebar-account" aria-expanded={accountOpen} aria-controls="sidebar-account-options" onClick={()=>setAccountOpen(!accountOpen)}><span className="sidebar-account-avatar">{context?.email?.[0]?.toUpperCase()||'A'}</span><span><b>{context?.displayName||context?.email||'Sign in / تسجيل الدخول'}</b><small>{context?.signedIn?'الحساب والإعدادات':'حسابك ومساحتك'}</small></span><span aria-hidden="true"><UiIcon name="down"/></span></button>
+    <button className="sidebar-account" onClick={()=>navigate('account')} title={context?.signedIn?'الحساب':'تسجيل الدخول'}><span className="sidebar-account-avatar">{context?.email?.[0]?.toUpperCase()||'A'}</span><span><b>{context?.displayName||context?.email||'Sign in / تسجيل الدخول'}</b></span></button>
+    <button className="sidebar-settings icon-btn" aria-label="Settings / الإعدادات" title="الإعدادات" onClick={()=>navigate('settings')}><UiIcon name="settings"/></button>
    </footer>
   </nav>
  </div>;

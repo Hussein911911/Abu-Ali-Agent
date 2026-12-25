@@ -15,6 +15,7 @@ import { renderChatView } from './chat.js';
 import {initTheme} from './theme.js';
 
 import { renderSettingsView } from './settings.js';
+import { renderAccountView } from './account-view.js';
 
 const TABS = [
   { id: 'chat', label: 'Chat', icon: 'chat' },
@@ -24,7 +25,7 @@ const TABS = [
 const VIEWS = {
   chat: renderChatView,
   settings: renderSettingsView,
-  account: root => renderSettingsView(root,{accountOnly:true}),
+  account: renderAccountView,
 };
 
 let currentCleanup = null;
