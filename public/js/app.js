@@ -24,6 +24,7 @@ const TABS = [
 const VIEWS = {
   chat: renderChatView,
   settings: renderSettingsView,
+  account: root => renderSettingsView(root,{accountOnly:true}),
 };
 
 let currentCleanup = null;
@@ -123,13 +124,13 @@ async function boot() {
   document.getElementById('btn-settings').addEventListener('click', () => switchTab('settings'));
   document.getElementById('sync-pill').addEventListener('click', () => {
     if (state.session) sync.syncNow('manual');
-    else switchTab('settings');
+    else switchTab('account');
   });
 
   on('sync', (s) => { lastSyncState = s; renderSyncPill(); });
   on('workspace', () => switchTab('chat'));
   let activeOwner=state.session?.user?.id;
-  on('session', () => { const owner=state.session?.user?.id;if(owner&&owner!==activeOwner)freshChatWorkspace({notify:false});activeOwner=owner; resetProviderStatus(); renderSyncPill(); switchTab('settings'); void refreshProviderStatus(); });
+  on('session', () => { const owner=state.session?.user?.id;if(owner&&owner!==activeOwner)freshChatWorkspace({notify:false});activeOwner=owner; resetProviderStatus(); renderSyncPill(); switchTab('account'); void refreshProviderStatus(); });
   setInterval(renderSyncPill, 30_000);
 
   window.addEventListener('studio:navigate', (e) => switchTab(e.detail));
@@ -152,7 +153,7 @@ async function boot() {
   });
 
   sync.init();
-  switchTab(runtime.publicMode && !state.session ? 'settings' : state.ui.tab || 'chat');
+  switchTab(state.ui.tab || 'chat');
   renderSyncPill();
 
   // Debug / power-user handle.

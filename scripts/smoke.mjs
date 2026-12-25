@@ -1210,7 +1210,7 @@ check('eye button only displays last four characters', securedProvider.querySele
 check('provider setup is hidden and inert in concise settings',settingsSecurityRoot.querySelector('.providers-grid').hidden&&settingsSecurityRoot.querySelector('.providers-grid').hasAttribute('inert')&&settingsSecurityRoot.querySelector('.refresh-providers').hidden);
 check('custom model editor is hidden',settingsSecurityRoot.querySelector('.custom-model-input').closest('.settings-row').hidden);
 check('settings has no hero or verbose setup paragraphs',!settingsSecurityRoot.querySelector('.auth-brand,.auth-card h1,.auth-subtitle,.card-sub,.card-note'));
-check('settings uses compact essential groups',settingsSecurityRoot.querySelector('.appearance-card')&&settingsSecurityRoot.querySelector('.settings-extras')&&settingsSecurityRoot.querySelector('.settings-extras .gh-token')&&settingsSecurityRoot.querySelector('.img-default-model').closest('section').contains(settingsSecurityRoot.querySelector('.data-export')));
+check('settings uses compact essential groups',settingsSecurityRoot.querySelector('.appearance-card')&&settingsSecurityRoot.querySelector('.settings-extras')&&settingsSecurityRoot.querySelector('.settings-extras .gh-token')&&!settingsSecurityRoot.querySelector('.img-default-model').closest('section').contains(settingsSecurityRoot.querySelector('.data-export'))&&settingsSecurityRoot.querySelector('.auth-card').hidden&&settingsSecurityRoot.querySelector('.auth-card').hasAttribute('inert'));
 check('advanced image settings and sync-key toggle remain collapsed',!settingsSecurityRoot.querySelector('.img-key').closest('details').open&&!settingsSecurityRoot.querySelector('.tg-keys').closest('details').open);
 check('about summary stays concise',settingsSecurityRoot.querySelector('.about-summary').textContent.length<180);
 check('login form supports password-manager autofill',settingsSecurityRoot.querySelector('form .sb-email').name==='email'&&settingsSecurityRoot.querySelector('form .sb-pass').autocomplete==='current-password');
@@ -1230,7 +1230,7 @@ store.setSettings({ supabase: { url: '', anonKey: '' } },{legacyConsent:true});
 const sessionA = { user: { id: 'isolation-user-a' }, access_token: 'a-test-session', expires_at: Date.now() + 3600000 };
 const sessionB = { user: { id: 'isolation-user-b' }, access_token: 'b-test-session', expires_at: Date.now() + 3600000 };
 store.setSession(sessionA);
-const compactSignedInRoot=doc.createElement('div');const compactSignedInCleanup=renderSettingsView(compactSignedInRoot);
+const compactSignedInRoot=doc.createElement('div');const compactSignedInCleanup=renderSettingsView(compactSignedInRoot,{accountOnly:true});
 check('signed-in account card hides login fields but keeps sync and sign-out',compactSignedInRoot.querySelector('.sb-email').closest('.field').hidden&&compactSignedInRoot.querySelector('.sb-signin').hidden&&!compactSignedInRoot.querySelector('.sb-sync').hidden&&!compactSignedInRoot.querySelector('.sb-signout').hidden);
 compactSignedInCleanup?.();
 

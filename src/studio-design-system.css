@@ -358,3 +358,44 @@ body.has-oauth {
   .has-oauth .chat-artifact-panel .artifact-project-label { padding:8px 12px; }
   .chat-artifact-panel .artifact-empty { padding:24px 16px; min-height:220px; }
 }
+
+/* Settings and sidebar account share the Ink & Brass surface hierarchy. */
+.has-oauth .concise-settings [hidden] { display:none !important; }
+.has-oauth .settings-view.concise-settings { max-width:760px; gap:16px; }
+.has-oauth .concise-settings > .settings-page-heading { margin:0; padding:8px 0 12px; }
+.has-oauth .settings-page-heading h1 { font-size:clamp(24px,4vw,32px); margin:8px 0; line-height:1.5; }
+.has-oauth .settings-page-heading p { margin:0; }
+.has-oauth .concise-settings > .settings-card { padding:20px; margin:0; min-width:0; }
+.has-oauth .concise-settings h2 { display:flex; gap:8px; align-items:center; font-size:17px; margin:0 0 12px; }
+.has-oauth .concise-settings .settings-section-description { margin:0 0 12px; }
+.has-oauth .concise-settings .settings-row { margin-top:12px; }
+.has-oauth .concise-settings .settings-inline { flex-wrap:wrap; }
+.has-oauth .concise-settings .settings-toggles { margin-top:8px; }
+.has-oauth .concise-settings .toggle-row { padding:12px 0; gap:16px; }
+.has-oauth .concise-settings .toggle-row > span { min-width:0; }
+.has-oauth .concise-settings .toggle-row small { display:block; margin-top:4px; }
+.has-oauth .concise-settings .theme-choices { margin:0; gap:8px; }
+.has-oauth .concise-settings .back-to-chat { margin-top:12px; }
+.has-oauth .concise-settings .advanced-connection { margin-top:12px; padding:0 12px 12px; }
+.has-oauth .concise-settings .advanced-connection:not([open]) { padding-bottom:0; }
+.has-oauth .concise-settings .connection-cards { padding:0; margin:0; }
+.has-oauth .concise-settings .connection-cards p { margin:0; }
+.has-oauth .concise-settings .settings-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.has-oauth .concise-settings .settings-danger { margin-top:16px; border-top:1px solid var(--studio-line); }
+.has-oauth .concise-settings .settings-danger > button { margin:8px 12px; }
+.has-oauth .concise-settings .settings-grid-2 { gap:12px; }
+.has-oauth .concise-settings.account-view { max-width:600px; }
+.has-oauth .account-view .account-back { margin-top:16px; }
+.has-oauth .account-view .auth-card { width:100%; max-width:none; }
+.has-oauth .account-view .sb-status { overflow-wrap:anywhere; line-height:1.8; }
+.has-oauth .sidebar-footer { position:relative; flex-shrink:0; }
+.has-oauth .sidebar-account small { display:block; margin-top:4px; font-size:11px; color:var(--studio-muted); }
+.has-oauth .sidebar-account-menu { display:grid; gap:4px; margin-bottom:8px; padding:8px; background:var(--studio-canvas); border:1px solid var(--studio-line); border-radius:12px; }
+.has-oauth .sidebar-account-menu button { display:flex; align-items:center; gap:12px; background:transparent; color:var(--studio-text); border:0; border-radius:8px; padding:8px 12px; text-align:start; min-height:44px; }
+.has-oauth .sidebar-account-menu button:hover { background:var(--studio-surface); }
+.has-oauth .sidebar-account-caption { color:var(--studio-muted); padding:4px 12px; font-size:11px; }
+.has-oauth :is(.sidebar-account-menu button,.sidebar-account,.concise-settings button,.concise-settings summary):focus-visible { outline:2px solid var(--gold-deep); outline-offset:2px; }
+@media(max-width:600px) {
+ .has-oauth .concise-settings > .settings-card { padding:16px; }
+ .has-oauth .concise-settings .settings-actions > .btn { flex:1 1 140px; }
+}
