@@ -283,3 +283,78 @@ body.has-oauth {
 .has-oauth .conn-drawer [hidden] { display:none!important; }
 .has-oauth .composer-box .composer-input:focus-visible { outline:none; } /* visible focus belongs to enclosing composer-box:focus-within */
 .has-oauth #topbar .workspace-panel-toggle { margin-left:auto; }
+
+/* Project workspace: a compact tool rail and a quiet, content-first canvas.
+   Scoped after the shared surface rules so nested sections don't inherit card padding. */
+.has-oauth .chat-artifact-panel {
+  gap:0; padding:0; width:min(680px,100%); background:var(--panel);
+  overscroll-behavior:contain;
+}
+.has-oauth .chat-artifact-panel .studio-surface-header {
+  flex:none; min-height:72px; padding:12px 16px; margin:0;
+  border-bottom:1px solid var(--border); gap:12px;
+}
+.chat-artifact-panel .artifact-brand,.chat-artifact-panel .artifact-empty-icon {
+  display:grid; place-items:center; color:var(--gold-deep); background:var(--panel3);
+  border:1px solid var(--border); border-radius:12px; width:40px; height:40px; flex:none;
+}
+.chat-artifact-panel svg { width:18px; height:18px; flex:none; }
+.chat-artifact-panel .studio-surface-header > div { flex:1; min-width:0; display:grid; gap:2px; }
+.chat-artifact-panel .studio-surface-header strong { font-size:16px; }
+.chat-artifact-panel .studio-kicker { font-size:10px; letter-spacing:.12em; }
+.artifact-local-badge { font-size:11px; border:1px solid var(--border); border-radius:20px; padding:2px 8px; }
+.has-oauth .chat-artifact-panel .artifact-project-label {
+  padding:12px 16px; margin:0; display:flex; align-items:center; gap:12px;
+  font-size:12px; border-bottom:1px solid var(--border);
+}
+.chat-artifact-panel .artifact-project-label select { flex:1; min-height:40px; margin:0; }
+.has-oauth .chat-artifact-panel .artifact-tabs {
+  padding:4px 12px 0; margin:0; gap:4px; flex-wrap:nowrap;
+  border-bottom:1px solid var(--border); background:var(--panel);
+}
+.chat-artifact-panel .artifact-tabs button {
+  display:flex; justify-content:center; align-items:center; gap:6px; flex:1;
+  min-width:0; border:0; border-bottom:2px solid transparent; border-radius:6px 6px 0 0;
+  background:transparent; font-size:12px; padding:8px 4px;
+}
+.chat-artifact-panel .artifact-tabs [aria-pressed=true] {
+  color:var(--gold-deep); background:var(--panel3); border-bottom-color:var(--gold-deep);
+}
+.has-oauth .chat-artifact-panel .artifact-files-section { padding:12px 16px; margin:0; border:0; border-bottom:1px solid var(--border); border-radius:0; }
+.chat-artifact-panel .artifact-section-title { gap:8px; flex-wrap:wrap; }
+.chat-artifact-panel .artifact-section-title strong { display:flex; align-items:center; gap:8px; font-size:12px; }
+.chat-artifact-panel .artifact-file-count { font-size:10px; }
+.chat-artifact-panel .artifact-files { max-height:144px; margin-top:8px; }
+.chat-artifact-panel .artifact-baseline-note { margin-top:8px; font-size:11px; }
+.chat-artifact-panel .artifact-snapshot-note { margin:0; padding:8px 16px; font-size:11px; line-height:1.6; }
+.chat-artifact-panel .artifact-snapshot-note:empty { display:none; }
+.chat-artifact-panel:not(.artifact-has-project) .artifact-files-section { display:none; }
+.chat-artifact-panel .artifact-empty {
+  flex:1; min-height:240px; margin:0; padding:32px 24px; display:flex; flex-direction:column;
+  justify-content:center; align-items:center; text-align:center; gap:12px;
+  background:radial-gradient(ellipse at center,var(--panel3),var(--panel) 75%);
+}
+.chat-artifact-panel .artifact-empty-icon { width:56px; height:56px; border-radius:16px; }
+.chat-artifact-panel .artifact-empty-icon svg { width:24px; height:24px; }
+.chat-artifact-panel .artifact-empty h3 { font-size:20px; margin:4px 0 0; }
+.chat-artifact-panel .artifact-empty p { font-size:14px; line-height:1.8; margin:0; max-width:32ch; }
+.chat-artifact-panel .artifact-empty small { font-size:11px; }
+.chat-artifact-panel .artifact-start { display:flex; align-items:center; gap:8px; margin-top:8px; border-color:var(--gold-deep); }
+.has-oauth .chat-artifact-panel .artifact-review { flex:none; margin:0; padding:12px 16px; border:0; border-top:1px solid var(--border); border-radius:0; font-size:12px; }
+.chat-artifact-panel .artifact-review summary { min-height:24px; }
+.chat-artifact-panel .artifact-review summary span { font-size:10px; }
+.chat-artifact-panel .artifact-actions {
+  flex:none; padding:12px 16px max(12px,env(safe-area-inset-bottom)); margin:0;
+  border-top:1px solid var(--border); display:grid; grid-template-columns:1fr 1fr; gap:8px;
+}
+.chat-artifact-panel .artifact-actions button { display:flex; align-items:center; justify-content:center; gap:6px; font-size:11px; min-width:0; white-space:normal; }
+.chat-artifact-panel:not(.artifact-has-project) .artifact-actions { display:none; }
+.chat-artifact-panel iframe { border:0; border-radius:0; margin:0; min-height:300px; }
+.chat-artifact-panel .artifact-source,.chat-artifact-panel .artifact-diffs { margin:0; border-radius:0; min-height:240px; }
+.chat-artifact-panel button:focus-visible,.chat-artifact-panel summary:focus-visible,.chat-artifact-panel select:focus-visible { outline:2px solid var(--gold-deep); outline-offset:2px; }
+@media(max-width:759px) {
+  .has-oauth .chat-artifact-panel { width:100%; }
+  .has-oauth .chat-artifact-panel .studio-surface-header { min-height:64px; padding:8px 12px; }
+  .has-oauth .chat-artifact-panel .artifact-project-label { padding:8px 12px; }
+  .chat-artifact-panel .artifact-empty { padding:24px 16px; min-height:220px; }
+}

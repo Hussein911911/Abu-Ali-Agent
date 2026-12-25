@@ -19,5 +19,5 @@ export async function loadServerConfig() {
   const config = await response.json();
   if (config.publicMode !== true) throw new Error('Cloudflare configuration invalid.');
   setServerConfig(config);
-  if (!runtime.serverSupabase.url || !runtime.serverSupabase.key) throw new Error('Configure SUPABASE_URL and SUPABASE_ANON_KEY in Cloudflare Production and redeploy.');
+  if (!runtime.serverSupabase.url || !runtime.serverSupabase.key) throw new Error('أبو علي: تسجيل الدخول غير متاح لأن إعدادات Supabase ناقصة أو غير صالحة بهذا النشر. مسؤول الموقع يحتاج يضبط SUPABASE_URL وSUPABASE_ANON_KEY (مفتاح anon أو publishable فقط) ببيئة Cloudflare المطابقة للرابط: Production للموقع الرئيسي أو Preview لرابط المعاينة، وبعدها يعيد النشر. لا ترسل كلمة المرور أو المفاتيح بالدردشة.');
 }

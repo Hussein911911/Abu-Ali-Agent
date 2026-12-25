@@ -203,6 +203,10 @@ check('runtime rejects secret Supabase keys without falling back to device key',
 globalThis.fetch=async()=>Response.json({publicMode:true,supabaseUrl:'https://new-deployment.supabase.co',supabaseKey:'sb_publishable_new'});
 await loadServerConfig();
 check('runtime refresh loads server config independently of account settings',sbConfig().key==='sb_publishable_new');
+let missingConfigRequests=0;
+globalThis.fetch=async()=>{missingConfigRequests++;return Response.json({publicMode:true,supabaseUrl:'',supabaseKey:''});};
+await assert.rejects(sb.signIn('fixture@example.test','fixture-password'),e=>e.message.includes('Preview')&&e.message.includes('Production'));
+check('missing deployment config stops sign-in before sending credentials',missingConfigRequests===1 && sbConfig().key==='');
 globalThis.fetch=savedFetch;
 store.setSession({user:{id:'diagnostic-owner'},access_token:'diagnostic-jwt',expires_at:Date.now()+3600000});
 let rejectedRequests=0;

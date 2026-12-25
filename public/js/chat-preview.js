@@ -1,3 +1,4 @@
+import {icon} from './icons.js';
 import {paintLoading} from './loading-ui.js';
 import {state,sessionEpoch,activeWorkspaceId,on,getRow,workspaceRows,setUI,createConversation,openChatWorkspace} from './store.js';
 import {projectSnapshot} from './project-snapshot.js';
@@ -8,20 +9,20 @@ import {mountProjectStatus} from './project-status.js';
 /** Scoped local viewer. Preview stays sandboxed; all remote metadata reads are explicit. */
 export function mountChatPreview(root,{continueProject}){
  const panel=document.createElement('aside');panel.className='chat-artifact-panel';panel.hidden=true;panel.setAttribute('aria-label','Project preview');
- panel.innerHTML=`<header class="studio-surface-header"><div><small class="studio-kicker">PROJECT WORKSPACE</small><strong>المشروع · Files & Preview</strong><span class="studio-header-meta">لقطة محلية · المعاينة مو نشر</span></div><button class="icon-btn artifact-close" aria-label="Close preview">×</button></header>
+ panel.innerHTML=`<header class="studio-surface-header"><span class="artifact-brand" aria-hidden="true">${icon('code')}</span><div><small class="studio-kicker">WORKSPACE</small><strong>مساحة المشروع</strong></div><span class="artifact-local-badge">محلي</span><button class="icon-btn artifact-close" aria-label="Close preview">${icon('x')}</button></header>
  <label class="artifact-project-label">المشروع<select class="inp artifact-project" aria-label="Continue project"></select></label>
- <nav class="artifact-tabs" aria-label="Project views"><button class="btn" data-artifact="preview">Preview</button><button class="btn" data-artifact="code">Code</button><button class="btn" data-artifact="changes">Changes</button></nav>
- <section class="artifact-files-section"><div class="artifact-section-title"><strong>Files</strong><span class="artifact-file-count"></span></div><div class="artifact-files" aria-label="Project files"></div><details class="artifact-baseline-note"><summary>Task changes · مقارنة محلية</summary><p>خط مقارنة محلي ثابت للمهمة/المشروع داخل هذا التبويب، مو server git diff. لا يُعاد ضبطه بإعادة فتح الدردشة؛ إعادة تحميل الصفحة تبدأ خطاً جديداً. إحصاء الكتل كاستبدال، مو خوارزمية Git. العرض والمعاينة والتنزيل من لقطة منقّحة واحدة؛ المصدر المحفوظ لا يتغيّر. عند تجاوز حدود العرض لا تتوفر معاينة أو تنزيل ناقص بصمت.</p></details></section>
- <p class="artifact-snapshot-note" role="status" dir="rtl"></p><p class="artifact-empty">ابدأ بوصف ما تريد بناءه بالدردشة، أو اختر مشروعاً سابقاً.</p><iframe title="Project preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe><pre class="artifact-source" tabindex="0" hidden></pre><div class="artifact-diffs" hidden></div>
+ <nav class="artifact-tabs" aria-label="Project views"><button class="btn" data-artifact="preview">${icon('eye')}<span>Preview</span></button><button class="btn" data-artifact="code">${icon('code')}<span>Code</span></button><button class="btn" data-artifact="changes">${icon('refresh')}<span>Changes</span></button></nav>
+ <section class="artifact-files-section"><div class="artifact-section-title"><strong>${icon('folder')} Files</strong><span class="artifact-file-count"></span></div><div class="artifact-files" aria-label="Project files"></div><details class="artifact-baseline-note"><summary>Task changes · مقارنة محلية</summary><p>خط مقارنة محلي ثابت للمهمة/المشروع داخل هذا التبويب، مو server git diff. لا يُعاد ضبطه بإعادة فتح الدردشة؛ إعادة تحميل الصفحة تبدأ خطاً جديداً. إحصاء الكتل كاستبدال، مو خوارزمية Git. العرض والمعاينة والتنزيل من لقطة منقّحة واحدة؛ المصدر المحفوظ لا يتغيّر. عند تجاوز حدود العرض لا تتوفر معاينة أو تنزيل ناقص بصمت.</p></details></section>
+ <p class="artifact-snapshot-note" role="status" dir="rtl"></p><div class="artifact-empty" dir="rtl"><span class="artifact-empty-icon" aria-hidden="true">${icon('code')}</span><h3>فكرتك تبدأ من هنا</h3><p>اوصف لأبو علي شتريد تبني بالدردشة.<br>ملفات مشروعك ومعاينته تظهر هنا، بمكان واحد.</p><button class="btn artifact-start">${icon('chat')} ابدأ بالدردشة</button><small>عندك مشروع؟ اختاره من القائمة بالأعلى.</small></div><iframe title="Project preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe><pre class="artifact-source" tabindex="0" hidden></pre><div class="artifact-diffs" hidden></div>
  <details class="artifact-review"><summary>PRs & Checks <span>حالة المستودع فقط</span></summary><button class="btn artifact-refresh-status">تحديث من GitHub</button><div class="artifact-remote" role="status">لم تُجلب بيانات بعد. لا يُشغّل هذا الزر فحوصات.</div></details>
 
- <footer class="artifact-actions"><button class="btn artifact-continue">متابعة بالدردشة</button><button class="btn artifact-export">تنزيل HTML المجمّع</button></footer>`;
+ <footer class="artifact-actions"><button class="btn artifact-continue">${icon('chat')} متابعة بالدردشة</button><button class="btn artifact-export">${icon('download')} تنزيل HTML المجمّع</button></footer>`;
  root.append(panel);let pane='preview',selected=null,file='index.html',lastHtml=null,focusReturn=null,currentView=null;
  const select=panel.querySelector('select'),frame=panel.querySelector('iframe'),code=panel.querySelector('pre'),diffs=panel.querySelector('.artifact-diffs');
  const remote=mountProjectStatus(panel.querySelector('.artifact-remote'),{projectId:()=>selected});
  function render(){
   const rows=workspaceRows('projects'),chat=getRow('conversations',state.ui.conversationId),desired=selected||chat?.project_id||state.ui.projectId;
-  const project=rows.find(p=>p.id===desired);selected=project?.id||null;panel.dataset.projectId=selected||'';
+  const project=rows.find(p=>p.id===desired);selected=project?.id||null;panel.dataset.projectId=selected||'';panel.classList.toggle('artifact-has-project',!!project);panel.dataset.view=pane;
   select.innerHTML='<option value="">اختر مشروعاً</option>'+rows.map(p=>`<option value="${esc(p.id)}" ${p.id===selected?'selected':''}>${esc(displayCode(p.name))}</option>`).join('');
   currentView=project?projectSnapshot(project):null;
   const files=currentView?.files||{},changes=currentView?.changes||[],byName=new Map(changes.map(c=>[c.name,c]));
@@ -44,6 +45,7 @@ export function mountChatPreview(root,{continueProject}){
  let loadingCleanup=null;
  const show=e=>{if(e.detail==='chat'){close();return;}focusReturn=document.activeElement;pane=['code','changes'].includes(e.detail)?e.detail:'preview';selected=getRow('conversations',state.ui.conversationId)?.project_id||state.ui.projectId||selected;panel.hidden=false;render();loadingCleanup?.();loadingCleanup=paintLoading(panel,'project');panel.querySelector('.artifact-close').focus();};
  const close=()=>{loadingCleanup?.();panel.hidden=true;remote.clear();(focusReturn?.isConnected?focusReturn:document.querySelector('.workspace-panel-toggle'))?.focus();};
+ panel.querySelector('.artifact-start').onclick=close;
  panel.querySelector('.artifact-close').onclick=close;select.onchange=()=>{selected=select.value;remote.clear();render();};
  panel.querySelectorAll('[data-artifact]').forEach(b=>b.onclick=()=>{pane=b.dataset.artifact;render();});
  panel.querySelector('.artifact-refresh-status').onclick=()=>void remote.refresh();

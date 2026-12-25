@@ -42,7 +42,8 @@ try{
    assert.equal(await page.evaluate(()=>window.studio.state.ui.conversationId),null);
    assert.equal(await page.evaluate(()=>window.studio.state.conversations.length),expectedConversations);
    assert.equal(await page.evaluate(()=>window.studio.state.messages[0].content),'History remains available.');
-   assert.equal(await page.evaluate(()=>window.studio.state.ui.projectId),'saved-project');
+   assert.equal(await page.evaluate(()=>window.studio.state.ui.projectId),null);
+   assert.ok(await page.evaluate(()=>window.studio.state.projects.some(p=>p.id==='saved-project')));
    assert.equal(await page.evaluate(()=>window.studio.state.settings.provider),'gemini');
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    assert.ok(await page.locator('.chat-empty').isVisible());
@@ -55,15 +56,17 @@ try{
   assert.equal(await page.locator('.msg-content').textContent(),'History remains available.');
   assert.equal(await page.locator('.studio-nav-drawer').count(),0);
   await page.evaluate(()=>window.studio.flushSave());await page.reload();await ready();await fresh();
-  for(const tab of ['Builder','Image Studio']){
-   await page.locator('.studio-menu-toggle').click();await page.locator('.sidebar-views button').filter({hasText:tab}).click();
-   assert.equal(await page.locator('#view').getAttribute('data-view'),tab==='Builder'?'builder':'images');
+  // Retired top-level modes redirect to Chat; Builder uses the project drawer.
+  for(const tab of ['builder','images']){
+   await page.evaluate(tab=>window.dispatchEvent(new CustomEvent('studio:navigate',{detail:tab})),tab);
+   assert.equal(await page.locator('#view').getAttribute('data-view'),'chat');
+   if(tab==='builder'){await page.locator('.chat-artifact-panel:not([hidden])').waitFor();await page.locator('.artifact-close').click();}
    expectedConversations=await page.evaluate(()=>window.studio.state.conversations.length);
    await page.evaluate(()=>window.studio.flushSave());await page.reload();await ready();await fresh();
   }
   // Explicit history access and preferences survive every reload; no blank DB rows.
   assert.ok(await page.evaluate(()=>window.studio.state.projects[0].html.includes('Preserved website')));
-  console.log(`  ✓ Chromium ${width}px: full app clean launch/reload, drawer closed, search/history + Builder/Image Studio accessible, data/model preserved, no horizontal overflow`);
+  console.log(`  ✓ Chromium ${width}px: full app clean launch/reload, drawer closed, search/history, retired modes route to Chat/project drawer, clean project scope, data/model preserved, no horizontal overflow`);
   await page.close();
  }
  console.log('FRESH START BROWSER PASSED: 4 viewport scenarios');
