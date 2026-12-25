@@ -15,6 +15,7 @@ import { renderChatView } from './chat.js';
 import {initTheme} from './theme.js';
 
 import { renderSettingsView } from './settings.js';
+import {openGuestAuth,completeGuestAuth,closeGuestAuth} from './guest-auth.js';
 import { renderAccountView } from './account-view.js';
 
 const TABS = [
@@ -131,10 +132,20 @@ async function boot() {
   on('sync', (s) => { lastSyncState = s; renderSyncPill(); });
   on('workspace', () => switchTab('chat'));
   let activeOwner=state.session?.user?.id;
-  on('session', () => { const owner=state.session?.user?.id;if(owner&&owner!==activeOwner)freshChatWorkspace({notify:false});activeOwner=owner; resetProviderStatus(); renderSyncPill(); switchTab('account'); void refreshProviderStatus(); });
+  on('session', () => {
+    const owner=state.session?.user?.id;
+    const draft=owner&&!activeOwner?completeGuestAuth():null;
+    if(!draft)closeGuestAuth();
+    if(owner&&owner!==activeOwner)freshChatWorkspace({notify:false});
+    activeOwner=owner;resetProviderStatus();renderSyncPill();switchTab(draft?'chat':'account');
+    if(draft){const input=document.querySelector('.composer-input');if(input){input.value=draft.text;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();}if(draft.text)toast('أبو علي: رجّعت مسودتك؛ راجعها واضغط إرسال حتى نكمل.','info');}
+    void refreshProviderStatus();
+  });
   setInterval(renderSyncPill, 30_000);
 
-  window.addEventListener('studio:navigate', (e) => switchTab(e.detail));
+  window.addEventListener('studio:auth',e=>openGuestAuth({mode:e.detail?.mode,text:document.querySelector('.composer-input')?.value||''}));
+  on('workspace',closeGuestAuth);
+  window.addEventListener('studio:navigate', (e) => {closeGuestAuth();switchTab(e.detail);});
   window.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key >= '1' && e.key <= '4') {
       e.preventDefault();

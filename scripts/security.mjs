@@ -148,6 +148,12 @@ try {
   check('fixed upstream and server-side auth only', seenURL === 'https://api.groq.com/openai/v1/chat/completions' && seenOptions.headers.Authorization === `Bearer ${env.GROQ_API_KEY}`);
   check('output tokens and number of completions bounded', JSON.parse(seenOptions.body).max_tokens === 4096 && JSON.parse(seenOptions.body).n === 1);
   check('server key stripped from successful JSON', !(await res.text()).includes(env.GROQ_API_KEY));
+  for(const cap of [768,0,-1,'768',90000]){
+    const bounded=await req('ai/groq/chat/completions',post({model:'test-model',max_tokens:cap}));await bounded.text();
+    check('quick output cap remains validated: '+cap,JSON.parse(seenOptions.body).max_tokens===(Number.isSafeInteger(cap)&&cap>0?Math.min(cap,4096):4096));
+  }
+  const quickGemini=await req('ai/gemini/models/test:streamGenerateContent',post({generationConfig:{maxOutputTokens:768,candidateCount:99}}),{...env,GEMINI_API_KEY:'test-gemini-fixture'});await quickGemini.text();
+  check('Gemini quick budget stays bounded and single candidate',JSON.parse(seenOptions.body).generationConfig.maxOutputTokens===768&&JSON.parse(seenOptions.body).generationConfig.candidateCount===1);
   upstreamMode = 'error';
   const failed = await req('ai/groq/chat/completions', post({}));
   check('upstream errors generic and secret-free', failed.status === 502 && !(await failed.text()).includes(env.GROQ_API_KEY));

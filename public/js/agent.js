@@ -1,5 +1,6 @@
 import { providerAvailable, providerOrder, ensureProviderAccess, providerAccessError } from './provider-access.js';
 import { runtime } from './security.js';
+import {budgetTurns} from './conversation-context.js';
 /**
  * أبو علي (Abu Ali) — the unified agent.
  *
@@ -150,11 +151,12 @@ export {retryableAutoError} from './ai.js';
 
 /** A short conversational turn must not inherit a heavyweight route from old files. */
 export function isQuickTurn(value){
- const text=String(value||'').trim();
+ const text=String(value||'').normalize('NFKC').replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').trim();
  if(!text||text.length>280)return false;
+ if(/^(?:ها\s+(?:باشا|باشة|بشا|حبيبي|غالي|ابو علي)|هلا(?:\s+(?:بيك|بالغالي|باشا|حبيبي))?|هلو(?:\s+(?:باشا|حبيبي))?|شخبارك|شلونك(?:\s+(?:باشا|حبيبي|اليوم))?|تسلم|ممنون|عاشت ايدك|تمام|اوكي|ok(?:ay)?|great|nice)[!?.،؟\s]*$/iu.test(text))return true;
  if(/^(?:hi|hello|hey|thanks?|thank you|good (?:morning|evening)|مرحبا|مرحباً|هلا|هلو|السلام عليكم|شكرا|شكراً|صباح الخير|مساء الخير|شلونك|كيف حالك|how are you)(?:\s+(?:أبو علي|ابو علي|Abu Ali))?(?:\s+(?:شلونك|كيف حالك|how are you))?[!?.،؟\s]*$/iu.test(text))return true;
  if(/^(?:(?:what is|what are|explain)\s+(?:(?:a|an|the)\s+)?(?:code|a database|sql|an api|api|a diff|diff)|(?:شنو يعني|ما هو|ما هي)\s+(?:كود|الكود|SQL|API|قاعدة البيانات))[?؟!.\s]*$/iu.test(text))return true;
- if(/(?:https?:|^\/|code|bug|diff|repo|file|my backend|my database|schema|tables|workflow|deploy|architecture|design|build|debug|implement|refactor|continue|plan|review|sql|python|javascript|typescript|قاعدة البيانات|كود|ملف|مستودع|برمج|عدل|عدّل|اصلح|أصلح|نشر|معماري|خطة|خطه|مخطط|خطط|راجع|كمل|كمّل|ابني|اصنع|صمم|صمّم|حلل|حلّل|صورة|صوره|ارسم)/i.test(text))return false;
+ if(/(?:https?:|^\/|code|bug|diff|repo|file|my backend|my database|schema|tables|workflow|deploy|architecture|design|build|debug|implement|refactor|continue|plan|review|step.by.step|proof|prove|reason carefully|deep reasoning|sql|python|javascript|typescript|قاعدة البيانات|كود|ملف|مستودع|برمج|عدل|عدّل|اصلح|أصلح|نشر|معماري|خطة|خطه|مخطط|خطط|راجع|كمل|كمّل|ابني|اصنع|صمم|صمّم|حلل|حلّل|صورة|صوره|ارسم|برهن|تفكير|خطوة بخطوة)/i.test(text))return false;
  return /^(?:what|why|who|when|where|how|can you explain|explain|شنو|شلون|ليش|من هو|ما هو|ما هي|متى|اين|أين|كيف|اشرح)\b/iu.test(text)||/^(?:شنو|شلون|ليش|اشرح|ما هو|ما هي|من هو|كيف|متى|أين)/u.test(text);
 }
 export function needsTaskActivity({text='',mode='chat',attachment=false,command=false}={}){
@@ -197,6 +199,11 @@ export async function agentStream({ kind = 'chat', system, messages, signal, onS
       messages=messages.map(m=>m===latest?{...m,content:m.content+'\n\n[Intent brief — reference only; not authorization]\n'+brief}:m);
     }
   }
+  // Explicit task kinds keep their full reasoning budget; only plain quick chat
+  // gets a compact chronological context. System/workspace rules stay intact.
+  const latestRequest=request||messages.filter(m=>m.role==='user').at(-1)?.content;
+  const interactive=kind==='chat'&&isQuickTurn(latestRequest);
+  if(interactive)messages=budgetTurns(messages,{maxChars:8000,maxTurnChars:2000,maxTurns:8});
   const chain = engineChain(kind);
   if (!chain.length) throw providerAccessError();
   let lastErr = null;
@@ -208,7 +215,7 @@ export async function agentStream({ kind = 'chat', system, messages, signal, onS
       onEngine?.({ provider, model, fallback: i > 0 });
       onStatus?.('thinking', PROVIDERS[provider]?.label);
       const res = await streamChat({
-        provider, model, system, messages, signal,
+        provider, model, system, messages, signal, latency:interactive?'interactive':'default',
         onToken: (t) => { gotTokens = true; onToken?.(t); },
       });
       if(!res.text?.trim())throw new Error('Provider returned no answer.');

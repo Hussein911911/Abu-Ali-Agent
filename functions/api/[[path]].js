@@ -264,8 +264,8 @@ export async function onRequest({ request, env }) {
     if (!key) return failure(503, 'PROVIDER_NOT_CONFIGURED');
     const b = request.method === 'POST' ? await bodyJSON(request) : null;
     if (b) {
-      if (provider === 'gemini') { b.generationConfig = { ...b.generationConfig, maxOutputTokens: 4096, candidateCount: 1 }; }
-      else { b.max_tokens = 4096; b.n = 1; delete b.max_completion_tokens; }
+      if (provider === 'gemini') { const requested=b.generationConfig?.maxOutputTokens;b.generationConfig = { ...b.generationConfig, maxOutputTokens: Number.isSafeInteger(requested)&&requested>0?Math.min(requested,4096):4096, candidateCount: 1 }; }
+      else { b.max_tokens = Number.isSafeInteger(b.max_tokens)&&b.max_tokens>0?Math.min(b.max_tokens,4096):4096; b.n = 1; delete b.max_completion_tokens; }
     }
     const target = `${BASES[provider]}/${route}${provider === 'gemini' && route.includes('streamGenerateContent') ? '?alt=sse' : ''}`;
     const res = await upstream(target, { method: request.method, headers: { 'Content-Type': 'application/json', ...(provider === 'gemini' ? { 'x-goog-api-key': key } : { Authorization: `Bearer ${key}` }) }, body: b ? JSON.stringify(b) : undefined }, 60000, 'PROVIDER');
