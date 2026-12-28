@@ -58,9 +58,12 @@ export function mountClosedLoop(host,{conversationId,project,confirm,draft,cance
   taskStep(task,'deploy','unknown');step(3,'أبو علي: انتهت مهلة المتابعة؛ هذا لا يعني فشل النشر. تقدر تكمّل الفحص بدون إعادة دمج أو نشر.');button('متابعة الحالة — قراءة فقط',monitor);collapse();
  }
  async function merge(){
-  valid();const status=await api('cloudflare','status');if(status.selected?.revision!==selected.revision||status.selected?.name!==selected.name)throw abort();await api('cloudflare','read',null,{action:'workflow',repo,commit:'0'.repeat(40),branch:base});const detail=await api('github','request',{path:`/repos/${repo}/pulls/${pr.number}`,method:'GET'});
+  valid();const detail=await api('github','request',{path:`/repos/${repo}/pulls/${pr.number}`,method:'GET'});
   const result=await gated('merge_pull_request',{number:pr.number,sha:detail.head?.sha});commit=result.data?.commit;
-  if(! /^[a-f0-9]{40}$/.test(commit||''))throw new Error('Invalid merge response');taskStep(task,'pr','merged');await monitor();
+  if(! /^[a-f0-9]{40}$/.test(commit||''))throw new Error('Invalid merge response');taskStep(task,'pr','merged');
+  step(3,'تم دمج PR بتأكيدك. حالة النشر غير متحققة؛ نجاح الدمج مو إثبات نجاح الموقع.');
+  button('متابعة النشر — قراءة فقط',async()=>{await inspect();await monitor();});
+
  }
  async function deploy(){
   task=taskHandle(conversationId(),'workflow');pendingStage='deploy';epoch=sessionEpoch;workspace=activeWorkspaceId();controller=new AbortController();
@@ -83,13 +86,13 @@ export function mountClosedLoop(host,{conversationId,project,confirm,draft,cance
   if(!candidates.length){step(1,'ما لقيت PR مفتوح مؤهل ضمن أول 10 نتائج بالمستودع والفرع المحددين. هذا مو حكم على الملفات المحلية أو بقية النتائج. إذا المشروع محلي، جهّز PR أولاً.');button('فحص ثم طلب تأكيد إنشاء PR',start);return;}
   step(1,'هذه PRs مفتوحة بالمستودع المختار، مو دليل أنها تخص الملفات المحلية. اختَر رقماً تعرفه للمراجعة؛ لا دمج تلقائي.');
   for(const item of candidates)button(`مراجعة PR #${item.number}`,async()=>{
-   valid();await inspect(profile.id);const detail=await api('github','request',{path:`/repos/${repo}/pulls/${item.number}`,method:'GET'});
+   valid();await inspect(profile.id,{pages:false});const detail=await api('github','request',{path:`/repos/${repo}/pulls/${item.number}`,method:'GET'});
    if(detail.state!=='open'||detail.draft||detail.base?.ref!==base||detail.head?.repo?.full_name!==repo)throw new Error('PR changed');
    pr={number:item.number,branch:detail.head?.ref};step(2,`PR #${pr.number} مختار للمراجعة. تأكد أنه المطلوب؛ الدمج قد يبدأ نشر Pages.`);offerChecks();button('مراجعة وتأكيد دمج PR',merge);
   });
  }
  async function start(){
-  task=taskHandle(conversationId(),'workflow');await inspect();const p=project();if(!p?.html&&!Object.keys(p?.files||{}).length)throw Object.assign(new Error('No project files'),{code:'NO_PROJECT_FILES'});
+  task=taskHandle(conversationId(),'workflow');await inspect(undefined,{pages:false});const p=project();if(!p?.html&&!Object.keys(p?.files||{}).length)throw Object.assign(new Error('No project files'),{code:'NO_PROJECT_FILES'});
   step(1,'أبو علي: أجهّز ملفات المشروع الحالي لفرع جديد وPR؛ لا تعديل على الفرع الافتراضي.');
   onProgress('context');const result=await gated('push',{});pr=result.data;onProgress('pr');if(!Number.isSafeInteger(pr?.number))throw new Error('Invalid PR response');taskStep(task,'pr','opened');
   step(2,`أبو علي: تم إنشاء PR #${pr.number}. راجع التغييرات في GitHub؛ الدمج والنشر يحتاجان تأكيداً جديداً.`);
@@ -107,9 +110,9 @@ export function mountClosedLoop(host,{conversationId,project,confirm,draft,cance
    if(!result?.ok)return;
    busy=false;task=taskHandle(conversationId(),'workflow');
    if(result.type==='github'&&result.action==='push'&&result.data?.number)await guarded(async()=>{
-    await inspect(result.profileId);pr=result.data;taskStep(task,'pr','opened');onProgress('pr');step(2,`أبو علي: PR #${pr.number} جاهز للمراجعة؛ الدمج يحتاج تأكيداً مستقلاً.`);offerChecks();button('مراجعة وتأكيد دمج PR',merge);
+    await inspect(result.profileId,{pages:false});pr=result.data;taskStep(task,'pr','opened');onProgress('pr');step(2,`أبو علي: PR #${pr.number} جاهز للمراجعة؛ الدمج يحتاج تأكيداً مستقلاً.`);offerChecks();button('مراجعة وتأكيد دمج PR',merge);
    });
-   else if(result.type==='github'&&result.action==='merge_pull_request'&&result.data?.commit)await guarded(async()=>{await inspect(result.profileId);commit=result.data.commit;taskStep(task,'pr','merged');pr={number:result.data.number};await monitor();});
+   else if(result.type==='github'&&result.action==='merge_pull_request'&&result.data?.commit)await guarded(async()=>{await inspect(result.profileId,{pages:false});commit=result.data.commit;taskStep(task,'pr','merged');pr={number:result.data.number};step(3,'تم دمج PR بتأكيد؛ النشر غير متحقق.');button('متابعة النشر — قراءة فقط',async()=>{await inspect();await monitor();});});
    else if(result.type==='cloudflare'&&result.data?.id)await guarded(async()=>{
     epoch=sessionEpoch;workspace=activeWorkspaceId();controller=new AbortController();profile=activeProfiles(conversationId()).find(p=>p.id===result.profileId);if(!profile)throw abort();const status=await api('cloudflare','status');selected=status.selected;if(selected?.name!==profile.config.project)throw abort();deploymentId=result.data.id;await monitor();
    });

@@ -49,11 +49,12 @@ try{
  check('expired and overlong ledger insert rejected',!await rpc({p_jti:crypto.randomUUID(),p_expires_at:new Date(Date.now()-1000).toISOString()})&&!await rpc({p_jti:crypto.randomUUID(),p_expires_at:new Date(Date.now()+600000).toISOString()}));
  await db.exec('SET ROLE anon');await assert.rejects(()=>rpc({p_jti:nonce,p_expires_at:expiry}));check('anonymous RPC denied',true);await db.exec('SET ROLE authenticated');
  await db.exec("SET request.jwt.claim.sub='22222222-2222-4222-8222-222222222222'");check('spent ledger isolated by authenticated owner',await rpc({p_jti:nonce,p_expires_at:expiry}));await db.exec("SET request.jwt.claim.sub='11111111-1111-4111-8111-111111111111'");
- const upstreamCalls=[];let matchIds=[{id:5}],health='ACTIVE_HEALTHY',partial=false,storeDown=false,head='a'.repeat(40),prBase='main',prRepo='o/r',ciHead='d'.repeat(40),ciActive=true,ciStatus=204;
+ const upstreamCalls=[];let matchIds=[{id:5}],health='ACTIVE_HEALTHY',partial=false,storeDown=false,head='a'.repeat(40),prBase='main',prRepo='o/r',ciHead='d'.repeat(40),ciActive=true,ciStatus=204,schemaFail=false;
  const upstream=async(url,opts={})=>{
   upstreamCalls.push({url,opts});
   if(url.startsWith('https://studio-auth.test/rest/v1/rpc/')){assert.equal(opts.headers.Authorization,'Bearer studio-jwt');assert.equal(opts.headers.apikey,'sb_publishable_studio');return storeDown?new Response('',{status:404}):Response.json(await rpc(JSON.parse(opts.body)));}
   if(url==='https://api.supabase.com/v1/projects')return Response.json([{id:'abcdefgh',organization_id:'org',status:health}]);
+  if(url==='https://api.supabase.com/v1/projects/abcdefgh/database/query')return schemaFail?new Response('',{status:503}):Response.json([]);
   if(url.includes('.supabase.co/rest/v1/'))return Response.json(opts.method==='GET'?matchIds:[{id:5,name:'new'}]);
   if(url.endsWith('/repos/o/r'))return Response.json({default_branch:'main'});
   if(url.endsWith('/actions/workflows/studio-check.yml/dispatches'))return new Response(null,{status:ciStatus});
@@ -124,6 +125,17 @@ try{
  p=await prepare('supabase','delete',{projectRef:'abcdefgh',table:'orders',filter:'status=eq.old',limit:1});await confirm(p,'supabase');matchIds=[{id:6}];check('changed rows invalidate delete',(await run('supabase','execute',{approvalId:p.approvalId})).status===409);matchIds=[{id:5}];
  p=await prepare('supabase','delete',{projectRef:'abcdefgh',table:'orders',filter:'status=eq.old',limit:1});await confirm(p,'supabase');check('bounded delete supported',(await run('supabase','execute',{approvalId:p.approvalId})).ok);
  p=await prepare('supabase','insert',{projectRef:'abcdefgh',table:'orders',rows:[{name:'new'}]});await confirm(p,'supabase');check('public-key insert supported',(await run('supabase','execute',{approvalId:p.approvalId})).ok);
+ const schemaParams={projectRef:'abcdefgh',plan:{tables:[{name:'app_orders',columns:[{name:'label',type:'text'}]}]}};
+ invalid('supabase','create_tables',{...schemaParams,sql:'DROP TABLE users'});check('schema operation rejects caller SQL instead of executing it',true);
+ const schemaCalls=()=>upstreamCalls.filter(c=>c.url.endsWith('/database/query'));
+ p=await prepare('supabase','create_tables',schemaParams);check('schema prepare shows complete generated SQL without executing it',schemaCalls().length===0&&p.summary.sql.includes('FORCE ROW LEVEL SECURITY')&&p.summary.tables[0]==='app_orders');
+ check('prepared schema cannot execute without confirmation',(await run('supabase','execute',{approvalId:p.approvalId})).status===403&&schemaCalls().length===0);
+ await confirm(p,'supabase');storeDown=true;check('schema creation fails closed if genuine Studio ledger unavailable',(await run('supabase','execute',{approvalId:p.approvalId})).status===503&&schemaCalls().length===0);storeDown=false;
+ result=await run('supabase','execute',{approvalId:p.approvalId});check('confirmed schema creation is pinned to selected Management API project',result.ok&&schemaCalls().length===1);
+ const schemaRequest=schemaCalls()[0];check('schema uses only management OAuth server-side, never Studio JWT or service role',schemaRequest.opts.headers.Authorization==='Bearer private-management-token'&&!schemaRequest.opts.body.includes('private-management-token')&&!schemaRequest.opts.body.includes('studio-jwt')&&JSON.parse(schemaRequest.opts.body).read_only===false);
+ check('schema approval is single use',(await run('supabase','execute',{approvalId:p.approvalId})).status===403&&schemaCalls().length===1);
+ p=await prepare('supabase','create_tables',schemaParams);await confirm(p,'supabase');schemaFail=true;check('uncertain DDL failure never returns success',(await run('supabase','execute',{approvalId:p.approvalId})).status===502);const afterSchemaFailure=schemaCalls().length;
+ check('uncertain DDL is not automatically replayed',(await run('supabase','execute',{approvalId:p.approvalId})).status===403&&schemaCalls().length===afterSchemaFailure);schemaFail=false;
  health='INACTIVE';check('inactive project rejected',(await run('supabase','prepare',{action:'insert',params:{projectRef:'abcdefgh',table:'orders',row:{name:'x'}}})).status===409);health='ACTIVE_HEALTHY';
  check('project mismatch rejected',(await run('supabase','prepare',{action:'insert',params:{projectRef:'wrongref',table:'orders',row:{name:'x'}}})).status===403);
  check('missing signing secret fails closed',(await run('github','prepare',{action:'create_branch',params:{repo:'o/r',branch:'abu-ali/test'}},ghSession,{})).status===503);

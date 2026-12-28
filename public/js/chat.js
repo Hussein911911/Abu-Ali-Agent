@@ -1,3 +1,5 @@
+import {databaseSQL} from './database-plan.js';
+import {mountDatabaseSetup,DATABASE_PLAN_FILE} from './database-ui.js';
 import {mergeFollowUp,projectEvidence,siteStatusInquiry} from './chat-continuity.js';
 import {chatFailure} from './chat-failure.js';
 import {ciCommandRef} from './ci-ref.js';
@@ -303,6 +305,23 @@ export function renderChatPanel(root, opts = {}) {
     closedLoop=mountClosedLoop(host,{onDismiss:()=>{actionCard.hidden=true;},onProgress:key=>activityStep(activityMessageId,key),conversationId:()=>conv?.id,project:()=>getRow('projects',opts.projectId||getRow('conversations',conv?.id)?.project_id),cancelConfirm:()=>resolveConnectorConfirm(false),confirm:details=>confirmConnectorAction({...details,description:details.description+' — دمج PR قد يبدأ نشر Pages تلقائياً.'}),draft:text=>{input.value=text;autosize();input.focus();}});
     emit('workflow-card');
   }
+  let databaseCleanup=null,databaseModal=null;
+  function openDatabase(){
+    const project=()=>getRow('projects',opts.projectId||conv?.project_id);
+    if(!conv||!project()){toast('ابني أو افتح مشروع بهالمحادثة أولاً حتى ينحفظ مخططه ويا ملفاته.','info');return;}
+    databaseModal?.close();databaseCleanup?.();const body=document.createElement('div');let review=null,resolveReview=null;
+    const cancelReview=()=>{const resolve=resolveReview;resolveReview=null;review?.close();review=null;resolve?.(false);};
+    const reviewSchema=details=>new Promise(resolve=>{
+      cancelReview();resolveReview=resolve;const pre=document.createElement('pre');pre.className='database-confirm-sql';pre.textContent=details.description;
+      const finish=approved=>{const pending=resolveReview;resolveReview=null;pending?.(approved);};
+      review=modal({title:'تأكيد مستقل · إنشاء جداول Supabase',body:pre,wide:true,onClose:()=>finish(false),actions:[{label:'إلغاء',kind:'ghost',onClick:()=>finish(false)},{label:'أؤكد إنشاء الجداول المعروضة',kind:'danger',onClick:()=>finish(true)}]});
+    });
+    databaseCleanup=mountDatabaseSetup(body,{conversation:()=>conv?.id,project,save:value=>{const p=project();if(p)patchRow('projects',p.id,{files:{...(p.files||{}),[DATABASE_PLAN_FILE]:value,'supabase/schema.sql':databaseSQL(JSON.parse(value))}});},confirm:reviewSchema,cancelConfirm:cancelReview});
+    databaseModal=modal({title:'قاعدة بيانات المشروع · مراجعة وتأكيد',body,wide:true,onClose:()=>{databaseCleanup?.();databaseCleanup=null;}});
+  }
+  const databaseEvent=()=>openDatabase(),publishEvent=()=>{if(closedLoop)closedLoop.reopen();else openClosedLoop();};
+  window.addEventListener('studio:project-database',databaseEvent);window.addEventListener('studio:project-publish',publishEvent);
+  offs.push(()=>{databaseModal?.close();databaseCleanup?.();window.removeEventListener('studio:project-database',databaseEvent);window.removeEventListener('studio:project-publish',publishEvent);});
   offs.push(()=>closedLoop?.cleanup());
   const reopenWorkflow=()=>{if(closedLoop)closedLoop.reopen();else openClosedLoop();};
   window.addEventListener('studio:reopen-workflow',reopenWorkflow);offs.push(()=>window.removeEventListener('studio:reopen-workflow',reopenWorkflow));
@@ -369,7 +388,7 @@ export function renderChatPanel(root, opts = {}) {
 
   root.querySelector('.composer-add').addEventListener('click',e=>{
     const menu=document.createElement('div');menu.className='composer-quick-menu';
-    const groups=[['إرفاق',[['إرفاق صورة أو ملف',()=>attachInput.click()]]],['إجراءات سريعة',[['توضيح المهمة',()=>{const value=input.value.trim();if(value&&!streaming&&!attachment&&clarification.handle(value,{force:true})){input.value='';quickMenu.hide();autosize();}else toast('أبو علي: اكتب المهمة أولاً.','warn');}],['مهمة بالخلفية',()=>dispatchBackground()],['نشر المشروع',()=>openClosedLoop()]]],['سياق المحادثة',[['ربط السياق',()=>root.querySelector('.handoff-btn').click()]]]];
+    const groups=[['إرفاق',[['إرفاق صورة أو ملف',()=>attachInput.click()]]],['إجراءات سريعة',[['توضيح المهمة',()=>{const value=input.value.trim();if(value&&!streaming&&!attachment&&clarification.handle(value,{force:true})){input.value='';quickMenu.hide();autosize();}else toast('أبو علي: اكتب المهمة أولاً.','warn');}],['مهمة بالخلفية',()=>dispatchBackground()],['نشر المشروع',()=>openClosedLoop()],['قاعدة بيانات المشروع',()=>openDatabase()]]],['سياق المحادثة',[['ربط السياق',()=>root.querySelector('.handoff-btn').click()]]]];
     for(const [label,items]of groups){const heading=document.createElement('small');heading.textContent=label;menu.append(heading);for(const [text,run]of items){const button=document.createElement('button');button.textContent=text;button.onclick=()=>{closePopovers();run();};menu.append(button);}}popover(e.currentTarget,menu,{width:240});
   });
   const connBtn = root.querySelector('.conn-btn');
@@ -791,6 +810,7 @@ export function renderChatPanel(root, opts = {}) {
     if(streaming&&text&&!forceImage&&!attachment&&!/^\/(?:ci|workflow)\b/.test(text)){dispatchBackground(text);return;}
     const background=text.match(/^\/(?:background|bg)\s+([\s\S]+)$/i);if(background){dispatchBackground(background[1]);return;}
     if(/^\/workflow\s*$/i.test(text)){if(!streaming){input.value='';openClosedLoop();}return;}
+    if(/^\/database\s*$/i.test(text)&&!streaming){input.value='';quickMenu.hide();autosize();openDatabase();return;}
     const command=parseQuickCommand(text);
     if(command?.id==='ci'){
       if(streaming)return;

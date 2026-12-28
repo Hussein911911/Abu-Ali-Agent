@@ -533,3 +533,15 @@ body.has-oauth {
  .has-oauth .chat-artifact-panel { width:clamp(480px,50%,760px); box-shadow:none; }
 }
 @media(min-width:760px) and (max-width:999px) { .has-oauth .chat-artifact-panel { width:100%; } }
+
+.has-oauth .database-setup { display:grid; gap:12px; min-width:0; }
+.has-oauth .database-setup p { font-size:13px; line-height:1.9; overflow-wrap:anywhere; }
+.has-oauth .database-plan-input { width:100%; max-width:100%; font:13px/1.7 monospace; min-height:200px; }
+.has-oauth .database-setup pre { direction:ltr; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere; max-height:320px; overflow:auto; padding:12px; background:var(--studio-code); }
+.has-oauth .database-setup summary { min-height:44px; align-content:center; cursor:pointer; }
+.has-oauth .database-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.has-oauth .database-actions button { min-height:44px; white-space:normal; }
+.has-oauth .artifact-folder { border:0; padding:0; margin:4px 0; }
+.has-oauth .artifact-folder>summary { min-height:44px; align-content:center; cursor:pointer; font:12px/1.7 monospace; direction:ltr; text-align:left; }
+.has-oauth .artifact-folder-children { padding-inline-start:12px; border-inline-start:1px solid var(--studio-line); }
+.has-oauth .database-confirm-sql { max-width:100%; max-height:55vh; white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; direction:ltr; text-align:left; font:12px/1.8 monospace; }
