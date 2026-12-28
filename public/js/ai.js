@@ -428,7 +428,7 @@ export const supportsVision=(provider,model)=>provider==='gemini'?/^gemini-/i.te
 export async function visionAnalyze({ provider, model, imageDataUrl, prompt, system, history = [], signal }) {
   const epoch=sessionEpoch,rules=workspaceRulesContext();
   if(!validImageData(imageDataUrl))throw new Error('Invalid image or image exceeds vision payload limit.');
-  if(!supportsVision(provider,model))throw new Error('Selected model does not support vision. Choose Auto or a vision-capable Gemini/Llama model.');
+  if(!supportsVision(provider,model))throw Object.assign(new Error('Selected model does not support vision. Choose Auto or a vision-capable Gemini/Llama model.'),{code:'VISION_UNSUPPORTED'});
   await ensureProviderAccess();
   const p = PROVIDERS[provider];
   if (!p) throw new Error(`Unknown provider: ${provider}`);

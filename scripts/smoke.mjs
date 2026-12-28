@@ -333,7 +333,7 @@ composerInput.value = 'trigger an error';
 sendBtn.click();
 await wait(400);
 const errBar = doc.querySelector('.builder-chat .chat-error');
-check('error banner visible with clear message', !errBar.hidden && errBar.textContent.includes('does not exist'));
+check('error banner visible with clear message', !errBar.hidden && errBar.textContent.includes('النموذج أو مسار الخدمة مو متاح'));
 check('spinner stopped immediately on error', !sendBtn.classList.contains('stopping'));
 check('empty placeholder removed (tombstoned)', store.state.messages.length === msgCountBefore + 1); // only the user msg remains
 check('tombstone recorded for sync', store.meta.deleted.some((d) => d.table === 'messages'));

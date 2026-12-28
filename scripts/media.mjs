@@ -83,7 +83,7 @@ try{
  panel.cleanup();panel=null;
  store.setSettings({provider:'groq',model:'openai/gpt-oss-120b'},{legacyConsent:true});store.createConversation({provider:'groq',model:'openai/gpt-oss-120b'});panel=renderChatPanel(root,{mode:'chat'});
  const badInput=root.querySelector('.attach-input');Object.defineProperty(badInput,'files',{configurable:true,value:[{type:'image/png',size:100,name:'gate.png'}]});badInput.dispatchEvent(new Event('change'));await wait();root.querySelector('.composer-input').value='Inspect this';root.querySelector('.send-btn').click();await wait();
- check('manual text-only model shows vision support error instead of hallucinating',!root.querySelector('.chat-error').hidden&&root.querySelector('.chat-error').textContent.includes('does not support vision'));
+ check('manual text-only model shows vision support error instead of hallucinating',!root.querySelector('.chat-error').hidden&&root.querySelector('.chat-error').textContent.includes('ما يدعم تحليل الصور'));
  panel.cleanup();store.setSettings({provider:'auto',model:'auto'},{legacyConsent:true});store.setUI({conversationId:null});panel=renderChatPanel(root,{mode:'chat'});
  const autoInput=root.querySelector('.attach-input');Object.defineProperty(autoInput,'files',{configurable:true,value:[{type:'image/png',size:100,name:'gate.png'}]});autoInput.dispatchEvent(new Event('change'));await wait();root.querySelector('.send-btn').click();await wait();await wait();
  check('Auto handles image-only messages using a vision provider',root.textContent.includes('golden gate')&&root.querySelector('.message-attachment'));

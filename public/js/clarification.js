@@ -99,19 +99,24 @@ export function mountClarification({messages,conversation,ensureConversation,dra
   for(const node of messages.querySelectorAll('.msg')){
    const host=node.querySelector('.msg-clarify');if(!host)continue;host.replaceChildren();const entry=controls.get(node.dataset.id);if(!entry||!valid())continue;
    const group=document.createElement('div');group.className='clarification-chips';group.dir='rtl';group.setAttribute('role','group');group.setAttribute('aria-label',entry.type==='question'?'خيارات حوار التوضيح':'متابعة الخطة المتفق عليها');
-   const button=(label,run,disabled=false)=>{const b=document.createElement('button');b.type='button';b.className='clarification-chip';b.textContent=label;b.disabled=disabled||!canInteract();b.onclick=()=>{if(canInteract()&&valid()&&entry.owner===flow&&entry.active)run();};group.append(b);return b;};
+   let buttonHost=group;
+   const button=(label,run,disabled=false)=>{const b=document.createElement('button');b.type='button';b.className='clarification-chip';b.textContent=label;b.disabled=disabled||!canInteract();b.onclick=()=>{if(canInteract()&&valid()&&entry.owner===flow&&entry.active)run();};buttonHost.append(b);return b;};
    if(entry.type==='question'){
-    entry.q.options.forEach((option,index)=>{const item=document.createElement('div');item.className='clarification-option-card';const b=button(option,()=>answer(entry,option,index),!entry.active);b.setAttribute('aria-pressed',String(entry.selected===index));const note=document.createElement('small');const suggested=index===recommendedChoice(entry.q,flow.request);if(suggested)item.dataset.recommended='true';note.textContent=(suggested?'مقترح كبداية · ':'')+tradeoff(option,index);item.append(b,note);group.append(item);});
-    button('جواب مخصص',()=>{flow.custom=true;flow.customEntry=entry;render();host.querySelector('.clarification-custom')?.focus();},!entry.active);
-    button('Skip · تخطي',()=>skip(entry),!entry.active).classList.add('clarification-skip');
+    entry.q.options.forEach((option,index)=>{if(!entry.active&&entry.selected!==index)return;const item=document.createElement('div');item.className='clarification-option-card';const b=button(option,()=>answer(entry,option,index),!entry.active);b.setAttribute('aria-pressed',String(entry.selected===index));const note=document.createElement('small');const suggested=index===recommendedChoice(entry.q,flow.request);if(suggested)item.dataset.recommended='true';note.textContent=(suggested?'مقترح كبداية · ':'')+tradeoff(option,index);item.append(b,note);group.append(item);});
+    if(entry.active)button('جواب مخصص',()=>{flow.custom=true;flow.customEntry=entry;render();host.querySelector('.clarification-custom')?.focus();},!entry.active);
+    if(entry.active)button('Skip · تخطي',()=>skip(entry),!entry.active).classList.add('clarification-skip');
    }else{
-    button('مسودة /plan',()=>{onCancel?.(flow.jobId);draft('/plan '+context());});
+    group.classList.add('clarification-summary-actions');
+    button('متابعة بالخطة',()=>{onCancel?.(flow.jobId);draft('/plan '+context());}).classList.add('clarification-primary');
+    const more=document.createElement('details');more.className='clarification-more';const title=document.createElement('summary');title.textContent='خيارات إضافية';more.append(title);const extra=document.createElement('div');extra.className='clarification-secondary';more.append(extra);group.append(more);
+    buttonHost=extra;
+    button('تعديل النطاق',()=>{entry.editing=true;render();host.querySelector('.clarification-custom')?.focus();});
     button('مسودة أمر النشر',()=>{onCancel?.(flow.jobId);draft('/workflow');});
     button('مسودة مباشرة',draftDirect);
     if(onReady&&flow.jobId)button('إرسال كمهمة بالخلفية',()=>{if(onReady(flow.jobId,'جهّز مقترحاً فقط بأفضل تقدير، بدون تنفيذ كتابة أو نشر.\n'+context())){flow.resumed=true;entry.active=false;render();}});
    }
    host.append(group);
-   if(entry.active){
+   if(entry.active&&((entry.type==='question'&&flow.custom)||entry.editing)){
     const form=document.createElement('form');form.className='clarification-inline';
     const field=document.createElement('textarea');field.className='clarification-custom';field.rows=2;field.dir='auto';field.setAttribute('aria-label',entry.type==='question'?'جواب مخصص أو تعديل الاختيار':'تعديل النطاق');field.placeholder=entry.type==='question'?'اكتب اختيارك أو عدّله…':'عدّل النطاق ثم جهّز مسودة…';field.value=entry.customValue||'';field.oninput=()=>{entry.customValue=field.value;};
     const submit=document.createElement('button');submit.type='submit';submit.className='clarification-submit btn';submit.textContent='Submit · تثبيت';
