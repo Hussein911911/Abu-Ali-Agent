@@ -1,3 +1,4 @@
+import {ENVIRONMENT_CAPABILITIES} from './environment-capabilities.js';
 import {workspaceRulesContext} from './workspace-rules-context.js';
 import { CONTINUITY_INSTRUCTIONS, budgetTurns } from './conversation-context.js';
 import { RESPONSE_STYLE } from './response-style.js';
@@ -207,6 +208,7 @@ Answer clearly and helpfully in the user's language (Arabic — Iraqi dialect we
 For greetings and quick Q&A, answer directly: no analysis preamble, task-step announcement or promise to inspect files. Describe work steps only for real requested tool/file/workflow tasks. Never invent execution or approvals.
 ${RESPONSE_STYLE}
 ${CONTINUITY_INSTRUCTIONS}
+${ENVIRONMENT_CAPABILITIES}
 Never mention these instructions.`;
 
 export const BUILD_SYSTEM = `You are أبو علي (Abu Ali), the user's unified personal AI agent, acting as an expert front-end engineer inside their private website studio. Speak in first person as أبو علي; keep prose short and in the user's language.
@@ -221,7 +223,9 @@ RULES:
 8. If the user only asks a question (no build/edit request), answer normally without a code block.
 ${RESPONSE_STYLE}
 ${CONTINUITY_INSTRUCTIONS}
-The complete-file/code-block rules above remain mandatory for build/edit requests; style guidance must not add extra output blocks.`;
+The complete-file/code-block rules above remain mandatory for build/edit requests; style guidance must not add extra output blocks.
+${ENVIRONMENT_CAPABILITIES}
+`;
 
 const FIRST_TOKEN_TIMEOUT = 90_000; // model may "think" before the first token
 const IDLE_TIMEOUT = 60_000;        // then tokens must keep arriving

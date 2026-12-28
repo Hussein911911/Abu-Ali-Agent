@@ -1,0 +1,70 @@
+# Review before installing at .github/workflows/studio-check.yml on the default branch.
+# Manual checks only. No deployment, repository write, secrets, inputs or artifacts.
+name: Studio website checks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: studio-website-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f package.json ]; then
+            if [ ! -f package-lock.json ]; then
+              echo 'A reviewed package-lock.json is required for npm projects.'
+              exit 1
+            fi
+            npm ci
+          else
+            echo 'Static website: no dependency installation needed.'
+          fi
+      - name: TypeScript
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f package.json ]; then npm run typecheck --if-present; fi
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f package.json ]; then npm run build --if-present; fi
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const candidates=['dist/index.html','build/index.html','index.html'];
+          const entry=candidates.find(p=>fs.existsSync(p)&&fs.lstatSync(p).isFile()&&!fs.lstatSync(p).isSymbolicLink());
+          if(!entry)throw new Error('No static website entry: expected dist/index.html, build/index.html or index.html. SSR backends need a separate reviewed workflow.');
+          const stat=fs.statSync(entry);
+          if(stat.size>2_000_000)throw new Error('HTML entry exceeds the 2 MB validation limit.');
+          const html=fs.readFileSync(entry,'utf8');
+          if(!/<!doctype\s+html\s*>/i.test(html)||!/<html(?:\s|>)/i.test(html)||!/<\/html\s*>/i.test(html))throw new Error('HTML document is incomplete: doctype and opening/closing html tags are required.');
+          console.log('Static HTML entry validation passed. This is not a browser, accessibility, security, payment or deployment test.');
+          NODE
+      - name: Unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f package.json ]; then
+            if node -e "const p=require('./package.json');process.exit(typeof p.scripts?.['test:ci']==='string'?0:1)"; then
+              npm run test:ci
+            else
+              echo 'No test:ci script configured: no automated test suite was run.'
+            fi
+          else
+            echo 'Static website: no test runner configured; HTML checks are not a full test suite.'
+          fi

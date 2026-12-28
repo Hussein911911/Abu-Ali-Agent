@@ -30,7 +30,7 @@ export const CONNECTOR_CATALOG = {
     dashboardLabel: 'إنشاء توكن Fine-grained',
     guide: 'اربط GitHub من Connect واختر المستودع. كل رفع ينشئ فرع عمل وطلب دمج بعد تأكيدك؛ الربط اليدوي للقراءة فقط.',
     securityNote: 'الكتابة تحتاج OAuth وتأكيد السيرفر؛ لا رفع مباشر إلى الفرع الافتراضي ولا دمج تلقائي.',
-    capabilities: 'inspect repo tree, read files, list commits/PRs, create_branch (abu-ali/name), create_pull_request (head,title), push project via feature branch + PR; no automatic merge',
+    capabilities: 'inspect repo tree, read files, list commits/PRs, create_branch (abu-ali/name), create_pull_request (head,title), push project via feature branch + PR; merge requires separate explicit confirmation; local/manual profiles are read-only; no shell/npm/container execution',
     fields: [
       { key: 'name', label: 'اسم الحساب', required: true, placeholder: 'حسابي الشخصي' },
       { key: 'repo', label: 'المستودع الافتراضي (owner/name)', config: true, placeholder: 'hussein/my-site' },
@@ -59,7 +59,7 @@ export const CONNECTOR_CATALOG = {
     dashboardLabel: 'اختيار المشروع من لوحة Supabase',
     guide: 'افتح لوحة Supabase واختر مشروعك → Settings → API، وانسخ Project URL والمفتاح العام (publishable / anon).',
     securityNote: 'استخدم المفتاح العام anon/publishable فقط — ممنوع مفتاح service_role لأنه يتجاوز كل الحماية.',
-    capabilities: 'inspect tables/schema, select rows, list buckets, insert rows; update requires values + exact filter column=eq.value + integer limit 1..25; delete requires same filter and limit; protected tables denied',
+    capabilities: 'inspect tables/schema, select rows, list buckets, insert rows; update requires values + exact filter column=eq.value + integer limit 1..25; delete requires same filter and limit; protected tables denied; no arbitrary SQL, CREATE TABLE, migrations, RLS changes or service_role session',
     fields: [
       { key: 'name', label: 'اسم المشروع', required: true, placeholder: 'مشروع المتجر' },
       { key: 'url', label: 'Project URL', config: true, required: true, placeholder: 'https://xxxx.supabase.co' },

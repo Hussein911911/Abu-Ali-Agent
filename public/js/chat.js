@@ -1,3 +1,5 @@
+import {ciCommandRef} from './ci-ref.js';
+import {isCapabilityQuestion,capabilityReply,incompleteReplyNotice} from './environment-capabilities.js';
 import {workspaceRulesContext} from './workspace-rules-context.js';
 import {greetingReply} from './conversation-intent.js';
 import {runtime} from './security.js';
@@ -177,12 +179,11 @@ export function renderChatPanel(root, opts = {}) {
         ${icon('alert')}<span class="chat-error-text"></span>
         <button class="chat-error-x icon-btn" title="Dismiss">${icon('x')}</button>
       </div>
-      ${mode === 'build' ? `
       <div class="chat-warn" hidden>
         ${icon('alert')}<span class="chat-warn-text"></span>
         <button class="btn btn-blue btn-sm chat-warn-continue">${icon('play')} Continue build</button>
         <button class="chat-warn-x icon-btn" title="Dismiss">${icon('x')}</button>
-      </div>` : ''}
+      </div>
       <div class="conn-confirm" hidden dir="rtl">
         ${icon('alert')}
         <span class="conn-confirm-text"></span>
@@ -468,7 +469,8 @@ export function renderChatPanel(root, opts = {}) {
   });
 
   function emitBuildStatus(status) {
-    if (mode === 'build' && opts.projectId) emit('build-status', { projectId: opts.projectId, status });
+    const projectId=opts.projectId||conv?.project_id;
+    if(projectId)emit('build-status', {projectId,status});
   }
 
   /** Decide whether a finished response was cut short. */
@@ -778,7 +780,7 @@ export function renderChatPanel(root, opts = {}) {
       const message=addMessage(conv.id,'assistant','أبو علي: راح أقرأ حالات GitHub Actions فقط. أي تشغيل جديد يحتاج تأكيدك. تفاصيل CI مؤقتة؛ أرسل /ci للتحديث بعد إعادة الفتح.');
       beginActivity(message.id);activityStep(message.id,'analysis');
       if(ciViews.size>=3){const first=ciViews.keys().next().value;ciViews.get(first).cleanup();ciViews.delete(first);}
-      const host=document.createElement('div');const view=mountGitHubCI(host,{conversationId:conv.id,confirm:confirmConnectorAction,cancelConfirm:()=>resolveConnectorConfirm(false)});ciViews.set(message.id,{host,...view});renderMessages();scrollBottom(true);return;
+      const host=document.createElement('div');const view=mountGitHubCI(host,{conversationId:conv.id,initialRef:ciCommandRef(command.detail),confirm:confirmConnectorAction,draft:value=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));autosize();input.focus();},cancelConfirm:()=>resolveConnectorConfirm(false)});ciViews.set(message.id,{host,...view});renderMessages();scrollBottom(true);return;
     }
     if(backgroundFirst&&!forceImage&&!attachment&&routeRequest(text,mode)!=='image'&&needsTaskActivity({text,mode,command:!!command})){dispatchBackground(text);return;}
     if(command)text=quickCommandPrompt(command);
@@ -801,6 +803,8 @@ export function renderChatPanel(root, opts = {}) {
     // Exact Auto courtesy turns need no network, tool planning or typing delay.
     // Mixed requests, attachments, build mode and manual models always use their path.
     const courtesy=mode==='chat'&&!workspaceRulesContext()&&!sentImage&&!forceImage&&!command&&currentProviderModel().provider===AUTO?greetingReply(text):null;
+    const capabilities=mode==='chat'&&!workspaceRulesContext()&&!sentImage&&!forceImage&&!command&&currentProviderModel().provider===AUTO&&isCapabilityQuestion(text)?capabilityReply(activeProfiles(conv.id)):null;
+    if(capabilities){addMessage(conv.id,'assistant',capabilities);renderMessages();scrollBottom(true);return;}
     if(courtesy){addMessage(conv.id,'assistant',courtesy);renderMessages();scrollBottom(true);return;}
     const assistant = addMessage(conv.id, 'assistant', '');
     foregroundActivityId=null;
@@ -969,6 +973,8 @@ export function renderChatPanel(root, opts = {}) {
             result = await streamChat({ provider, model, system, messages: engineMessages, signal: controller.signal, onToken });
           }
           acc = result.text || acc;
+          const incomplete=route!=='code'?incompleteReplyNotice(result.finishReason):'';
+          if(incomplete)acc+='\n\n---\n'+incomplete;
           patchRow('messages', assistant.id, { content: acc,...(isAuto&&result.engine?{fulfilledProvider:result.engine.provider}:{}) });
           if (route === 'code') {
             setAgentStatus('editing', engineLabel);
@@ -976,12 +982,11 @@ export function renderChatPanel(root, opts = {}) {
             // response (fences, <file> tags, bare HTML) into the project.
             const artifacts = extractCodeArtifacts(acc);
             if (artifacts.found){taskStep(task,'draft','ready');activityStep(assistant.id,'draft',draftStats({'index.html':threadProject?.html||'',...(threadProject?.files||{})},{...(artifacts.html!==null?{'index.html':artifacts.html}:{}),...(artifacts.files||{})}));applyCode(artifacts, { streaming: false });}
-            if (mode === 'build') {
-              const trunc = detectTruncation(acc, result.finishReason, artifacts);
-              if (trunc.truncated) { showWarn(trunc.message); emitBuildStatus('truncated'); }
-              else if (artifacts.found) emitBuildStatus('complete');
-            } else if (artifacts.found) {
-              toast('أبو علي بنى الموقع — افتح المعاينة من البطاقة ✨', 'success', 3500);
+            const trunc = detectTruncation(acc, result.finishReason, artifacts);
+            if (trunc.truncated) { showWarn(trunc.message); emitBuildStatus('truncated'); }
+            else if (artifacts.found) {
+              emitBuildStatus('complete');
+              if(mode!=='build')toast('أبو علي بنى الموقع — افتح المعاينة من البطاقة ✨', 'success', 3500);
             }
           }
         }

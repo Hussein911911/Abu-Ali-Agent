@@ -10,13 +10,24 @@ check('consequential task asks scope first',clarificationKind('سويلي متج
 check('long consequential task does not bypass clarification',clarificationKind('سويلي تطبيق '+('تفاصيل عامة '.repeat(25))+'ويحتاج صلاحيات وقاعدة بيانات وما اعرف شنو اختار')==='scope');
 check('explicit best estimate remains draft-only opt out',!clarificationKind('سوي متجر بدفع وقاعدة بيانات بأفضل تقدير'));
 runtime.publicMode=true;runtime.serverSupabase={url:'https://auth.test',key:'sb_publishable_fixture'};runtime.serverProviders=['groq'];s.setSession({user:{id:'intent-owner'},access_token:'fixture-jwt',expires_at:Date.now()+3600000});
-let calls=[];globalThis.fetch=async(url,opts={})=>{calls.push({url:String(url),body:JSON.parse(opts.body||'{}')});if(String(url).includes('/api/ai/'))return new Response('data: {"choices":[{"delta":{"content":"شرح بسيط من النموذج."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});throw new Error('Unexpected network request');};
+let finishReason='stop';let calls=[];globalThis.fetch=async(url,opts={})=>{calls.push({url:String(url),body:JSON.parse(opts.body||'{}')});if(String(url).includes('/api/ai/'))return new Response('data: '+JSON.stringify({choices:[{delta:{content:'شرح بسيط من النموذج.'},finish_reason:finishReason}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});throw new Error('Unexpected network request');};
 let panel=renderChatPanel(document.querySelector('main'),{backgroundFirst:false});
 try{
  for(const button of document.querySelectorAll('.suggestion')){button.click();check('quick prompt is editable draft only: '+button.dataset.prompt,document.querySelector('.composer-input').value===button.dataset.prompt&&document.activeElement===document.querySelector('.composer-input')&&calls.length===0&&!panel.getConversation());}
  document.querySelector('.composer-input').value='';
  for(const text of ['هاباشا','السلام عليكم']){await panel.send(text);const rows=s.messagesFor(panel.getConversation().id);check('Auto courtesy is immediate local text without inference: '+text,calls.length===0&&rows.at(-1).content===greetingReply(text)&&!document.querySelector('.send-btn.stopping')&&!document.querySelector('.clarification-chip'));}
+ const caps=await import('../public/js/environment-capabilities.js'),connectors=await import('../public/js/connectors.js');
+ for(const text of ['شنو صلاحياتك؟','شنو صلاحيتتك','ما هي قدراتك؟','عندك ترمنال؟'])check('exact capability inquiry is recognized: '+text,caps.isCapabilityQuestion(text));
+ for(const text of ['شنو صلاحياتك وابني مطعم','شنو صلاحيات قاعدة البيانات؟','نفذ فحص المستودع'])check('task is never replaced by capability prose',!caps.isCapabilityQuestion(text));
+ await panel.send('شنو صلاحيتتك');check('capabilities without enabled connections stay honest and local',calls.length===0&&s.messagesFor(panel.getConversation().id).at(-1).content.includes('ماكو كنِكتر مفعّل'));
+ const gh=connectors.saveProfile({type:'github',name:'Repo',config:{repo:'owner/demo',oauth:true,authMode:'oauth'},secrets:{}}).profile;
+ connectors.selectConnectorProfile(panel.getConversation().id,gh.id,{enabled:false});await panel.send('شنو صلاحياتك؟');check('selected but disabled is not claimed active',s.messagesFor(panel.getConversation().id).at(-1).content.includes('ماكو كنِكتر مفعّل'));
+ connectors.setConnectorEnabled(panel.getConversation().id,'github',true);await panel.send('شنو صلاحياتك؟');check('enabled metadata is not proof of upstream access',calls.length===0&&s.messagesFor(panel.getConversation().id).at(-1).content.includes('GitHub مفعّل')&&s.messagesFor(panel.getConversation().id).at(-1).content.includes('يحتاج نتيجة فحص'));
+ connectors.setConnectorEnabled(panel.getConversation().id,'github',false);
+ check('unknown finish reason cannot silently imply completion',!!caps.incompleteReplyNotice('SAFETY')&&!caps.incompleteReplyNotice('stop'));
  await panel.send('شنو يعني API؟');check('simple question calls inference once with quick budget',calls.length===1&&calls[0].body.max_tokens===768&&s.messagesFor(panel.getConversation().id).at(-1).content.includes('شرح بسيط'));
+ check('model has grounded environment limits',calls.at(-1).body.messages[0].content.includes('NOT a persistent remote terminal'));
+ finishReason='length';const beforeCut=calls.length;await panel.send('ليش الرد قصير؟');check('truncated prose is marked visibly without automatic retry',calls.length===beforeCut+1&&s.messagesFor(panel.getConversation().id).at(-1).content.includes('الرد غير مكتمل')&&s.messagesFor(panel.getConversation().id).at(-1).content.includes('كمل الرد'));finishReason='stop';
  const prior=calls.length;await panel.send('سويلي متجر بيه دفع وتسجيل دخول وقاعدة بيانات');
  const rows=s.messagesFor(panel.getConversation().id),active=[...document.querySelectorAll('.clarification-chip:not(:disabled)')];
  check('complex task produces scope question + recommendation before any inference',calls.length===prior&&rows.at(-1).content.includes('شنو نطاق النسخة')&&rows.at(-1).content.includes('اقتراحي')&&rows.at(-1).content.includes('مو قرار عنك'));
@@ -27,6 +38,7 @@ try{
  await panel.send('السلام عليكم');check('explicit manual model is not bypassed',calls.length>prior);
  panel.cleanup();s.freshChatWorkspace({notify:false});const {saveWorkspaceRules}=await import('../public/js/workspace-rules-context.js');saveWorkspaceRules('Reply in English.');panel=renderChatPanel(document.querySelector('main'),{backgroundFirst:false});
  const beforeRules=calls.length;await panel.send('السلام عليكم');check('workspace rules keep model-controlled replies and are still included',calls.length===beforeRules+1&&calls.at(-1).body.messages[0].content.includes('Reply in English.'));
+ panel.cleanup();s.freshChatWorkspace({notify:false});panel=renderChatPanel(document.querySelector('main'),{backgroundFirst:false});finishReason='length';await panel.send('ابني موقع مطعم تجريبي ثابت بدون اسئلة');check('chat-first code marks cut output incomplete, not build complete',document.querySelector('.workspace-action-card')?.dataset.status==='truncated'&&!document.querySelector('.chat-warn')?.hidden);finishReason='stop';
  panel.cleanup();s.setSession(null);panel=renderChatPanel(document.querySelector('main'),{backgroundFirst:false});const beforeGuest=calls.length;await panel.send('هاباشا');check('guest greeting cannot bypass the sign-in gate',!!document.querySelector('.guest-auth-sheet')&&calls.length===beforeGuest);(await import('../public/js/guest-auth.js')).closeGuestAuth();
  console.log(`CONVERSATION INTENT PASSED: ${count} checks`);
 }finally{panel.cleanup();dom.window.close();}
