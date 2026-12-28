@@ -26,17 +26,18 @@ export function mountClosedLoop(host,{conversationId,project,confirm,draft,cance
   const response=await fetch(`/api/connectors/${provider}/${action}?${q}`,{method:body?'POST':'GET',signal:controller.signal,credentials:'same-origin',headers:{Authorization:'Bearer '+session.access_token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   const data=await response.json().catch(()=>({}));valid();if(!response.ok){const e=new Error('Workflow request failed');e.code=data.error;e.status=response.status;throw e;}return data;
  }
- async function guarded(run){busy=true;actions.replaceChildren();try{await run();}catch(e){if(disposed)return;taskStep(task,pendingStage,e.name==='AbortError'?'cancelled':'failed');onProgress(e.name==='AbortError'?'cancelled':'failed');step(current,e.name==='AbortError'?'أبو علي: توقفت المتابعة؛ لا توجد إعادة تنفيذ تلقائية.':e.code==='WORKFLOW_SOURCE_MISMATCH'?'أبو علي: ربط Pages لا يطابق المستودع أو فرع الإنتاج؛ صحّح الربط أولاً.':e.status===429?'أبو علي: طلبات كثيرة؛ انتظر قليلاً ثم أعد المتابعة.':'أبو علي: تعذّر إكمال المرحلة. راجع الربط والصلاحيات وحالة العملية قبل أي محاولة جديدة.');if(e.name!=='AbortError'&&(commit||deploymentId))button('متابعة الحالة — قراءة فقط',monitor);collapse();}finally{busy=false;}}
+ async function guarded(run){busy=true;actions.replaceChildren();try{await run();}catch(e){if(disposed)return;taskStep(task,pendingStage,e.name==='AbortError'?'cancelled':'failed');onProgress(e.name==='AbortError'?'cancelled':'failed');step(current,e.name==='AbortError'?'أبو علي: توقفت المتابعة؛ لا توجد إعادة تنفيذ تلقائية.':e.code==='GITHUB_REQUIRED'?'أبو علي: اختَر مستودع GitHub مفعّل لهالمحادثة أولاً؛ ما فحصت PRs بعد.':e.code==='PAGES_REQUIRED'?'أبو علي: مسار الدمج ومتابعة النشر الحالي يحتاج هدف Cloudflare Pages مطابق ومفعّل؛ هذا مو دليل على عدم وجود PR أو تغييرات.':e.code==='NO_PROJECT_FILES'?'أبو علي: ماكو ملفات محلية بهالمحادثة لإنشاء PR جديد. تقدر تفحص PR موجود بدلاً من ذلك.':e.code==='WORKFLOW_SOURCE_MISMATCH'?'أبو علي: ربط Pages لا يطابق المستودع أو فرع الإنتاج؛ صحّح الربط أولاً.':e.status===429?'أبو علي: طلبات كثيرة؛ انتظر قليلاً ثم أعد المتابعة.':'أبو علي: تعذّر إكمال المرحلة. راجع الربط والصلاحيات وحالة العملية قبل أي محاولة جديدة.');if(e.name!=='AbortError'&&(commit||deploymentId))button('متابعة الحالة — قراءة فقط',monitor);collapse();}finally{busy=false;}}
  async function gated(action,params){valid();pendingStage=action==='trigger_deployment'?'deploy':'pr';taskStep(task,pendingStage,'waiting');onProgress('confirmation');step(2,'أبو علي: راجع ملخص الإجراء وأكّد؛ الإلغاء لا ينفذ كتابة.');const result=await write({profile,action,params,project:project(),signal:controller.signal,guard:valid,confirm:async details=>{valid();const approved=await confirm(details);valid();return approved;}});valid();if(!result.ok)throw abort();return result;}
- async function inspect(expectedId){
+ async function inspect(expectedId,{pages=true}={}){
   onProgress('analysis');
   epoch=sessionEpoch;workspace=activeWorkspaceId();controller=new AbortController();profile=activeProfiles(conversationId()).find(p=>p.type==='github'&&p.config?.oauth&&(!expectedId||p.id===expectedId));repo=profile?.config.repo||'';
-  if(!profile||! /^[\w.-]+\/[\w.-]+$/.test(repo))throw new Error('Select scoped GitHub OAuth repository');
+  if(!profile||! /^[\w.-]+\/[\w.-]+$/.test(repo))throw Object.assign(new Error('GitHub required'),{code:'GITHUB_REQUIRED'});
   step(0,'أبو علي: أفحص ربط المستودع ومساحة العمل؛ لا كتابة بهذه المرحلة.');
   const metadata=await api('github','request',{path:'/repos/'+repo,method:'GET'});base=metadata.default_branch;
   await api('github','request',{path:'/repos/'+repo+'/git/trees/HEAD',method:'GET'});
+  if(!pages)return;
   const cf=await api('cloudflare','status');selected=cf.selected;
-  if(!cf.connected||selected?.kind!=='pages')throw new Error('Select Pages target');
+  if(!cf.connected||selected?.kind!=='pages')throw Object.assign(new Error('Pages required'),{code:'PAGES_REQUIRED'});
   // Source/production-branch validation happens server-side before offering merge.
   await api('cloudflare','read',null,{action:'workflow',repo,commit:'0'.repeat(40),branch:base});
  }
@@ -75,15 +76,27 @@ export function mountClosedLoop(host,{conversationId,project,confirm,draft,cance
   const check=document.createElement('button');check.type='button';check.className='btn btn-ghost btn-sm workflow-ci-draft';check.textContent='مسودة فحص فرع PR عبر /ci';
   check.onclick=()=>{try{valid();draft(ciDraft(pr?.branch));}catch{/* Scope changes invalidate this draft action. */}};actions.append(check);
  }
+ async function findExisting(){
+  task=taskHandle(conversationId(),'workflow');await inspect(undefined,{pages:false});
+  const results=await api('github','request',{path:`/repos/${repo}/pulls?state=open&per_page=10`,method:'GET'});
+  const candidates=Array.isArray(results)?results.filter(item=>Number.isSafeInteger(item.number)&&item.number>0&&item.state==='open'&&!item.draft&&item.base?.ref===base&&item.head?.repo?.full_name===repo):[];
+  if(!candidates.length){step(1,'ما لقيت PR مفتوح مؤهل ضمن أول 10 نتائج بالمستودع والفرع المحددين. هذا مو حكم على الملفات المحلية أو بقية النتائج. إذا المشروع محلي، جهّز PR أولاً.');button('فحص ثم طلب تأكيد إنشاء PR',start);return;}
+  step(1,'هذه PRs مفتوحة بالمستودع المختار، مو دليل أنها تخص الملفات المحلية. اختَر رقماً تعرفه للمراجعة؛ لا دمج تلقائي.');
+  for(const item of candidates)button(`مراجعة PR #${item.number}`,async()=>{
+   valid();await inspect(profile.id);const detail=await api('github','request',{path:`/repos/${repo}/pulls/${item.number}`,method:'GET'});
+   if(detail.state!=='open'||detail.draft||detail.base?.ref!==base||detail.head?.repo?.full_name!==repo)throw new Error('PR changed');
+   pr={number:item.number,branch:detail.head?.ref};step(2,`PR #${pr.number} مختار للمراجعة. تأكد أنه المطلوب؛ الدمج قد يبدأ نشر Pages.`);offerChecks();button('مراجعة وتأكيد دمج PR',merge);
+  });
+ }
  async function start(){
-  task=taskHandle(conversationId(),'workflow');await inspect();const p=project();if(!p?.html&&!Object.keys(p?.files||{}).length)throw new Error('No project files');
+  task=taskHandle(conversationId(),'workflow');await inspect();const p=project();if(!p?.html&&!Object.keys(p?.files||{}).length)throw Object.assign(new Error('No project files'),{code:'NO_PROJECT_FILES'});
   step(1,'أبو علي: أجهّز ملفات المشروع الحالي لفرع جديد وPR؛ لا تعديل على الفرع الافتراضي.');
   onProgress('context');const result=await gated('push',{});pr=result.data;onProgress('pr');if(!Number.isSafeInteger(pr?.number))throw new Error('Invalid PR response');taskStep(task,'pr','opened');
   step(2,`أبو علي: تم إنشاء PR #${pr.number}. راجع التغييرات في GitHub؛ الدمج والنشر يحتاجان تأكيداً جديداً.`);
   if(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9][0-9]*$/.test(pr.url||'')){const a=document.createElement('a');a.href=pr.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='مراجعة PR';actions.append(a);}
   offerChecks();button('مراجعة وتأكيد دمج PR',merge);collapse();
  }
- step(0,'أبو علي: انشر تغييرات المشروع الحالي عبر فرع وPR، ثم تأكيد مستقل للدمج. دمج PR قد يشغّل نشر Pages تلقائياً.');button('فحص ثم طلب تأكيد إنشاء PR',start);button('مراجعة وتأكيد نشر Pages الحالي',deploy);
+ step(0,'أبو علي: انشر تغييرات المشروع الحالي عبر فرع وPR، ثم تأكيد مستقل للدمج. دمج PR قد يشغّل نشر Pages تلقائياً.');button('فحص PR موجود — قراءة فقط',findExisting);button('فحص ثم طلب تأكيد إنشاء PR',start);button('مراجعة وتأكيد نشر Pages الحالي',deploy);
  const cancel=document.createElement('button');cancel.type='button';cancel.className='workflow-stop btn btn-ghost btn-sm';cancel.textContent='إيقاف المتابعة';cancel.onclick=()=>{controller?.abort();cancelConfirm();taskStep(task,pendingStage,'cancelled');onProgress('cancelled');actions.replaceChildren();button('بدء فحص جديد — قراءة أولاً',start);step(current,'أبو علي: أوقفت المتابعة؛ لا يمكن إلغاء كتابة سبق إرسالها.');collapse();};card.append(cancel);
  const dismiss=document.createElement('button');dismiss.type='button';dismiss.className='workflow-dismiss icon-btn';dismiss.setAttribute('aria-label','إخفاء بطاقة النشر');dismiss.textContent='×';dismiss.onclick=collapse;card.prepend(dismiss);
  return {
