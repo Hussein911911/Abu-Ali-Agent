@@ -175,8 +175,11 @@ body.has-oauth {
 .has-oauth .composer-input::placeholder { color:var(--studio-muted); }
 .has-oauth .composer-box :is(.composer-add,.composer-mode,.model-pill) { min-height:44px; height:44px; color:var(--studio-muted); }
 .has-oauth .composer-box .composer-add { width:44px; }
-.has-oauth .composer-box .send-btn { width:44px; height:44px; background:var(--studio-accent); color:var(--studio-on-accent); box-shadow:none; transform:none; }
-.has-oauth .composer-box .send-btn.stopping { background:var(--studio-accent); color:var(--studio-on-accent); }
+/* Send is green; foreground execution becomes an accessible red stop control. */
+.has-oauth .composer-box .send-btn { width:44px; height:44px; background:#15803d; color:#fff; box-shadow:none; transform:none; }
+.has-oauth .composer-box .send-btn:hover { background:#166534; color:#fff; }
+.has-oauth .composer-box .send-btn.stopping { background:#b91c1c; color:#fff; }
+.has-oauth .composer-box .send-btn.stopping:hover { background:#991b1b; color:#fff; }
 .has-oauth .composer-box .composer-mode option { background:var(--studio-surface); color:var(--studio-text); }
 .has-oauth .composer-quick-menu button { background:var(--studio-surface); color:var(--studio-text); min-height:44px; }
 .has-oauth .composer-context span { color:var(--studio-success); }
