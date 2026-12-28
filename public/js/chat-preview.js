@@ -16,7 +16,7 @@ export function mountChatPreview(root,{continueProject}){
  <p class="artifact-snapshot-note" role="status" dir="rtl"></p><div class="artifact-empty" dir="rtl"><span class="artifact-empty-icon" aria-hidden="true">${icon('code')}</span><h3>فكرتك تبدأ من هنا</h3><p>اوصف لأبو علي شتريد تبني بالدردشة.<br>ملفات مشروعك ومعاينته تظهر هنا، بمكان واحد.</p><button class="btn artifact-start">${icon('chat')} ابدأ بالدردشة</button><small>عندك مشروع؟ اختاره من القائمة بالأعلى.</small></div><iframe title="Project preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe><pre class="artifact-source" tabindex="0" hidden></pre><div class="artifact-diffs" hidden></div>
  <details class="artifact-review"><summary>PRs & Checks <span>حالة المستودع فقط</span></summary><button class="btn artifact-refresh-status">تحديث من GitHub</button><div class="artifact-remote" role="status">لم تُجلب بيانات بعد. لا يُشغّل هذا الزر فحوصات.</div></details>
 
- <footer class="artifact-actions"><button class="btn artifact-continue">${icon('chat')} متابعة بالدردشة</button><button class="btn artifact-export">${icon('download')} تنزيل HTML المجمّع</button></footer>`;
+ <footer class="artifact-actions"><button class="btn artifact-publish">مراجعة GitHub ودمج</button><button class="btn artifact-database">قاعدة البيانات</button><button class="btn artifact-continue">${icon('chat')} متابعة بالدردشة</button><button class="btn artifact-export">${icon('download')} تنزيل HTML المجمّع</button></footer>`;
  root.append(panel);let pane='preview',selected=null,file='index.html',lastHtml=null,focusReturn=null,currentView=null,mobilePreview=false;
  const select=panel.querySelector('select'),frame=panel.querySelector('iframe'),code=panel.querySelector('pre'),diffs=panel.querySelector('.artifact-diffs');
  const remote=mountProjectStatus(panel.querySelector('.artifact-remote'),{projectId:()=>selected});
@@ -26,10 +26,11 @@ export function mountChatPreview(root,{continueProject}){
   select.innerHTML='<option value="">اختر مشروعاً</option>'+rows.map(p=>`<option value="${esc(p.id)}" ${p.id===selected?'selected':''}>${esc(displayCode(p.name))}</option>`).join('');
   currentView=project?projectSnapshot(project):null;
   const files=currentView?.files||{},changes=currentView?.changes||[],byName=new Map(changes.map(c=>[c.name,c]));
-  const list=panel.querySelector('.artifact-files');list.replaceChildren();
+  const list=panel.querySelector('.artifact-files');list.replaceChildren();const folders=new Map();
+  const fileHost=name=>{let parent=list,path='';for(const segment of name.split('/').slice(0,-1)){path+=(path?'/':'')+segment;if(!folders.has(path)){const folder=document.createElement('details'),title=document.createElement('summary'),body=document.createElement('div');folder.className='artifact-folder';folder.open=true;title.textContent=segment;body.className='artifact-folder-children';folder.append(title,body);parent.append(folder);folders.set(path,body);}parent=folders.get(path);}return parent;};
   for(const name of [...new Set([...Object.keys(files),...changes.map(c=>c.name)])].sort()){
    const row=document.createElement('button');row.type='button';row.className='artifact-file';row.setAttribute('aria-pressed',String(file===name&&pane==='code'));
-   const label=document.createElement('span');label.textContent=name;const delta=byName.get(name),stats=document.createElement('small');stats.textContent=delta?`+${delta.added} −${delta.removed}`:'—';stats.className='artifact-line-stats';row.append(label,stats);row.onclick=()=>{file=name;pane=Object.hasOwn(files,name)?'code':'changes';render();};list.append(row);
+   const label=document.createElement('span');label.textContent=name.split('/').at(-1);row.title=name;const delta=byName.get(name),stats=document.createElement('small');stats.textContent=delta?`+${delta.added} −${delta.removed}`:'—';stats.className='artifact-line-stats';row.append(label,stats);row.onclick=()=>{file=name;pane=Object.hasOwn(files,name)?'code':'changes';render();};fileHost(name).append(row);
   }
   panel.querySelector('.artifact-preview-state').textContent=project?'ملفات محلية · النشر غير متحقق':'ماكو مشروع مرتبط';
   panel.querySelector('.artifact-device').disabled=!project;panel.querySelector('.artifact-reload').disabled=!project||currentView?.limited;
@@ -37,6 +38,7 @@ export function mountChatPreview(root,{continueProject}){
   const html=currentView&&!currentView.limited?currentView.html:'';
   panel.querySelector('.artifact-snapshot-note').textContent=currentView?`أبو علي: لقطة محلية${currentView.redacted?' منقّحة من أسرار/عناوين IP':''} · ${currentView.baselineReason}${currentView.legacyIndexConflict?' · html هو مصدر index.html؛ النسخة القديمة داخل files غير مستخدمة.':''}${currentView.limited?' · عرض محدود: تجاوزت الملفات الحدود أو تضمنت أسماء غير آمنة؛ المعاينة والتنزيل متوقفان.':''}`:'';
   panel.querySelector('.artifact-empty').hidden=!!project;frame.hidden=!project||currentView?.limited||pane!=='preview';code.hidden=!project||pane!=='code';diffs.hidden=!project||pane!=='changes';
+  panel.querySelector('.artifact-publish').disabled=!project;panel.querySelector('.artifact-database').disabled=!project;
   panel.querySelector('.artifact-continue').disabled=!project;panel.querySelector('.artifact-export').disabled=!project||currentView?.limited;
   if(html!==lastHtml){lastHtml=html;frame.srcdoc=html;}
   if(!Object.hasOwn(files,file))file=Object.keys(files)[0]||'index.html';code.textContent=files[file]||'';code.setAttribute('aria-label','File viewer · '+file);
@@ -53,6 +55,13 @@ export function mountChatPreview(root,{continueProject}){
  panel.querySelector('.artifact-close').onclick=close;select.onchange=()=>{selected=select.value;remote.clear();render();};
  panel.querySelectorAll('[data-artifact]').forEach(b=>b.onclick=()=>{pane=b.dataset.artifact;render();});
  panel.querySelector('.artifact-refresh-status').onclick=()=>void remote.refresh();
+ const projectAction=event=>{
+  const linked=getRow('conversations',state.ui.conversationId)?.project_id;
+  if(!selected||linked!==selected){panel.querySelector('.artifact-snapshot-note').textContent='افتح «متابعة بالدردشة» لهذا المشروع أولاً؛ ما أستخدم ربط محادثة ثانية.';return;}
+  if(innerWidth<1000)close();window.dispatchEvent(new CustomEvent(event));
+ };
+ panel.querySelector('.artifact-publish').onclick=()=>projectAction('studio:project-publish');
+ panel.querySelector('.artifact-database').onclick=()=>projectAction('studio:project-database');
  panel.querySelector('.artifact-export').onclick=()=>{if(currentView&&!currentView.limited)downloadText(currentView.html,'index.html','text/html');};
  panel.querySelector('.artifact-continue').onclick=()=>{
   const project=workspaceRows('projects').find(p=>p.id===selected);if(!project)return;

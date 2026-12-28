@@ -59,7 +59,7 @@ export const CONNECTOR_CATALOG = {
     dashboardLabel: 'اختيار المشروع من لوحة Supabase',
     guide: 'افتح لوحة Supabase واختر مشروعك → Settings → API، وانسخ Project URL والمفتاح العام (publishable / anon).',
     securityNote: 'استخدم المفتاح العام anon/publishable فقط — ممنوع مفتاح service_role لأنه يتجاوز كل الحماية.',
-    capabilities: 'inspect tables/schema, select rows, list buckets, insert rows; update requires values + exact filter column=eq.value + integer limit 1..25; delete requires same filter and limit; protected tables denied; no arbitrary SQL, CREATE TABLE, migrations, RLS changes or service_role session',
+    capabilities: 'inspect tables/schema, select rows, list buckets, insert rows; update requires values + exact filter column=eq.value + integer limit 1..25; delete requires same filter and limit; protected tables denied; no arbitrary SQL, existing-table migrations, RLS disabling or service_role session; new owner-protected app_ tables only via separate /database review UI, never from this tool planner',
     fields: [
       { key: 'name', label: 'اسم المشروع', required: true, placeholder: 'مشروع المتجر' },
       { key: 'url', label: 'Project URL', config: true, required: true, placeholder: 'https://xxxx.supabase.co' },

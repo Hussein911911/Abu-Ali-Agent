@@ -18,7 +18,7 @@ export async function confirmedConnectorWrite({profile,action,params,project,con
  const target=profile.type==='github'?{repo:profile.config.repo}:profile.type==='cloudflare'?{project:profile.config.project}:{projectRef:profile.config.projectRef};
  if(params.repo&&params.repo!==target.repo)throw new Error('المستودع مختلف عن ربط هذه المحادثة.');
  const payload={...params,...target};
- if(profile.type==='github'&&action==='push')payload.files={'index.html':project?.html||'',...(project?.files||{})};
+ if(profile.type==='github'&&action==='push')payload.files={...(project?.files||{}),'index.html':project?.html||''};
  const prepared=await request('prepare',{action,params:payload});
  const approved=confirm?await confirm({description:JSON.stringify(prepared.summary,null,2),type:profile.type,action,profileName:profile.name,appName:profile.type==='github'?'GitHub':'Supabase'}):false;
  if(!approved)return {ok:false,cancelled:true,write:true,message:'أبو علي ألغى العملية بأمان؛ لم تنفذ كتابة.'};
