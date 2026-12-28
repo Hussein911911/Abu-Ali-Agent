@@ -12,6 +12,8 @@ globalThis.fetch=async(url,opts={})=>{
  calls.push({url:String(url),opts});
  if(failStatus)throw new Error('CLOUDFLARE_UNAVAILABLE');
  if(pending)return pending;
+ if(String(url).includes('/accounts'))return Response.json({accounts:[{id:'fixture-account',name:'Fixture account'}]});
+ if(String(url).includes('/connect?'))return Response.json({connected:true});
  if(String(url).includes('/status'))return Response.json({connected:true,source,selected:dropReadback?null:selected,guardReady:true,workspaceId:'primary'});
  if(String(url).includes('/resources')&&resourceFailure)return Response.json({error:'CLOUDFLARE_TOKEN_PERMISSIONS_REQUIRED'},{status:403});
  if(String(url).includes('/resources')&&partialFailure)return Response.json({resources:[{kind:'pages',name:'fixture-pages'}],resourceErrors:[{resource:'pages',code:'CLOUDFLARE_API_FAILED',httpStatus:502,upstreamStatus:500,message:'must-not-appear'}]});
@@ -31,13 +33,17 @@ try{
  check('launcher only reads authenticated scoped status',calls.length===1&&calls[0].url.includes('workspaceId=primary')&&calls[0].opts.headers.Authorization==='Bearer fixture-jwt'&&calls[0].opts.method==='GET');
  m.el.querySelector('.cf-continue').click();await wait();
  check('secondary continues directly into scoped target selector',m.el.querySelector('.cf-target option')?.textContent.includes('fixture-pages')&&!m.el.querySelector('.cf-token'));
+ m.el.querySelector('.cf-switch-account').click();await wait();
+ check('Cloudflare account selection stays explicit even with one account',m.el.querySelector('.cf-env-accounts')?.value===''&&!calls.some(c=>c.url.includes('/connect?')));
+ m.el.querySelector('.cf-env-accounts').value='fixture-account';m.el.querySelector('.cf-use-account').click();await wait();
+ check('chosen account is saved before loading its targets',calls.some(c=>c.url.includes('/connect?')&&JSON.parse(c.opts.body).accountId==='fixture-account')&&!!m.el.querySelector('.cf-target'));
  check('selector has one primary bind and compact secondary actions',m.el.querySelector('.cf-select').classList.contains('oauth-primary')&&m.el.querySelector('.cf-secondary .cf-deployments')&&m.el.querySelector('.cf-secondary .cf-refresh'));
  check('deployment and retry controls are tucked into closed advanced section',!m.el.querySelector('.cf-advanced').open&&m.el.querySelector('.cf-deploy').closest('.cf-advanced')&&m.el.querySelector('.cf-retry').closest('.cf-advanced'));
  const advanced=m.el.querySelector('.cf-personal-override');advanced.open=true;await wait();
  check('personal override is explicit opt-in with accurate security disclosure',!!m.el.querySelector('.cf-token')&&m.el.querySelector('.oauth-security').textContent.includes('sent once'));advanced.open=false;await wait();
  check('collapsing advanced clears personal input and restores server-only footer',!m.el.querySelector('.cf-token')&&m.el.querySelector('.oauth-security').textContent.includes('Tokens never'));
- m.el.querySelector('.cf-refresh').click();await wait();
- check('refresh rechecks status and resources without deployment',calls.filter(c=>c.url.includes('/status')).length===3&&calls.every(c=>c.opts.method==='GET'));
+ const beforeRefresh=calls.length;m.el.querySelector('.cf-refresh').click();await wait();
+ check('refresh rechecks status and resources without deployment',calls.slice(beforeRefresh).some(c=>c.url.includes('/status'))&&calls.slice(beforeRefresh).some(c=>c.url.includes('/resources'))&&calls.slice(beforeRefresh).every(c=>c.opts.method==='GET'));
  m.el.querySelector('.cf-more').click();await wait();
  m.el.querySelector('.cf-target').value='1';m.el.querySelector('.cf-select').click();await wait();await wait();
  check('verified success has target, workspace, source and stay/return controls',m.el.querySelector('.binding-success').textContent.includes('second-page-target')&&m.el.querySelector('.binding-success').textContent.includes('بيئة السيرفر'));

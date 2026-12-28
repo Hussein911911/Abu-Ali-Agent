@@ -15,7 +15,7 @@ function targetLabel(p){if(!p)return 'لم يُحدد هدف بعد';return safe
 export function openConnectorsDrawer({conversationId,conversationTitle='',onChange}={}){
  const body=document.createElement('div');body.className='conn-drawer';body.dir='rtl';
  const epoch=sessionEpoch,workspace=activeWorkspaceId(),chatAtOpen=state.ui.conversationId;
- let closed=false,picker=null,rows=[],nextPage=null,query='',generation=0,busy=false,offs=[];
+ let closed=false,picker=null,rows=[],nextPage=null,query='',generation=0,busy=false,account='',enableAfterChoice=false,offs=[];
  const valid=()=>!closed&&epoch===sessionEpoch&&workspace===activeWorkspaceId()&&chatAtOpen===state.ui.conversationId&&!!getRow('conversations',conversationId);
  const m=modal({title:'اتصالات هذه المحادثة',body,wide:true,onClose:()=>{closed=true;generation++;offs.forEach(off=>off());}});
  const invalidate=()=>{if(!valid())m.close();};offs=['session','workspace','ui','conversations'].map(event=>on(event,invalidate));
@@ -24,30 +24,31 @@ export function openConnectorsDrawer({conversationId,conversationTitle='',onChan
   picker=null;generation++;busy=false;query='';rows=[];
   body.innerHTML=`<div class="studio-drawer-intro"><span class="studio-kicker">CONVERSATION CONNECTIONS</span><p>ربط واضح، وصلاحيات بحدود اختيارك.</p></div><p class="conn-scope">أبو علي: التفعيل يخص «${esc(displayCode(conversationTitle||'الجديدة',120))}» فقط. إيقاف الربط ما يحذف الحساب أو أسراره.</p><div class="conn-cards">${CONNECTOR_TYPES.map(type=>{
    const cat=CONNECTOR_CATALOG[type],chosen=selectedConnectorProfile(conversationId,type),enabled=getProfiles(type).some(p=>isBound(conversationId,p.id));
-   return `<article class="conn-card conn-unified" data-type="${type}"><div class="conn-card-head"><span class="conn-ic" aria-hidden="true">${icon(cat.icon)}</span><div class="conn-card-titles"><b>${esc(cat.name)}</b><small>${esc(cat.nameAr)}</small></div><label class="conn-enable" title="تفعيل ${esc(cat.name)} لهذه المحادثة"><input type="checkbox" role="switch" aria-label="تفعيل ${esc(cat.name)} لهذه المحادثة" ${enabled?'checked':''}><span aria-hidden="true"></span></label><button type="button" class="conn-select icon-btn" aria-label="اختيار هدف ${esc(cat.name)}" title="اختيار هدف ${esc(cat.name)}">${icon('target')}</button></div><p class="conn-linked-target" dir="auto">${esc(targetLabel(chosen))}</p><small class="conn-enable-state">${enabled?'مفعّل لهذه المحادثة':'متوقف · اختَر هدفاً ثم فعّل الربط'}</small></article>`;
+   return `<article class="conn-card conn-unified" data-type="${type}"><div class="conn-card-head"><span class="conn-ic" aria-hidden="true">${icon(cat.icon)}</span><div class="conn-card-titles"><b>${esc(cat.name)}</b><small>${esc(cat.nameAr)}</small></div><label class="conn-enable" title="تفعيل ${esc(cat.name)} لهذه المحادثة"><input type="checkbox" role="switch" aria-label="تفعيل ${esc(cat.name)} لهذه المحادثة" ${enabled?'checked':''}><span aria-hidden="true"></span></label><button type="button" class="conn-select icon-btn" data-selected="${!!chosen}" aria-label="اختيار هدف ${esc(cat.name)}" title="${chosen?'تغيير الهدف المحدد':'اختيار هدف'} ${esc(cat.name)}">${icon('target')}</button></div><p class="conn-linked-target" dir="auto">${esc(targetLabel(chosen))}</p><small class="conn-enable-state">${enabled?'مفعّل لهذه المحادثة':chosen?'متوقف · الهدف محفوظ؛ فعّل الربط عند الحاجة':'متوقف · اختَر هدفاً ثم فعّل الربط'}</small></article>`;
   }).join('')}</div><p class="conn-footnote">اختيار الهدف مو إذن للكتابة أو النشر؛ أي إجراء خارجي يبقى بتأكيد مستقل. ممنوع service_role أو Global API Key.</p>`;
   for(const card of body.querySelectorAll('.conn-card')){
    const type=card.dataset.type;
    card.querySelector('.conn-select').onclick=()=>{renderPicker(type);void loadTargets(type);};
    card.querySelector('input').onchange=e=>{
     if(!valid())return;
-    if(!setConnectorEnabled(conversationId,type,e.target.checked)){e.target.checked=false;toast('أبو علي: اختَر هدفاً أولاً، وبعدين فعّل الربط.','info');renderPicker(type);void loadTargets(type);return;}
+    if(!setConnectorEnabled(conversationId,type,e.target.checked)){e.target.checked=false;toast('أبو علي: اختَر الحساب والهدف أولاً؛ التفعيل يتم بعد حفظ اختيارك.','info');renderPicker(type,{enableOnSelect:true});void loadTargets(type);return;}
     change();render();body.querySelector(`[data-type="${type}"] input`)?.focus();
    };
   }
  }
- function renderPicker(type){
-  picker=type;generation++;busy=false;rows=[];query='';nextPage=null;
+ function renderPicker(type,{enableOnSelect=false}={}){
+  picker=type;generation++;busy=false;rows=[];query='';account='';enableAfterChoice=enableOnSelect;nextPage=null;
   const cat=CONNECTOR_CATALOG[type];
-  body.innerHTML=`<section class="conn-target-sheet"><header class="conn-picker-heading"><button type="button" class="conn-picker-back icon-btn" aria-label="العودة للاتصالات" title="العودة للاتصالات">${icon('chevronRight')}</button><div><span class="studio-kicker">CHOOSE A TARGET</span><h2>اختيار ${esc(cat.name)}</h2><small>لهذه المحادثة فقط · بدون تنفيذ كتابة</small></div></header><label class="conn-target-search">${icon('search')}<span class="sr-only">بحث بالأهداف</span><input type="search" aria-label="بحث بالأهداف" placeholder="ابحث بالاسم…" autocomplete="off"></label><div class="conn-picker-status" role="status"></div><div class="conn-target-list"></div><div class="conn-picker-actions"><button type="button" class="btn conn-picker-retry">تحديث الأهداف</button><button type="button" class="btn conn-picker-more" hidden>المزيد من الأهداف</button></div><details class="conn-picker-advanced"><summary>إعداد الحساب وخيارات متقدمة</summary><p class="conn-guide">${esc(cat.guide)}</p>${remoteTargetTypes.includes(type)?`<button class="btn conn-setup">إعداد اتصال ${esc(cat.name)}</button>`:''}${type!=='cloudflare'?'<button class="btn conn-add">ربط يدوي محلي…</button>':''}<div class="conn-saved-management"></div><div class="conn-form" hidden></div></details></section>`;
+  body.innerHTML=`<section class="conn-target-sheet"><header class="conn-picker-heading"><button type="button" class="conn-picker-back icon-btn" aria-label="العودة للاتصالات" title="العودة للاتصالات">${icon('chevronRight')}</button><div><span class="studio-kicker">CHOOSE A TARGET</span><h2>اختيار ${esc(cat.name)}</h2><small>لهذه المحادثة فقط · بدون تنفيذ كتابة</small></div></header>${remoteTargetTypes.includes(type)?`<div class="conn-account-actions"><button type="button" class="btn conn-setup">${type==='cloudflare'?'اختيار حساب Cloudflare':'ربط / تغيير حساب '+esc(cat.name)}</button><small>١. الحساب والصلاحيات · ٢. ${type==='github'?'المستودع':'المشروع أو الهدف'} · ٣. التفعيل</small></div>`:''}<label class="conn-account-filter" ${['github','supabase'].includes(type)?'':'hidden'}><span>${type==='github'?'الحساب / المؤسسة المالكة':'المؤسسة / حساب الفريق'}</span><select class="inp" aria-label="اختيار الحساب أو المؤسسة"><option value="">اختر الحساب أو المؤسسة</option></select></label><label class="conn-target-search">${icon('search')}<span class="sr-only">بحث بالأهداف</span><input type="search" aria-label="بحث بالأهداف" placeholder="ابحث بالاسم…" autocomplete="off"></label><div class="conn-picker-status" role="status"></div><div class="conn-target-list"></div><div class="conn-picker-actions"><button type="button" class="btn conn-picker-retry">تحديث الأهداف</button><button type="button" class="btn conn-picker-more" hidden>المزيد من الأهداف</button></div><details class="conn-picker-advanced"><summary>إعداد الحساب وخيارات متقدمة</summary><p class="conn-guide">${esc(cat.guide)}</p>${type!=='cloudflare'?'<button class="btn conn-add">ربط يدوي محلي…</button>':''}<div class="conn-saved-management"></div><div class="conn-form" hidden></div></details></section>`;
   body.querySelector('.conn-picker-back').onclick=()=>{render();body.querySelector(`[data-type="${type}"] .conn-select`)?.focus();};
+  body.querySelector('.conn-account-filter select').onchange=e=>{account=e.target.value;paintRows();};
   body.querySelector('input[type=search]').oninput=e=>{query=e.target.value;paintRows();};
   body.querySelector('.conn-picker-retry').onclick=()=>void loadTargets(type);
   body.querySelector('.conn-picker-more').onclick=()=>void loadTargets(type,nextPage);
   body.querySelector('.conn-setup')?.addEventListener('click',()=>{
    if(!valid())return;m.close();
-   if(type==='cloudflare')openCloudflare();
-   else window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:type,conversationId}}));
+   if(type==='cloudflare')openCloudflare({enabled:enableAfterChoice||getProfiles(type).some(p=>isBound(conversationId,p.id))});
+   else window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:type,conversationId,enabled:enableAfterChoice||getProfiles(type).some(p=>isBound(conversationId,p.id)),returnToConnectors:true}}));
   });
   body.querySelector('.conn-add')?.addEventListener('click',()=>openForm(body,type,null));
   const management=body.querySelector('.conn-saved-management');
@@ -58,14 +59,14 @@ export function openConnectorsDrawer({conversationId,conversationTitle='',onChan
  }
  function paintRows(){
   const list=body.querySelector('.conn-target-list');if(!list)return;list.replaceChildren();
-  const matches=rows.filter(row=>(row.label+' '+(row.meta||'')).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-  if(!matches.length){const empty=document.createElement('p');empty.className='studio-empty';empty.textContent=query?'ماكو أهداف تطابق البحث. جرّب كلمة ثانية.':'ماكو أهداف متاحة. حدّث القائمة أو راجع إعداد الحساب.';list.append(empty);}
+  const matches=rows.filter(row=>(!row.account||row.account===account)&&(row.label+' '+(row.meta||'')).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  if(!matches.length){const empty=document.createElement('p');empty.className='studio-empty';empty.textContent=query?'ماكو أهداف تطابق البحث. جرّب كلمة ثانية.':rows.some(row=>row.account)&&!account?'اختَر الحساب أو المؤسسة أولاً حتى تظهر أهدافه.':'ماكو أهداف متاحة. حدّث القائمة أو اربط حسابك من الزر أعلاه.';list.append(empty);}
   for(const row of matches){
    const button=document.createElement('button');button.type='button';button.className='conn-target-option';button.disabled=busy;
    const label=document.createElement('strong');label.textContent=safeTarget(row.label);label.dir='auto';const meta=document.createElement('small');meta.textContent=safeTarget(row.meta||'هدف محفوظ');
    const chosen=selectedConnectorProfile(conversationId,picker);const selected=row.profileId?chosen?.id===row.profileId:picker==='github'?chosen?.config.repo===row.repository:picker==='supabase'?chosen?.config.projectRef===row.projectRef:chosen?.config.project===row.label&&chosen?.config.kind===row.kind;button.setAttribute('aria-pressed',String(!!selected));button.append(label,meta);
    button.onclick=async()=>{
-    if(!valid()||busy)return;const type=picker,g=++generation,enabled=getProfiles(type).some(p=>isBound(conversationId,p.id));busy=true;paintRows();body.querySelector('.conn-picker-status').textContent='أبو علي: جارٍ حفظ اختيارك…';
+    if(!valid()||busy)return;const type=picker,g=++generation,enabled=enableAfterChoice||getProfiles(type).some(p=>isBound(conversationId,p.id));busy=true;paintRows();body.querySelector('.conn-picker-status').textContent='أبو علي: جارٍ حفظ اختيارك…';
     try{await chooseConnectorTarget(type,row,{conversationId,enabled,valid:()=>valid()&&g===generation&&picker===type});if(!valid()||g!==generation)return;busy=false;render();change();body.querySelector(`[data-type="${type}"] .conn-select`)?.focus();toast(enabled?'أبو علي: تم حفظ الهدف وتفعيل الربط لهذه المحادثة.':'أبو علي: تم حفظ الهدف؛ فعّل المفتاح لما تحتاجه.','success');}
     catch{if(valid()&&g===generation){busy=false;body.querySelector('.conn-picker-status').textContent='أبو علي: تعذّر حفظ الهدف. حدّث الأهداف وحاول مجدداً؛ ما نفّذت كتابة.';paintRows();}}
    };list.append(button);
@@ -76,7 +77,8 @@ export function openConnectorsDrawer({conversationId,conversationTitle='',onChan
   const status=body.querySelector('.conn-picker-status');status.innerHTML=loadingMarkup('project');status.setAttribute('aria-busy','true');body.querySelector('.conn-target-list').replaceChildren();
   try{const result=await listConnectorTargets(type,{page,valid:()=>valid()&&g===generation&&picker===type});if(!valid()||g!==generation)return;
    rows=page===1?result.rows:[...new Map([...rows,...result.rows].map(r=>[r.id,r])).values()];nextPage=result.nextPage;busy=false;
-   status.textContent=result.setup?'أبو علي: تحتاج إعداد الحساب أولاً من الخيارات المتقدمة.':result.partial?'أبو علي: ظهرت بعض الأهداف فقط؛ راجع صلاحيات الخدمة وحدّث القائمة.':'أبو علي: اختَر الهدف؛ التفعيل يبقى بمفتاح البطاقة.';
+   const select=body.querySelector('.conn-account-filter select');const accounts=[...new Map(rows.filter(r=>r.account).map(r=>[r.account,r.accountLabel||r.account])).entries()];select.replaceChildren(...([['','اختر الحساب أو المؤسسة'],...accounts].map(([id,label])=>{const option=document.createElement('option');option.value=id;option.textContent=label;return option;})));select.value=account;body.querySelector('.conn-account-filter').hidden=!accounts.length;
+   status.textContent=result.setup?'أبو علي: اربط حسابك من الزر أعلاه، وبعد الموافقة اختَر المستودع أو المشروع.':result.partial?'أبو علي: ظهرت بعض الأهداف فقط؛ راجع صلاحيات الخدمة وحدّث القائمة.':enableAfterChoice?'أبو علي: اختَر الحساب ثم الهدف؛ راح يتفعّل بعد حفظ اختيارك.':'أبو علي: اختَر الحساب ثم الهدف؛ التفعيل يبقى بمفتاح البطاقة.';
    const more=body.querySelector('.conn-picker-more');more.hidden=!nextPage;paintRows();
   }catch{if(valid()&&g===generation){busy=false;status.textContent='أبو علي: تعذّر تحميل الأهداف. راجع الاتصال والصلاحيات، ثم اضغط تحديث.';rows=[];paintRows();}}
   finally{if(valid()&&g===generation)status.removeAttribute('aria-busy');}

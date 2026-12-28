@@ -16,8 +16,8 @@ export async function listConnectorTargets(type,{page=1,valid=()=>true}={}){
  if(!status.connected||status.accountRequired)return {rows:saved,setup:true,nextPage:null};
  const data=await request(type==='github'?`repositories?page=${page}`:type==='supabase'?'projects':`resources?page=${page}`);
  if(!valid())throw new Error('WORKSPACE_CHANGED');
- if(type==='github')return {rows:[...saved,...(data.repositories||[]).map(r=>({id:String(r.id),label:r.name,repository:r.name,meta:r.private?'خاص':'عام'}))],nextPage:data.nextPage||null};
- if(type==='supabase')return {rows:[...saved,...(data.projects||[]).map(p=>({id:p.ref,label:p.name,projectRef:p.ref,orgId:p.organization_id,meta:(data.organizations||[]).find(o=>o.id===p.organization_id)?.name||'مشروع'}))],nextPage:null};
+ if(type==='github')return {rows:[...saved,...(data.repositories||[]).map(r=>({id:String(r.id),label:r.name,repository:r.name,account:r.name.split('/')[0],accountLabel:r.name.split('/')[0],meta:r.private?'خاص':'عام'}))],nextPage:data.nextPage||null};
+ if(type==='supabase')return {rows:[...saved,...(data.projects||[]).map(p=>({id:p.ref,label:p.name,projectRef:p.ref,orgId:p.organization_id,account:p.organization_id,accountLabel:(data.organizations||[]).find(o=>o.id===p.organization_id)?.name||p.organization_id,meta:(data.organizations||[]).find(o=>o.id===p.organization_id)?.name||'مشروع'}))],nextPage:null};
  return {rows:(data.resources||[]).map(r=>({id:r.kind+':'+r.name,label:r.name,kind:r.kind,meta:r.kind==='pages'?'Pages':'Worker'})),nextPage:data.resources?.length?page+1:null,partial:!!data.resourceErrors?.length};
 }
 export async function chooseConnectorTarget(type,row,{conversationId,enabled,valid=()=>true}){
