@@ -21,11 +21,11 @@ alive=true;const original=window.AbuAliOAuth.request;window.AbuAliOAuth.request=
 const drawer=openConnectorsDrawer({conversationId:chat.id});check('all catalog services get exactly one switch and one selector',document.querySelectorAll('.conn-unified').length===c.CONNECTOR_TYPES.length&&[...document.querySelectorAll('.conn-unified')].every(node=>node.querySelectorAll('[role=switch]').length===1&&node.querySelectorAll('button').length===1));
 check('chosen target is marked independently of disabled switch',document.querySelector('[data-type=github] .conn-select').dataset.selected==='true'&&!document.querySelector('[data-type=github] input').checked);
 check('unselected target remains neutral',document.querySelector('[data-type=supabase] .conn-select').dataset.selected==='false');
-document.querySelector('[data-type=github] .conn-select').click();await new Promise(r=>setTimeout(r,20));
-check('account setup is visible outside advanced settings',!document.querySelector('.conn-setup').closest('details'));
-check('remote targets require an explicit account choice',document.querySelectorAll('.conn-target-option').length===0);
-const accountSelect=document.querySelector('.conn-account-filter select');accountSelect.value='owner';accountSelect.dispatchEvent(new dom.window.Event('change'));
-check('account selection reveals only its repository',document.querySelectorAll('.conn-target-option').length===1&&document.querySelector('.conn-target-option').textContent.includes('owner/remote'));
-document.querySelector('.conn-target-option').click();await new Promise(r=>setTimeout(r,20));
-check('target-button selection does not silently enable connector',!document.querySelector('[data-type=github] input').checked&&document.querySelector('[data-type=github] .conn-select').dataset.selected==='true');
+let opened;window.addEventListener('studio:oauth',e=>opened=e.detail);
+check('empty target label is explicit',document.querySelector('[data-type=supabase] .conn-linked-target').textContent==='ماكو');
+document.querySelector('[data-type=github] .conn-select').click();
+check('selection opens dedicated selector without enabling',opened.phase==='selector'&&opened.enabled===false&&opened.conversationId===chat.id);
+await new Promise(r=>setTimeout(r,220));openConnectorsDrawer({conversationId:chat.id});const toggle=document.querySelector('[data-type=github] input');toggle.checked=true;toggle.dispatchEvent(new dom.window.Event('change'));
+check('activation opens launcher even for a saved target',opened.phase==='launcher'&&opened.enabled===true&&!c.activeProfiles(chat.id).length);
+await new Promise(r=>setTimeout(r,220));openConnectorsDrawer({conversationId:chat.id});
 s.freshChatWorkspace();check('workspace switch immediately closes drawer and blocks foreign profiles',!c.getProfile(a.id)&&!c.selectConnectorProfile(chat.id,a.id)&&!document.querySelector('.modal-overlay').classList.contains('show'));drawer.close();dom.window.close();console.log(`CONNECTOR TARGETS PASSED: ${count} checks`);

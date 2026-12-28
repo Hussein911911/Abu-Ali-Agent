@@ -15,6 +15,9 @@ try{
  await page.route('**/api/connectors/**',r=>{if(/prepare|confirm|execute|dispatch/.test(r.request().url()))writes++;return r.fulfill({json:{connected:false}});});
  await page.route('**/api/ai/**',r=>{ai++;payloads.push(r.request().postDataJSON());return r.fulfill({contentType:'text/event-stream',body:'data: '+JSON.stringify({choices:[{delta:{content:'شرح بسيط من النموذج.'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n'});});
  await page.goto(`http://studio.test:${server.address().port}/`);await page.locator('.composer-input').waitFor();await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+ await page.locator('.prompt-more summary').click();
+ for(let i=0;i<4;i++){const button=page.locator('.suggestion').nth(i),text=await button.getAttribute('data-prompt');await button.click();assert.equal(await page.locator('.composer-input').inputValue(),text);assert.equal(await page.locator('.composer-input').evaluate(e=>e===document.activeElement),true);assert.equal(ai,0);assert.equal(await page.locator('.msg-user').count(),0);}
+ await page.locator('.composer-input').fill('');
  const send=async text=>{await page.locator('.composer-input').fill(text);await page.locator('.send-btn').click();};
  for(const greeting of ['هاباشا','السلام عليكم']){await send(greeting);assert.equal(ai,0);assert.equal(await page.locator('.send-btn.stopping').count(),0);assert.ok((await page.locator('.messages').textContent()).includes(greeting==='هاباشا'?'هلا بيك':'وعليكم السلام'));}
  assert.equal(await page.locator('.clarification-chip').count(),0);

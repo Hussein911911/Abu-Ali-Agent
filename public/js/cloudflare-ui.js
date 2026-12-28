@@ -14,13 +14,13 @@ export async function cloudflareRequest(action,body){
  if(!response.ok){const code=/^[A-Z][A-Z0-9_]{0,99}$/.test(result.error||'')?result.error:'CLOUDFLARE_UNAVAILABLE';throw Object.assign(new Error(code),{code,status:response.status,resourceErrors:result.resourceErrors,upstreamStatus:result.upstreamStatus});}
  return result;
 }
-export function openCloudflare({enabled=true}={}){
+export function openCloudflare({enabled=true,phase:initialPhase='launcher'}={}){
  const returnFocus=document.activeElement,chatId=state.ui.conversationId;
  const epoch=sessionEpoch,workspaceId=activeWorkspaceId(),body=document.createElement('div');body.className='cf-connector';
  const headingId='cf-title-'+uuid();
  const workspaceName=workspaceList().find(w=>w.id===workspaceId)?.name||'المساحة الرئيسية';
  const scopeNote=`<p class="cf-workspace-scope" dir="auto">مساحة العمل · ${esc(workspaceName)}</p>`;
- const header=`<div class="oauth-brands"><span class="oauth-studio-mark" aria-label="Abu Ali Studio">ϟ</span><span class="oauth-link-line" aria-hidden="true">↔</span><span class="oauth-mark cloudflare" aria-label="Cloudflare">☁</span></div><span class="oauth-eyebrow">ABU ALI STUDIO · SECURE CONNECTION</span>`;
+ const header=`<div class="oauth-brands"><span class="oauth-studio-mark" aria-label="Abu Ali Studio"><img src="/abu-ali-mark.svg" alt="شعار أبو علي" width="64" height="64"></span><span class="oauth-link-line" aria-hidden="true">↔</span><span class="oauth-mark cloudflare" aria-label="Cloudflare">☁</span></div><span class="oauth-eyebrow">ABU ALI STUDIO · SECURE CONNECTION</span>`;
  const security='<p class="oauth-security">Encrypted connection · Tokens never enter the browser app</p>';
  const dashboard='<a class="oauth-text cf-dashboard" href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Open Cloudflare dashboard ↗</a>';
  body.innerHTML='<p class="cf-feedback" role="status">أبو علي يتحقق من اتصال Cloudflare…</p>';
@@ -98,5 +98,5 @@ export function openCloudflare({enabled=true}={}){
   await load();
  };
  launcher(null);body.querySelectorAll('button').forEach(b=>b.disabled=true);
- void render('launcher').catch(error).finally(()=>{if(valid()){body.querySelectorAll('button').forEach(b=>b.disabled=false);close.focus();}});return m;
+ void render(initialPhase).catch(error).finally(()=>{if(valid()){body.querySelectorAll('.cf-primary,.cf-continue,.cf-refresh').forEach(b=>b.disabled=false);close.focus();}});return m;
 }
