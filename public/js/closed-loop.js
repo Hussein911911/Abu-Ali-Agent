@@ -1,3 +1,4 @@
+import {ciDraft} from './ci-ref.js';
 import {taskHandle,taskStep} from './task-state.js';
 import {ensureFreshToken} from './supabase.js';
 import {activeWorkspaceId,sessionEpoch} from './store.js';
@@ -70,13 +71,17 @@ export function mountClosedLoop(host,{conversationId,project,confirm,draft,cance
   const result=await gated('trigger_deployment',{});deploymentId=result.data?.id;
   if(!/^[a-f0-9-]{36}$/.test(deploymentId||''))throw new Error('Missing deployment ID');await monitor();
  }
+ function offerChecks(){
+  const check=document.createElement('button');check.type='button';check.className='btn btn-ghost btn-sm workflow-ci-draft';check.textContent='مسودة فحص فرع PR عبر /ci';
+  check.onclick=()=>{try{valid();draft(ciDraft(pr?.branch));}catch{/* Scope changes invalidate this draft action. */}};actions.append(check);
+ }
  async function start(){
   task=taskHandle(conversationId(),'workflow');await inspect();const p=project();if(!p?.html&&!Object.keys(p?.files||{}).length)throw new Error('No project files');
   step(1,'أبو علي: أجهّز ملفات المشروع الحالي لفرع جديد وPR؛ لا تعديل على الفرع الافتراضي.');
   onProgress('context');const result=await gated('push',{});pr=result.data;onProgress('pr');if(!Number.isSafeInteger(pr?.number))throw new Error('Invalid PR response');taskStep(task,'pr','opened');
   step(2,`أبو علي: تم إنشاء PR #${pr.number}. راجع التغييرات في GitHub؛ الدمج والنشر يحتاجان تأكيداً جديداً.`);
   if(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9][0-9]*$/.test(pr.url||'')){const a=document.createElement('a');a.href=pr.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent='مراجعة PR';actions.append(a);}
-  button('مراجعة وتأكيد دمج PR',merge);collapse();
+  offerChecks();button('مراجعة وتأكيد دمج PR',merge);collapse();
  }
  step(0,'أبو علي: انشر تغييرات المشروع الحالي عبر فرع وPR، ثم تأكيد مستقل للدمج. دمج PR قد يشغّل نشر Pages تلقائياً.');button('فحص ثم طلب تأكيد إنشاء PR',start);button('مراجعة وتأكيد نشر Pages الحالي',deploy);
  const cancel=document.createElement('button');cancel.type='button';cancel.className='workflow-stop btn btn-ghost btn-sm';cancel.textContent='إيقاف المتابعة';cancel.onclick=()=>{controller?.abort();cancelConfirm();taskStep(task,pendingStage,'cancelled');onProgress('cancelled');actions.replaceChildren();button('بدء فحص جديد — قراءة أولاً',start);step(current,'أبو علي: أوقفت المتابعة؛ لا يمكن إلغاء كتابة سبق إرسالها.');collapse();};card.append(cancel);
@@ -89,7 +94,7 @@ export function mountClosedLoop(host,{conversationId,project,confirm,draft,cance
    if(!result?.ok)return;
    busy=false;task=taskHandle(conversationId(),'workflow');
    if(result.type==='github'&&result.action==='push'&&result.data?.number)await guarded(async()=>{
-    await inspect(result.profileId);pr=result.data;taskStep(task,'pr','opened');onProgress('pr');step(2,`أبو علي: PR #${pr.number} جاهز للمراجعة؛ الدمج يحتاج تأكيداً مستقلاً.`);button('مراجعة وتأكيد دمج PR',merge);
+    await inspect(result.profileId);pr=result.data;taskStep(task,'pr','opened');onProgress('pr');step(2,`أبو علي: PR #${pr.number} جاهز للمراجعة؛ الدمج يحتاج تأكيداً مستقلاً.`);offerChecks();button('مراجعة وتأكيد دمج PR',merge);
    });
    else if(result.type==='github'&&result.action==='merge_pull_request'&&result.data?.commit)await guarded(async()=>{await inspect(result.profileId);commit=result.data.commit;taskStep(task,'pr','merged');pr={number:result.data.number};await monitor();});
    else if(result.type==='cloudflare'&&result.data?.id)await guarded(async()=>{

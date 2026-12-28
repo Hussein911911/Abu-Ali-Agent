@@ -40,3 +40,34 @@ Cloudflare Pages Functions do not provide a persistent shell or CLI sandbox. The
 - Existing background/closed-loop browser suites and twelve workspace viewport/credential scenarios; full TypeScript/build/smoke/package regressions.
 
 Local tests mock GitHub/provider traffic. Adding this manual-only workflow and testing the integration does not itself dispatch a live CI run; use the gated Chat action when you choose to run it.
+
+## Website development path (restaurants, cafes and other small business sites)
+
+The website path reuses the existing real Actions runner and genuine Studio confirmation ledger, not a Pages terminal or new paid sandbox.
+
+### First-time setup on a customer repository
+1. Bind and enable the correct GitHub OAuth repository in this conversation. Ensure Actions is enabled and authorization permits the required reads/dispatch.
+2. Send `/ci` in chat. Expand **إعداد فحص موقع مطعم أو كوفيه**, then download the fixed same-origin website template.
+3. Review it and add it to `.github/workflows/studio-check.yml` on that repository's default branch through the repository's reviewed GitHub PR process. Do not overwrite an existing workflow without checking its purpose. Generic Studio push still denies `.github` changes; downloading the file neither installs it nor executes anything.
+4. Review branch code, dependencies and workflow permissions. Enter the branch or explicitly send `/ci --ref abu-ali/your-feature`. Only exact bounded `--ref` syntax can prefill the UI; unrelated instructions cannot dispatch anything.
+5. Review the existing prepare/confirm summary and explicitly approve execution. GitHub acceptance means requested, not passed. Refresh and compare branch, commit and time with the intended changes. Results are not auto-associated with a new dispatch or unsaved local edits.
+
+The new template is `public/templates/studio-check.yml`, separate from this Studio repository's own existing `.github/workflows/studio-check.yml`. The latter is not replaced. No template was installed on Waha or any external repository, and no live workflow was dispatched while developing/testing this change. The first live Studio workflow run remains reserved for the user's `/ci` confirmation.
+
+### What website checks actually cover
+The manual-only template uses SHA-pinned checkout/setup-node, read-only contents permissions, nonpersisted checkout credentials, no inputs or wired secrets, and a 15-minute job limit. Static sites need no packages. npm sites require a reviewed package-lock, run `npm ci`, optional `typecheck`/`build`, and optional non-watching `test:ci`. npm installation and scripts execute repository/dependency code, so review before consenting. Repository/organization policies and any other code remain authoritative; a read-only workflow is not a general-purpose hostile-code isolation guarantee.
+
+Basic static-output validation requires a regular, bounded HTML entry at `dist/index.html`, `build/index.html` or `index.html` with doctype and opening/closing html tags. It rejects missing, cut-short, oversized or symlink entries. It is **not** a browser rendering, responsive layout, accessibility, security, payment, backend or deployment test. Server-rendered applications need a separately reviewed workflow. Optional absent test scripts do not imply a test suite exists. There are no artifact uploads, deployment steps, automatic push/PR triggers or automatic retries.
+
+### PR → checks → diagnosis
+The PR workflow offers **مسودة فحص فرع PR عبر /ci**. It drafts the exact returned feature branch when safe, otherwise plain `/ci`. It neither sends the message nor dispatches/merges/deploys. It does not remove the independent merge gate. Running checks before merging remains a user-reviewed step, not a newly claimed enforced branch-protection rule.
+
+CI cards filter the latest bounded run list by the editable branch. Empty results are unknown, not proof that the branch has never run or passed. Each result warns that it applies to the displayed historical commit, not automatically to local files. Failed/timed-out/action-required runs offer **مسودة طلب تشخيص وإصلاح**: only a composer draft containing fixed repository/run/commit metadata. It asks for evidence before diagnosing. Raw logs are still not retrieved, and the agent cannot diagnose an arbitrary error from a failure state alone. The user can supply a redacted error excerpt if needed. Repair, another dispatch, PR merge and deployment all retain separate confirmations.
+
+### Validation added
+- `npm run test:website-check-template`: real execution of extracted static validator against valid root/dist/build fixtures and missing/truncated/oversized/symlink failures; manual-only, immutable action pins, least privilege and bounded jobs.
+- Expanded `test:github-ci`: branch hint validation/filtering, downloadable fixed template, honest evidence labels and draft-only recovery alongside existing confirmation and scope tests.
+- Expanded `test:closed-loop`: PR-to-CI draft preserves exact branch without dispatch or loss of merge controls.
+- Mobile CI browser coverage downloads the actual static template, checks branch prefill/filtering and recovery draft, then exercises mocked cancel/confirmed dispatch. No live GitHub Actions call occurs in browser tests.
+
+Validation result for this branch: build/typecheck, smoke and all 37 package suites passed (36 existing plus website template). Focused template (11), CI (24), closed-loop (14), and mobile CI/closed-loop browser suites passed; each browser suite covers 360/390/430px using mocked service calls. After the final ref-input lock and explicit missing-test notice, affected suites/build and both browser suites were rerun successfully. Neither this repository's manual workflow nor any customer workflow was dispatched. No secrets, production Supabase records, provider settings or external workflow files were changed. Implementation remains unmerged until separately requested.
