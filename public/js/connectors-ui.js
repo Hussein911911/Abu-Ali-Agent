@@ -1,3 +1,4 @@
+import {runtime} from './security.js';
 import {loadingMarkup} from './loading-ui.js';
 import {displayCode} from './project-changes.js';
 import {state,sessionEpoch,activeWorkspaceId,on,getRow} from './store.js';
@@ -9,10 +10,10 @@ import {listConnectorTargets,chooseConnectorTarget,remoteTargetTypes} from './co
 import {CONNECTOR_CATALOG,CONNECTOR_TYPES,getProfiles,getProfile,saveProfile,deleteProfile,isBound,selectedConnectorProfile,selectConnectorProfile,setConnectorEnabled,maskSecret} from './connectors.js';
 
 function safeTarget(value){let text=String(value||'');if(/^https?:\/\//i.test(text)){try{const u=new URL(text);text=u.origin+u.pathname;}catch{return 'هدف محفوظ';}}return displayCode(text,300);}
-function targetLabel(p){if(!p)return 'لم يُحدد هدف بعد';return safeTarget(p.config.repo||p.config.projectRef||p.config.project||p.name);}
+function targetLabel(p){if(!p)return 'ماكو';return safeTarget(p.config.repo||p.config.project||p.name||p.config.projectRef);}
 
 /** One catalog-driven card, one switch and one target picker for every service. */
-export function openConnectorsDrawer({conversationId,conversationTitle='',onChange}={}){
+export function openConnectorsDrawer({conversationId,conversationTitle='',onChange,initialType}={}){
  const body=document.createElement('div');body.className='conn-drawer';body.dir='rtl';
  const epoch=sessionEpoch,workspace=activeWorkspaceId(),chatAtOpen=state.ui.conversationId;
  let closed=false,picker=null,rows=[],nextPage=null,query='',generation=0,busy=false,account='',enableAfterChoice=false,offs=[];
@@ -24,13 +25,19 @@ export function openConnectorsDrawer({conversationId,conversationTitle='',onChan
   picker=null;generation++;busy=false;query='';rows=[];
   body.innerHTML=`<div class="studio-drawer-intro"><span class="studio-kicker">CONVERSATION CONNECTIONS</span><p>ربط واضح، وصلاحيات بحدود اختيارك.</p></div><p class="conn-scope">أبو علي: التفعيل يخص «${esc(displayCode(conversationTitle||'الجديدة',120))}» فقط. إيقاف الربط ما يحذف الحساب أو أسراره.</p><div class="conn-cards">${CONNECTOR_TYPES.map(type=>{
    const cat=CONNECTOR_CATALOG[type],chosen=selectedConnectorProfile(conversationId,type),enabled=getProfiles(type).some(p=>isBound(conversationId,p.id));
-   return `<article class="conn-card conn-unified" data-type="${type}"><div class="conn-card-head"><span class="conn-ic" aria-hidden="true">${icon(cat.icon)}</span><div class="conn-card-titles"><b>${esc(cat.name)}</b><small>${esc(cat.nameAr)}</small></div><label class="conn-enable" title="تفعيل ${esc(cat.name)} لهذه المحادثة"><input type="checkbox" role="switch" aria-label="تفعيل ${esc(cat.name)} لهذه المحادثة" ${enabled?'checked':''}><span aria-hidden="true"></span></label><button type="button" class="conn-select icon-btn" data-selected="${!!chosen}" aria-label="اختيار هدف ${esc(cat.name)}" title="${chosen?'تغيير الهدف المحدد':'اختيار هدف'} ${esc(cat.name)}">${icon('target')}</button></div><p class="conn-linked-target" dir="auto">${esc(targetLabel(chosen))}</p><small class="conn-enable-state">${enabled?'مفعّل لهذه المحادثة':chosen?'متوقف · الهدف محفوظ؛ فعّل الربط عند الحاجة':'متوقف · اختَر هدفاً ثم فعّل الربط'}</small></article>`;
+   return `<article class="conn-card conn-unified" data-type="${type}"><div class="conn-card-head"><span class="conn-ic" aria-hidden="true">${icon(cat.icon)}</span><div class="conn-card-titles"><b>${esc(cat.name)}</b><small>${esc(cat.nameAr)}</small></div><label class="conn-enable" title="تفعيل ${esc(cat.name)} لهذه المحادثة"><input type="checkbox" role="switch" aria-label="تفعيل ${esc(cat.name)} لهذه المحادثة" ${enabled?'checked':''}><span aria-hidden="true"></span></label><button type="button" class="conn-select icon-btn" data-selected="${!!chosen}" aria-label="اختيار هدف ${esc(cat.name)}" title="${chosen?'تغيير الهدف المحدد':'اختيار هدف'} ${esc(cat.name)}">${icon('target')}</button></div><p class="conn-linked-target" aria-label="الهدف المختار" dir="auto">${esc(targetLabel(chosen))}</p><small class="conn-enable-state">${enabled?'مفعّل لهذه المحادثة':chosen?'متوقف · الهدف محفوظ؛ فعّل الربط عند الحاجة':'متوقف · اختَر هدفاً ثم فعّل الربط'}</small></article>`;
   }).join('')}</div><p class="conn-footnote">اختيار الهدف مو إذن للكتابة أو النشر؛ أي إجراء خارجي يبقى بتأكيد مستقل. ممنوع service_role أو Global API Key.</p>`;
   for(const card of body.querySelectorAll('.conn-card')){
    const type=card.dataset.type;
-   card.querySelector('.conn-select').onclick=()=>{renderPicker(type);void loadTargets(type);};
+   const openService=phase=>{if(!valid())return;const enabled=phase==='launcher'||getProfiles(type).some(p=>isBound(conversationId,p.id));
+    if(runtime.publicMode&&['github','supabase'].includes(type)){m.close();window.dispatchEvent(new CustomEvent('studio:oauth',{detail:{provider:type,conversationId,enabled,phase,returnToConnectors:true}}));}
+    else if(type==='cloudflare'){m.close();openCloudflare({enabled,phase});}
+    else {renderPicker(type,{enableOnSelect:phase==='launcher'});void loadTargets(type);}
+   };
+   card.querySelector('.conn-select').onclick=()=>openService('selector');
    card.querySelector('input').onchange=e=>{
     if(!valid())return;
+    if(e.target.checked&&remoteTargetTypes.includes(type)&&(runtime.publicMode||type==='cloudflare')){e.target.checked=false;openService('launcher');return;}
     if(!setConnectorEnabled(conversationId,type,e.target.checked)){e.target.checked=false;toast('أبو علي: اختَر الحساب والهدف أولاً؛ التفعيل يتم بعد حفظ اختيارك.','info');renderPicker(type,{enableOnSelect:true});void loadTargets(type);return;}
     change();render();body.querySelector(`[data-type="${type}"] input`)?.focus();
    };
@@ -136,5 +143,5 @@ export function openConnectorsDrawer({conversationId,conversationTitle='',onChan
 
  offs.push(on('oauth-connectors',()=>{if(!valid()||busy)return;if(picker)void loadTargets(picker);else render();}));
  const updated=()=>{if(valid()&&picker&&!busy)void loadTargets(picker);};window.addEventListener('studio:connector-updated',updated);offs.push(()=>window.removeEventListener('studio:connector-updated',updated));
- render();return m;
+ render();if(CONNECTOR_TYPES.includes(initialType)){renderPicker(initialType);void loadTargets(initialType);}return m;
 }

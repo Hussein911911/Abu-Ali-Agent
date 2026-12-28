@@ -58,6 +58,7 @@ try{
  w.document.querySelector('.studio-menu-toggle').click();await wait();w.document.querySelector('.sidebar-chat-title').click();await wait();check('chat row opens existing conversation and closes drawer',openedChat==='yesterday'&&!w.document.querySelector('.studio-nav-drawer'));
  w.document.querySelector('.studio-menu-toggle').click();await wait();w.document.querySelector('.sidebar-new').click();await wait();check('New Chat delegates without copying connector bindings',newChats===1&&!w.document.querySelector('.studio-nav-drawer'));
  w.dispatchEvent(new w.CustomEvent('studio:oauth',{detail:{provider:'supabase',conversationId:'conv-a',enabled:false}}));await wait();
+ check('Abu Ali brand uses the existing gate logo',!!w.document.querySelector('.oauth-studio-mark img[src="/abu-ali-mark.svg"]'));
  check('light launcher shows exact copy and prominent action',w.document.querySelector('.oauth-dialog.light') && w.document.body.textContent.includes('Log in to Supabase') && w.document.body.textContent.includes('You will be prompted to log in and connect your account'));
  click('Open window');await wait();
  check('popup starts from same-origin server launch ticket',popup.location.href.includes('/api/connectors/supabase/authorize'));
@@ -83,7 +84,9 @@ try{
  check('GitHub picker shows private repository name',w.document.querySelectorAll('select')[1].textContent.includes('owner/private-repo'));
  change(w.document.querySelectorAll('select')[1],'owner/private-repo');await wait();click('Connect Repository');await wait();await wait();
  check('GitHub links repository without a browser token',links[1][0]==='github'&&links[1][1].repository==='owner/private-repo'&&!JSON.stringify(links[1]).includes('access_token'));
- w.dispatchEvent(new w.CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:'conv-a'}}));await wait();await wait();click('Disconnect');await wait();await wait();
+ w.dispatchEvent(new w.CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:'conv-a',phase:'launcher'}}));await wait();await wait();check('explicit activation always shows Open window even when authorized',!!w.document.querySelector('.oauth-dialog.light'));
+ w.document.querySelector('.oauth-close').click();await wait();
+ w.dispatchEvent(new w.CustomEvent('studio:oauth',{detail:{provider:'github',conversationId:'conv-a',phase:'selector'}}));await wait();await wait();check('explicit selection bypasses launcher',!!w.document.querySelector('.oauth-dialog.dark')&&!!w.document.querySelector('.oauth-steps'));click('Disconnect');await wait();await wait();
  check('disconnect returns to launcher without deleting external data',w.document.querySelector('.oauth-dialog.light')&&requests.some(r=>r.a==='disconnect'));
  ctx={...ctx,signedIn:false,epoch:2};subscribers.forEach(cb=>cb());await wait();
  check('account changes close OAuth modal and clear visible session state',!w.document.querySelector('.oauth-dialog'));

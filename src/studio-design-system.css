@@ -450,3 +450,35 @@ body.has-oauth {
 .has-oauth .conn-account-filter { display:grid; gap:8px; margin:16px 0; font-size:14px; }
 .has-oauth .conn-account-filter[hidden] { display:none; }
 .has-oauth .conn-account-filter select { min-height:44px; width:100%; max-width:100%; }
+
+/* Account-first connection surface: calm hierarchy, compact mobile rhythm. */
+.has-oauth .oauth-redesigned { width:min(100%,540px); padding:28px; text-align:start; max-height:calc(100dvh - 32px); overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+.has-oauth .oauth-redesigned .oauth-brands { justify-content:center; margin:4px 0 20px; gap:20px; }
+.has-oauth .oauth-studio-mark:has(img) { background:transparent; border:0; box-shadow:none; }
+.has-oauth .oauth-studio-mark img { display:block; width:64px; height:64px; }
+.has-oauth .oauth-redesigned .oauth-eyebrow { display:block; text-align:center; letter-spacing:1px; font-size:12px; color:var(--studio-accent); }
+.has-oauth .oauth-redesigned h2 { font-size:26px; line-height:1.4; text-align:center; margin:12px 0; }
+.has-oauth .oauth-redesigned #oauth-description { text-align:center; font-size:14px; line-height:1.8; margin:0 0 20px; }
+.has-oauth .oauth-steps { list-style:none; display:flex; justify-content:space-between; gap:8px; padding:12px 0; margin:0 0 16px; border-block:1px solid var(--studio-line); }
+.has-oauth .oauth-steps li { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--studio-muted); }
+.has-oauth .oauth-steps b { display:grid; place-items:center; border:1px solid var(--studio-control); width:24px; height:24px; border-radius:50%; flex:none; }
+.has-oauth .oauth-steps .active { color:var(--studio-accent); }
+.has-oauth .oauth-steps .active b { border-color:var(--studio-accent); background:var(--studio-selected); }
+.has-oauth .oauth-selection-summary { padding:14px 16px; border:1px solid var(--studio-line); border-radius:12px; background:var(--studio-canvas); margin-bottom:20px; display:grid; gap:6px; }
+.has-oauth .oauth-selection-summary small { font-size:12px; color:var(--studio-muted); }
+.has-oauth .oauth-selection-summary strong { font-size:16px; overflow-wrap:anywhere; }
+.has-oauth .oauth-redesigned .oauth-field { display:grid; gap:8px; font-size:13px; font-weight:500; margin:16px 0; }
+.has-oauth .oauth-redesigned .oauth-field select { width:100%; min-width:0; min-height:48px; font:inherit; border-radius:10px; padding:12px; text-overflow:ellipsis; }
+.has-oauth .oauth-redesigned .oauth-primary { min-height:48px; margin-top:12px; border-radius:10px; font-size:14px; }
+.has-oauth .oauth-redesigned .oauth-management { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; padding-top:12px; border-top:1px solid var(--studio-line); }
+.has-oauth .oauth-redesigned .oauth-management button { min-height:44px; flex:1 1 120px; font-size:12px; }
+.has-oauth .oauth-scope-note { font-size:12px; line-height:1.8; text-align:center; margin:12px 0 16px; }
+.has-oauth .oauth-redesigned .oauth-close { width:44px; height:44px; top:8px; right:8px; }
+@media(max-width:480px) {
+ .has-oauth .oauth-redesigned { padding:24px 20px 20px; max-height:calc(100dvh - 24px); }
+ .has-oauth .oauth-redesigned .oauth-brands { margin:0 0 12px; }
+ .has-oauth .oauth-redesigned h2 { font-size:22px; }
+ .has-oauth .oauth-redesigned #oauth-description { font-size:13px; margin-bottom:16px; }
+ .has-oauth .oauth-steps { gap:4px; }
+ .has-oauth .oauth-steps li { font-size:11px; gap:4px; }
+}

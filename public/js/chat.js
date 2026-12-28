@@ -590,7 +590,11 @@ export function renderChatPanel(root, opts = {}) {
         </div>`;
     }
     messagesEl.querySelectorAll('.suggestion').forEach((b) =>
-      b.addEventListener('click', () => send(b.dataset.prompt||b.textContent)));
+      b.addEventListener('click', () => {
+        input.value=b.dataset.prompt||b.textContent||'';
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        autosize();input.focus();
+      }));
     messagesEl.querySelector('.setup-keys-btn')?.addEventListener('click', () => {
       setUI({ tab: 'settings' });
       window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'settings' }));

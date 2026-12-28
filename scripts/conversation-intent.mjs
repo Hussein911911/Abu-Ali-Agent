@@ -13,6 +13,8 @@ runtime.publicMode=true;runtime.serverSupabase={url:'https://auth.test',key:'sb_
 let calls=[];globalThis.fetch=async(url,opts={})=>{calls.push({url:String(url),body:JSON.parse(opts.body||'{}')});if(String(url).includes('/api/ai/'))return new Response('data: {"choices":[{"delta":{"content":"شرح بسيط من النموذج."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});throw new Error('Unexpected network request');};
 let panel=renderChatPanel(document.querySelector('main'),{backgroundFirst:false});
 try{
+ for(const button of document.querySelectorAll('.suggestion')){button.click();check('quick prompt is editable draft only: '+button.dataset.prompt,document.querySelector('.composer-input').value===button.dataset.prompt&&document.activeElement===document.querySelector('.composer-input')&&calls.length===0&&!panel.getConversation());}
+ document.querySelector('.composer-input').value='';
  for(const text of ['هاباشا','السلام عليكم']){await panel.send(text);const rows=s.messagesFor(panel.getConversation().id);check('Auto courtesy is immediate local text without inference: '+text,calls.length===0&&rows.at(-1).content===greetingReply(text)&&!document.querySelector('.send-btn.stopping')&&!document.querySelector('.clarification-chip'));}
  await panel.send('شنو يعني API؟');check('simple question calls inference once with quick budget',calls.length===1&&calls[0].body.max_tokens===768&&s.messagesFor(panel.getConversation().id).at(-1).content.includes('شرح بسيط'));
  const prior=calls.length;await panel.send('سويلي متجر بيه دفع وتسجيل دخول وقاعدة بيانات');

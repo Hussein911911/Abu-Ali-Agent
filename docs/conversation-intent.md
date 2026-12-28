@@ -16,3 +16,6 @@
 - AI and connector calls in browser tests are mocked. This does not guarantee live provider latency for non-local answers.
 
 No runtime dependencies, keys, database records, provider credentials or deployment settings were changed.
+
+## Quick-prompt draft behavior
+The four welcome suggestions now populate and focus the composer, dispatch its normal input event, and resize it. Clicking a suggestion never calls send, creates a message/conversation, or requests inference. Users can edit the text and explicitly send it. Unit coverage checks all four prompts; browser coverage checks the same behavior across eight viewport/theme cases before exercising normal explicit sends. Pre-merge validation: build/typecheck, smoke and all 36 suites passed; intent suite now has 33 checks.
