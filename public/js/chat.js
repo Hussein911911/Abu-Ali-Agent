@@ -1,3 +1,4 @@
+import {chatFailure} from './chat-failure.js';
 import {ciCommandRef} from './ci-ref.js';
 import {isCapabilityQuestion,capabilityReply,incompleteReplyNotice} from './environment-capabilities.js';
 import {workspaceRulesContext} from './workspace-rules-context.js';
@@ -128,11 +129,12 @@ export function renderChatPanel(root, opts = {}) {
   const mode = opts.mode || 'chat';
   const compact = !!opts.compact;
   const mdOpts = { builderButtons: mode === 'build' };
-  let backgroundFirst=opts.backgroundFirst??(mode!=='build');
+  let backgroundFirst=opts.backgroundFirst??false;
   let conv = resolveConversation();
   let controller = null;
   let streaming = false;
   let destroyed = false;
+  let failedDraft='';
   let foregroundActivityId=null,foregroundMessageId=null;
   const offs = [];
   const ciViews=new Map();
@@ -177,7 +179,7 @@ export function renderChatPanel(root, opts = {}) {
       </div>
       <div class="chat-error" hidden>
         ${icon('alert')}<span class="chat-error-text"></span>
-        <button class="chat-error-x icon-btn" title="Dismiss">${icon('x')}</button>
+        <button type="button" class="chat-error-retry btn btn-ghost btn-sm">تجهيز إعادة المحاولة</button><button class="chat-error-x icon-btn" title="Dismiss">${icon('x')}</button>
       </div>
       <div class="chat-warn" hidden>
         ${icon('alert')}<span class="chat-warn-text"></span>
@@ -446,11 +448,13 @@ export function renderChatPanel(root, opts = {}) {
   }
 
   function showError(msg) {
+    errorBar.querySelector('.chat-error-retry').hidden=!failedDraft;
     errorText.textContent = safeError(msg);
     errorBar.hidden = false;
   }
-  function hideError() { errorBar.hidden = true; }
+  function hideError() { errorBar.hidden = true; failedDraft=''; }
   errorBar.querySelector('.chat-error-x').addEventListener('click', hideError);
+  errorBar.querySelector('.chat-error-retry').onclick=()=>{if(!failedDraft||destroyed)return;if(input.value.trim()){input.focus();toast('مسودتك الحالية محفوظة. أفرغ الحقل إذا تريد ترجع للطلب السابق.','info');return;}input.value=failedDraft;input.dispatchEvent(new Event('input',{bubbles:true}));autosize();input.focus();hideError();};
 
   const warnBar = root.querySelector('.chat-warn');
   const warnText = root.querySelector('.chat-warn-text');
@@ -867,7 +871,7 @@ export function renderChatPanel(root, opts = {}) {
       if(sentImage){
         visionResult=await visionToUiTool({imageDataUrl:sentImage,request:history.at(-1)?.content||text,history:history.slice(0,-1),general:route!=='code',...(isAuto?{}:{provider,model}),signal:controller.signal,onStatus:(s,tag)=>setAgentStatus(s,tag)});
         if(destroyed||controller.signal.aborted)throw new DOMException('Stopped','AbortError');
-        if(!visionResult.ok)throw new Error(visionResult.message||'Could not analyze the image. Choose Auto or a vision-capable model.');
+        if(!visionResult.ok)throw Object.assign(new Error('Image analysis failed.'),{code:visionResult.error});
       }
       if(visionResult&&route==='chat'){
         acc=visionResult.brief;patchRow('messages',assistant.id,{content:acc,...(isAuto?{fulfilledProvider:visionResult.engine.provider}:{})});
@@ -1012,7 +1016,7 @@ export function renderChatPanel(root, opts = {}) {
         // Keep any partial answer; drop the placeholder only when empty.
         // removeRow tombstones it so a half-synced placeholder can't resurrect.
         if (acc.trim()) {
-          patchRow('messages', assistant.id, { content: acc + '\n\n*(generation interrupted)*' });
+          patchRow('messages', assistant.id, { content: acc + '\n\n*(توقف الرد قبل الاكتمال)*' });
           if (route === 'code') {
             const artifacts = extractCodeArtifacts(acc);
             if (artifacts.found) applyCode(artifacts, { streaming: false });
@@ -1020,9 +1024,8 @@ export function renderChatPanel(root, opts = {}) {
         } else {
           removeRow('messages', assistant.id, { silent: true });
         }
-        const message=isAuto&&!isGatewayAccessError(err)?'أبو علي: تعذّر إكمال الرد بالمزوّدين المتاحين. حاول مجدداً بعد قليل.':err.message||'The model request failed.';
-        showError(message);
-        toast(message, 'error', 6000);
+        const message=chatFailure(err,{offline:globalThis.navigator?.onLine===false,partial:!!acc.trim()});
+        failedDraft=text;showError(message);
         emitBuildStatus('error');
         if (err.code === 'NO_KEY') {
           window.dispatchEvent(new CustomEvent('studio:navigate', { detail: 'settings' }));
