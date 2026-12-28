@@ -18,7 +18,7 @@ globalThis.fetch = async (url, options) => {
   if (upstreamMode === 'provider-network') throw new TypeError('secret upstream diagnostic');
   if (upstreamMode === 'provider-invalid-json') return new Response('<html>upstream error</html>');
   if (upstreamMode === 'error') return Response.json({ error: `Bearer ${env.GROQ_API_KEY}` }, { status: 500 });
-  if (upstreamMode === 'sse') return new Response(`data: {"error":{"message":"${env.GROQ_API_KEY}"}}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+  if (upstreamMode === 'sse') return new Response(`data: {"error":{"code":429,"message":"${env.GROQ_API_KEY}"}}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
   if (upstreamMode === 'oauth') return Response.json({ access_token: 'gho_test_secret_not_for_browser' });
   return Response.json({ choices: [], key: env.GROQ_API_KEY });
 };
@@ -159,7 +159,7 @@ try {
   check('upstream errors generic and secret-free', failed.status === 502 && !(await failed.text()).includes(env.GROQ_API_KEY));
   upstreamMode = 'sse';
   const streamed = await req('ai/groq/chat/completions', post({ stream: true }));
-  check('HTTP-200 SSE error does not leak server secret', !(await streamed.text()).includes(env.GROQ_API_KEY));
+  const streamText=await streamed.text();check('HTTP-200 SSE preserves safe status but not server secret',!streamText.includes(env.GROQ_API_KEY)&&streamText.includes('\"code\":429'));
   const start = await req('github/start', post({})); const oauth = await start.json();
   const stateCookie = start.headers.get('Set-Cookie');
   check('Legacy OAuth start aliases secure connector launch, never client secret', oauth.url.startsWith('https://studio.test/api/connectors/github/authorize?') && !JSON.stringify(oauth).includes(env.GITHUB_CLIENT_SECRET));

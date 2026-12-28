@@ -132,7 +132,13 @@ function cleanPayload(value, secret) {
   }
   if (Array.isArray(value)) return value.map(v => cleanPayload(v, secret));
   if (value && typeof value === 'object') {
-    if (value.error) return { error: { message: 'Provider request failed' } };
+    if (value.error) {
+      // Preserve only a validated HTTP status; never provider messages/URLs/IDs.
+      const statusMap={RESOURCE_EXHAUSTED:429,UNAUTHENTICATED:401,PERMISSION_DENIED:403,NOT_FOUND:404,UNAVAILABLE:503,DEADLINE_EXCEEDED:504};
+      const candidate=value.error?.status||value.error?.code;
+      const parsed=Number(candidate),status=Number.isInteger(parsed)&&parsed>=400&&parsed<=599?parsed:(Object.hasOwn(statusMap,String(candidate))?statusMap[candidate]:null);
+      return { error: { message: 'Provider request failed',...(status?{code:status}:{}) } };
+    }
     return Object.fromEntries(Object.entries(value).map(([k,v]) => [k, cleanPayload(v, secret)]));
   }
   return value;

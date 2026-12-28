@@ -222,7 +222,7 @@ export async function agentStream({ kind = 'chat', system, messages, signal, onS
         provider, model, system, messages, signal, latency:interactive?'interactive':'default',
         onToken: (t) => { gotTokens = true; onToken?.(t); },
       });
-      if(!res.text?.trim())throw new Error('Provider returned no answer.');
+      if(!res.text?.trim())throw Object.assign(new Error('Provider returned no answer.'),{code:'EMPTY_RESPONSE'});
       return { ...res, engine: { provider, model, fallback:i>0 } };
     } catch (err) {
       lastErr = err;

@@ -157,7 +157,7 @@ export function retryableAutoError(error){
  if(isGatewayAccessError(error))return false;
  const status=error?.upstreamStatus||error?.status;
  if(status)return [401,403,404,408,429,500,502,503,504].includes(status);
- return ['TIMEOUT','NETWORK','NO_KEY','PROVIDER_UNAVAILABLE'].includes(error?.code)||!error?.code;
+ return ['TIMEOUT','NETWORK','NO_KEY','PROVIDER_UNAVAILABLE','EMPTY_RESPONSE','PROVIDER_STREAM_ERROR','PROVIDER_INVALID_RESPONSE'].includes(error?.code)||!error?.code;
 }
 
 async function apiError(res) {
@@ -295,26 +295,31 @@ export async function streamChat({ provider, model, system, messages, signal, on
   }
 }
 
+/** Keep only bounded diagnostic enums/status, never provider error bodies. */
+function streamFailure(payload){
+ const detail=payload?.error;const rawStatus=detail?.status||detail?.code||payload?.status;
+ const status=Number(rawStatus);
+ const error=Object.assign(new Error('Provider stream failed.'),{code:'PROVIDER_STREAM_ERROR'});
+ if(Number.isInteger(status)&&status>=400&&status<=599)error.upstreamStatus=status;
+ const mapped={RESOURCE_EXHAUSTED:429,UNAUTHENTICATED:401,PERMISSION_DENIED:403,NOT_FOUND:404,UNAVAILABLE:503,DEADLINE_EXCEEDED:504};
+ if(Object.hasOwn(mapped,String(rawStatus)))error.upstreamStatus=mapped[rawStatus];
+ return error;
+}
 async function readSSE(res, onData) {
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = '';
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true });
-    let idx;
-    while ((idx = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, idx).trim();
-      buf = buf.slice(idx + 1);
-      if (!line.startsWith('data:')) continue;
-      const payload = line.slice(5).trim();
-      if (!payload || payload === '[DONE]') continue;
-      let j;
-      try { j = JSON.parse(payload); } catch { continue; }
-      onData(j);
-    }
+ if(!res.body)throw Object.assign(new Error('Missing stream body.'),{code:'PROVIDER_INVALID_RESPONSE'});
+ const type=res.headers?.get('Content-Type')||'';
+ if(type&&!/text\/event-stream/i.test(type))throw Object.assign(new Error('Expected event stream.'),{code:'PROVIDER_INVALID_RESPONSE'});
+ const reader = res.body.getReader(),decoder = new TextDecoder();let buf='';
+ const line=value=>{value=value.trim();if(!value.startsWith('data:'))return;const payload=value.slice(5).trim();if(!payload||payload==='[DONE]')return;let data;try{data=JSON.parse(payload);}catch{return;}onData(data);};
+ try{
+  while(true){
+   const {done,value}=await reader.read();
+   if(done){buf+=decoder.decode();if(buf.trim())line(buf);break;}
+   buf+=decoder.decode(value,{stream:true});let index;
+   while((index=buf.indexOf('\n'))>=0){line(buf.slice(0,index));buf=buf.slice(index+1);}
+   if(buf.length>1024*1024)throw Object.assign(new Error('Invalid stream frame.'),{code:'PROVIDER_INVALID_RESPONSE'});
   }
+ }finally{try{await reader.cancel();}catch{/* No provider body or trace is logged. */}reader.releaseLock();}
 }
 
 async function streamOpenAICompatible({ provider, key, model, system, messages, maxTokens, signal, onToken }) {
@@ -340,14 +345,14 @@ async function streamOpenAICompatible({ provider, key, model, system, messages, 
   let streamErr = null;
   let finishReason = null;
   await readSSE(res, (j) => {
-    if (j.error) { streamErr = new Error('Provider stream failed; retry later.'); return; }
+    if (j.error) { streamErr = streamFailure(j); return; }
     const fr = j.choices?.[0]?.finish_reason;
     if (fr) finishReason = fr;
     const delta = j.choices?.[0]?.delta?.content;
     if (typeof delta === 'string' && delta.length) { full += delta; onToken?.(delta); }
   });
   if (streamErr) throw streamErr;
-  if(provider==='nvidia'&&!full.trim())throw new Error('NVIDIA returned no answer; try another model.');
+  if(!full.trim())throw Object.assign(new Error('Provider returned no text.'),{code:finishReason==='content_filter'?'CONTENT_BLOCKED':'EMPTY_RESPONSE'});
   return { text: full, finishReason };
 }
 
@@ -383,8 +388,8 @@ async function streamGemini({ key, model, system, messages, maxTokens, signal, o
   let streamErr = null;
   let finishReason = null;
   await readSSE(res, (j) => {
-    if (j.error) { streamErr = new Error('Provider stream failed; retry later.'); return; }
-    if (j.promptFeedback?.blockReason) { streamErr = new Error(`Blocked by safety filters: ${j.promptFeedback.blockReason}`); return; }
+    if (j.error) { streamErr = streamFailure(j); return; }
+    if (j.promptFeedback?.blockReason) { streamErr = Object.assign(new Error('Response blocked.'),{code:'CONTENT_BLOCKED'}); return; }
     const fr = j.candidates?.[0]?.finishReason;
     if (fr) finishReason = fr;
     const parts = j.candidates?.[0]?.content?.parts || [];
@@ -392,6 +397,7 @@ async function streamGemini({ key, model, system, messages, maxTokens, signal, o
     if (text) { full += text; onToken?.(text); }
   });
   if (streamErr) throw streamErr;
+  if(!full.trim())throw Object.assign(new Error('Provider returned no text.'),{code:['SAFETY','BLOCKLIST','PROHIBITED_CONTENT','RECITATION'].includes(finishReason)?'CONTENT_BLOCKED':'EMPTY_RESPONSE'});
   return { text: full, finishReason };
 }
 

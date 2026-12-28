@@ -266,12 +266,27 @@ globalThis.fetch=async(url,options)=>{
  nimAttempts++;
  return new Response('data: '+JSON.stringify({choices:[{delta:{reasoning_content:'private reasoning'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
 };
-await assert.rejects(ai.streamChat({provider:'nvidia',model:'deepseek-ai/deepseek-r1',system:'test',messages:[],onToken(){throw new Error('reasoning must not be displayed');}}),/no answer/);
+await assert.rejects(ai.streamChat({provider:'nvidia',model:'deepseek-ai/deepseek-r1',system:'test',messages:[],onToken(){throw new Error('reasoning must not be displayed');}}),e=>e.code==='EMPTY_RESPONSE');
 check('NIM reasoning-only stream is not mistaken for a completed answer',nimAttempts===1);
 nimAttempts=0;
 globalThis.fetch=async(url,options)=>{if(!String(url).includes('/api/ai/'))return nimFetch(url,options);nimAttempts++;return new Response('data: {"choices":[{"delta":{"content":"partial answer"}}]}\n\ndata: {"error":{"message":"failure"}}\n\n',{headers:{'Content-Type':'text/event-stream'}});};
 await assert.rejects(agent.agentStream({kind:'reason',system:'test',messages:[],onToken(){}}),/stream failed/);
 check('NIM partial answer never retries another engine',nimAttempts===1);
+// Regression: a valid last event without a newline must not become an empty reply.
+for(const provider of ['groq','gemini']){
+ globalThis.fetch=async()=>new Response(provider==='gemini'?'data: {"candidates":[{"content":{"parts":[{"text":"آخر حدث"}]},"finishReason":"STOP"}]}':'data: {"choices":[{"delta":{"content":"آخر حدث"},"finish_reason":"stop"}]}',{headers:{'Content-Type':'text/event-stream'}});
+ const result=await ai.streamChat({provider,model:provider==='gemini'?'gemini-2.5-flash':'llama-3.3-70b-versatile',system:'test',messages:[]});
+ check(provider+' keeps final unterminated SSE event',result.text==='آخر حدث');
+}
+for(const [payload,status]of [[{error:{code:429,message:'ghp_private 192.0.2.1'}},429],[{error:{status:'UNAUTHENTICATED',message:'ghp_private'}},401],[{error:{message:'ghp_private'}},undefined]]){
+ globalThis.fetch=async()=>new Response('data: '+JSON.stringify(payload)+'\n\n',{headers:{'Content-Type':'text/event-stream'}});
+ await assert.rejects(ai.streamChat({provider:'groq',model:'llama-3.3-70b-versatile',system:'test',messages:[]}),e=>e.code==='PROVIDER_STREAM_ERROR'&&e.upstreamStatus===status&&!e.message.includes('ghp_private'));
+ check('stream failure retains only safe status: '+status,true);
+}
+globalThis.fetch=async()=>new Response('data: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
+await assert.rejects(ai.streamChat({provider:'groq',model:'llama-3.3-70b-versatile',system:'test',messages:[]}),e=>e.code==='EMPTY_RESPONSE');check('empty Groq stream never reports success',true);
+globalThis.fetch=async()=>Response.json({error:{message:'private fixture'}});
+await assert.rejects(ai.streamChat({provider:'groq',model:'llama-3.3-70b-versatile',system:'test',messages:[]}),e=>e.code==='PROVIDER_INVALID_RESPONSE');check('JSON response instead of SSE is diagnosed without raw body',true);
 globalThis.fetch=nimFetch;
 flags.nvidia=false;await access.refreshProviderStatus();
 check('missing NVIDIA secret leaves original routing intact',!agent.engineChain('code').some(e=>e.provider==='nvidia')&&agent.engineChain('code')[0].provider==='gemini');
