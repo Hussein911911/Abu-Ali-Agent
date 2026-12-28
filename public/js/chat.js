@@ -1,3 +1,4 @@
+import {mergeFollowUp,projectEvidence,siteStatusInquiry} from './chat-continuity.js';
 import {chatFailure} from './chat-failure.js';
 import {ciCommandRef} from './ci-ref.js';
 import {isCapabilityQuestion,capabilityReply,incompleteReplyNotice} from './environment-capabilities.js';
@@ -773,6 +774,20 @@ export function renderChatPanel(root, opts = {}) {
       const explicit=text.match(/^\/clarify\s+([\s\S]+)$/i);
       if(clarification.handle(explicit?explicit[1]:text,{force:!!explicit})){input.value='';quickMenu.hide();autosize();return;}
     }
+    if(!streaming&&!forceImage&&!attachment&&siteStatusInquiry(text)){
+      if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}
+      const project=getRow('projects',opts.projectId||conv.project_id);
+      const hasFiles=!!(project?.html?.trim()||Object.values(project?.files||{}).some(value=>typeof value==='string'&&value.trim()));
+      addMessage(conv.id,'user',text);input.value='';quickMenu.hide();autosize();
+      addMessage(conv.id,'assistant',hasFiles?'عندك ملفات موقع محفوظة ومرتبطة بهالمحادثة؛ ما نحتاج نبدأ الأسئلة من جديد. تقدر تفتح Preview للمعاينة، أو Code وChanges لمراجعة الشغل. وجود الملفات مو إثبات فحص أو نشر؛ حالة GitHub والنشر تحتاج تحقق منفصل.':'ماكو ملفات موقع محفوظة ومرتبطة بهالمحادثة حالياً. الخطة أو الكود داخل رسالة وحدها مو إثبات موقع محفوظ. إذا شغلك بمحادثة ثانية، افتح مشروعها من مساحة المشروع وتابع بنفس السياق؛ ما راح أفترض أنه انبنى أو نُشر.');
+      renderMessages();scrollBottom(true);return;
+    }
+    if(!streaming&&!forceImage&&!attachment&&mergeFollowUp(text)){
+      if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}
+      addMessage(conv.id,'user',text);input.value='';quickMenu.hide();autosize();
+      addMessage(conv.id,'assistant','خل نتحقق من الموجود أولاً: ملفات محلية مو نفسها PR على GitHub. افتح «فحص PR موجود — قراءة فقط» ببطاقة النشر؛ إذا عندك PR تختاره للمراجعة، وإذا بعده محلي تقدر تجهّز PR. الدمج يحتاج تأكيد مستقل، وما نفّذت كتابة هسه.');
+      if(closedLoop)closedLoop.reopen();else openClosedLoop();renderMessages();scrollBottom(true);return;
+    }
     if(streaming&&text&&!forceImage&&!attachment&&!/^\/(?:ci|workflow)\b/.test(text)){dispatchBackground(text);return;}
     const background=text.match(/^\/(?:background|bg)\s+([\s\S]+)$/i);if(background){dispatchBackground(background[1]);return;}
     if(/^\/workflow\s*$/i.test(text)){if(!streaming){input.value='';openClosedLoop();}return;}
@@ -890,6 +905,7 @@ export function renderChatPanel(root, opts = {}) {
         const projectId = mode === 'build' ? opts.projectId : conv.project_id;
         const project = projectId ? getRow('projects', projectId) : null;
         let system = route === 'code' ? BUILD_SYSTEM : CHAT_SYSTEM;
+        system += projectEvidence(project);
         system += handoffContext(conv.id, s => setAgentStatus(s));
         const quickContext=command?await quickCommandContext(command,{conversationId:conv.id,projectId:opts.projectId||conv.project_id||state.ui.projectId,signal:controller.signal,onStatus:s=>setAgentStatus(s)}):'';
         if(destroyed||controller.signal.aborted)throw new DOMException('Stopped','AbortError');

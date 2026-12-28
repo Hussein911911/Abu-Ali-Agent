@@ -519,3 +519,17 @@ body.has-oauth {
 .has-oauth .msg-content :is(p,ul,ol) { margin-block:8px 12px; }
 .has-oauth .clarification-chip:focus-visible,.has-oauth .clarification-more>summary:focus-visible { outline:2px solid var(--studio-accent); outline-offset:3px; }
 @media(max-width:480px) { .has-oauth .clarification-option-card { flex-basis:100%; } }
+
+/* Keep workspace and chat genuinely side by side, not an overlapping 680px drawer. */
+.has-oauth .artifact-preview-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; border-bottom:1px solid var(--studio-line); }
+.has-oauth .artifact-preview-tools .btn { min-height:44px; padding:8px; font-size:12px; }
+.has-oauth .artifact-preview-state { flex:1 1 140px; font-size:11px; color:var(--studio-muted); }
+.has-oauth .chat-artifact-panel[data-view=preview] .artifact-files-section { display:none; }
+.has-oauth .chat-artifact-panel:not([data-view=preview]) .artifact-preview-tools { display:none; }
+.has-oauth .chat-artifact-panel[data-viewport=mobile] iframe { width:min(390px,100%); align-self:center; border-inline:1px solid var(--studio-line); }
+.has-oauth .chat-artifact-panel iframe { flex:1 0 360px; }
+@media(min-width:1000px) {
+ .has-oauth .chat-layout:has(.chat-artifact-panel:not([hidden])) .chat-main { margin-right:clamp(480px,50%,760px); min-width:0; }
+ .has-oauth .chat-artifact-panel { width:clamp(480px,50%,760px); box-shadow:none; }
+}
+@media(min-width:760px) and (max-width:999px) { .has-oauth .chat-artifact-panel { width:100%; } }

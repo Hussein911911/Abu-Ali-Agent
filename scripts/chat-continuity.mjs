@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';import {JSDOM} from 'jsdom';
+import {mergeFollowUp,taskFollowUp,siteStatusInquiry,projectEvidence} from '../public/js/chat-continuity.js';
+const dom=new JSDOM('<main></main>',{url:'https://studio.test',pretendToBeVisual:true});for(const k of ['window','document','localStorage','location','navigator','CustomEvent','Event','HTMLElement','requestAnimationFrame','cancelAnimationFrame','getComputedStyle'])Object.defineProperty(globalThis,k,{configurable:true,value:dom.window[k]});
+const s=await import('../public/js/store.js');const {runtime}=await import('../public/js/security.js');const {renderChatPanel}=await import('../public/js/chat.js');let count=0;const check=(name,value)=>{assert.ok(value,name);console.log(' ✓ '+name);count++;};
+for(const text of ['ادمج','سوي دمج','تمام ادمج','merge changes'])check('merge follow-up recognized: '+text,mergeFollowUp(text));
+for(const text of ['شنو يعني دمج','لا تدمج','سوي موقع جديد','explain merge'])check('information and negation never treated as merge request: '+text,!mergeFollowUp(text));
+check('site status is not a request to rebuild',siteStatusInquiry('انت مو سويت الموقع لو لا')&&taskFollowUp('انت مو سويت الموقع لو لا')&&!siteStatusInquiry('سويت الموقع؟ ضيف قائمة جديدة'));
+check('application evidence distinguishes files from execution and never embeds source',projectEvidence({html:'<h1>private fixture</h1>'}).includes('Saved local project exists')&&!projectEvidence({html:'private fixture'}).includes('private fixture')&&projectEvidence(null).includes('No non-empty saved files'));
+runtime.publicMode=true;runtime.serverSupabase={url:'https://auth.test',key:'sb_publishable_fixture'};runtime.serverProviders=['groq'];s.setSession({user:{id:'continuity-owner'},access_token:'fixture-jwt',expires_at:Date.now()+3600000});s.setSettings({provider:'groq',model:'llama-3.3-70b-versatile'},{legacyConsent:true});
+let calls=[];globalThis.fetch=async(url,opts={})=>{calls.push({url:String(url),body:JSON.parse(opts.body||'{}')});if(!String(url).includes('/api/ai/'))throw new Error('No external connector calls allowed');return new Response('data: {"choices":[{"delta":{"content":"Current task follow-up."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});};
+const root=document.querySelector('main');let panel=renderChatPanel(root);
+try{
+ await panel.send('انت مو سويت الموقع لو لا');check('missing saved project produces honest status without inference or discovery',!calls.length&&s.messagesFor(panel.getConversation().id).at(-1).content.includes('ماكو ملفات موقع محفوظة')&&!root.querySelector('.clarification-chip'));
+ const project=s.createProject('Waha','<h1>Waha saved</h1>');s.patchRow('conversations',panel.getConversation().id,{project_id:project.id});
+ await panel.send('انت مو سويت الموقع لو لا');check('existing website is acknowledged without restarting scope or changing files',!calls.length&&s.messagesFor(panel.getConversation().id).at(-1).content.includes('ملفات موقع محفوظة')&&s.getRow('projects',project.id).html==='<h1>Waha saved</h1>'&&!root.querySelector('.clarification-chip'));
+ await panel.send('وين الموقع؟');check('where is my site remains a scoped status inquiry',calls.length===0&&!root.querySelector('.clarification-chip'));
+ await panel.send('سوي دمج');check('merge opens review workflow without inference, writes or inventing empty diff',calls.length===0&&root.querySelector('.closed-loop-card')&&root.textContent.includes('فحص PR موجود — قراءة فقط'));
+ await panel.send('نفس الموقع اريده هادئ');check('contextual follow-up reaches model with saved-project evidence instead of discovery',calls.length===1&&JSON.stringify(calls[0].body).includes('Saved local project exists')&&!root.querySelector('.clarification-chip'));
+ panel.cleanup();panel=renderChatPanel(root);await panel.send('انت مو سويت الموقع لو لا');check('saved linkage survives remount without restarting questionnaire',calls.length===1&&s.messagesFor(panel.getConversation().id).at(-1).content.includes('ملفات موقع محفوظة'));
+ s.createWorkspace('Other workspace');panel.cleanup();panel=renderChatPanel(root);await panel.send('انت مو سويت الموقع لو لا');check('another workspace cannot inherit saved-site evidence',calls.length===1&&s.messagesFor(panel.getConversation().id).at(-1).content.includes('ماكو ملفات موقع محفوظة'));
+ console.log(`CHAT CONTINUITY PASSED: ${count} checks`);
+}finally{panel.cleanup();dom.window.close();}
