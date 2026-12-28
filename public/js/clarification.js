@@ -52,6 +52,10 @@ function questions(kind,answers){
 }
 
 function recommendedChoice(q,request){
+ const exact=q.options.findIndex(option=>normalize(request).includes(normalize(option)));
+ if(exact>=0)return exact;
+ // A visual preference has no universally correct default. Do not pretend otherwise.
+ if(q.options.includes('هادئ وعملي'))return -1;
  const cost=/مجاني|ميزانية|كلفة|budget|cost/i.test(request);
  const index=cost?q.options.findIndex(option=>/كلفة|مجاني|ميزانية/.test(option)):-1;
  return index<0?0:index;
@@ -75,10 +79,11 @@ export function mountClarification({messages,conversation,ensureConversation,dra
  function question(){
   const index=flow.answers.length,q=questions(flow.kind,flow.answers)[index];
   const suggested=recommendedChoice(q,flow.request);
-  const message=add('assistant',`أبو علي: ${q.text}\n\nاقتراحي: «${q.options[suggested]}» كبداية؛ نثبت النطاق أولاً ونوسّعه حسب اختيارك. هذا اقتراح مو قرار عنك.\n\nسؤال ${index+1} من 3 · اختار بطاقة، أو اكتب جواباً مخصصاً بالأسفل. الخيارات ما تنفّذ أي إجراء خارجي.`);
+  const recommendation=suggested<0?'اختَر الأقرب لذوقك؛ ماكو اختيار محدد مسبقاً.':`اقتراحي: «${q.options[suggested]}» — ${tradeoff(q.options[suggested],suggested)} هذا اقتراح مو قرار عنك.`;
+  const message=add('assistant',`${q.text}\n\n${recommendation}`);
   controls.set(message.id,{type:'question',owner:flow,index,q,active:true,selected:null});redraw();
  }
- function context(){return 'المهمة الأصلية: '+flow.request+'\n'+flow.answers.map(a=>a.question+' '+a.text).join('\n');}
+ function context(){return 'المهمة الأصلية: '+flow.request+'\n'+flow.answers.map(a=>a.question+' '+a.text).join('\n')+'\nحدود النطاق: هذه اختيارات تفضيل فقط، وليست موافقة على قاعدة بيانات أو حسابات أو دفع أو توصيل أو لوحة إدارة. اقترح أبسط حل يحقق الهدف، وميّز المقترحات عن المتطلبات. أي قناة للحجز أو الطلب غير محددة تبقى سؤالاً مفتوحاً، وليست نظاماً معتمداً.';}
  function summary(skipped=false){
   flow.custom=false;flow.done=true;taskStep(flow.task,'draft','ready');
   const plan=context()+(skipped?'\nالمتبقي: استخدم افتراضات محافظة واذكرها بوضوح.':'');
@@ -102,7 +107,7 @@ export function mountClarification({messages,conversation,ensureConversation,dra
    let buttonHost=group;
    const button=(label,run,disabled=false)=>{const b=document.createElement('button');b.type='button';b.className='clarification-chip';b.textContent=label;b.disabled=disabled||!canInteract();b.onclick=()=>{if(canInteract()&&valid()&&entry.owner===flow&&entry.active)run();};buttonHost.append(b);return b;};
    if(entry.type==='question'){
-    entry.q.options.forEach((option,index)=>{if(!entry.active&&entry.selected!==index)return;const item=document.createElement('div');item.className='clarification-option-card';const b=button(option,()=>answer(entry,option,index),!entry.active);b.setAttribute('aria-pressed',String(entry.selected===index));const note=document.createElement('small');const suggested=index===recommendedChoice(entry.q,flow.request);if(suggested)item.dataset.recommended='true';note.textContent=(suggested?'مقترح كبداية · ':'')+tradeoff(option,index);item.append(b,note);group.append(item);});
+    entry.q.options.forEach((option,index)=>{if(!entry.active&&entry.selected!==index)return;const item=document.createElement('div');item.className='clarification-option-card';const b=button(option,()=>answer(entry,option,index),!entry.active);b.setAttribute('aria-pressed',String(entry.selected===index));const note=document.createElement('small');const suggested=index===recommendedChoice(entry.q,flow.request);if(suggested)item.dataset.recommended='true';note.textContent=(suggested?'مقترح · ':'')+tradeoff(option,index);b.setAttribute('aria-describedby',`clarify-${node.dataset.id}-${index}`);note.id=`clarify-${node.dataset.id}-${index}`;item.append(b,note);group.append(item);});
     if(entry.active)button('جواب مخصص',()=>{flow.custom=true;flow.customEntry=entry;render();host.querySelector('.clarification-custom')?.focus();},!entry.active);
     if(entry.active)button('Skip · تخطي',()=>skip(entry),!entry.active).classList.add('clarification-skip');
    }else{
@@ -115,14 +120,14 @@ export function mountClarification({messages,conversation,ensureConversation,dra
     button('مسودة مباشرة',draftDirect);
     if(onReady&&flow.jobId)button('إرسال كمهمة بالخلفية',()=>{if(onReady(flow.jobId,'جهّز مقترحاً فقط بأفضل تقدير، بدون تنفيذ كتابة أو نشر.\n'+context())){flow.resumed=true;entry.active=false;render();}});
    }
-   host.append(group);
+   if(entry.active&&entry.type==='question'){const progress=document.createElement('div');progress.className='clarification-progress';progress.textContent=`تحديد النطاق · ${entry.index+1} / 3`;host.append(progress);}host.append(group);
    if(entry.active&&((entry.type==='question'&&flow.custom)||entry.editing)){
     const form=document.createElement('form');form.className='clarification-inline';
     const field=document.createElement('textarea');field.className='clarification-custom';field.rows=2;field.dir='auto';field.setAttribute('aria-label',entry.type==='question'?'جواب مخصص أو تعديل الاختيار':'تعديل النطاق');field.placeholder=entry.type==='question'?'اكتب اختيارك أو عدّله…':'عدّل النطاق ثم جهّز مسودة…';field.value=entry.customValue||'';field.oninput=()=>{entry.customValue=field.value;};
     const submit=document.createElement('button');submit.type='submit';submit.className='clarification-submit btn';submit.textContent='Submit · تثبيت';
     form.append(field,submit);form.onsubmit=e=>{e.preventDefault();if(!canInteract()||!valid()||entry.owner!==flow||!entry.active)return;const value=safe(field.value).trim();if(!value)return;if(entry.type==='question')answer(entry,value);else draft('/plan تعديل النطاق: '+value+'\n'+context());};host.append(form);
    }
-   if(entry.active&&entry.type==='question'){const note=document.createElement('small');note.className='clarification-note';note.textContent=flow.custom?'أبو علي: اكتب جوابك المخصص بالرسالة ثم اضغط إرسال؛ راح نكمل السؤال التالي فقط. لا تكتب مفاتيح أو سجلات خام.':'أبو علي: التخطي يجهّز مسودة بأفضل تقدير، وما يرسلها تلقائياً.';host.append(note);}
+   if(entry.active&&entry.type==='question'){const note=document.createElement('small');note.className='clarification-note';note.textContent=flow.custom?'اكتب جوابك بالحقل واضغط تثبيت. لا تشارك مفاتيح أو بيانات حساسة.':'أبو علي: التخطي يجهّز مسودة بأفضل تقدير، وما يرسلها تلقائياً.';host.append(note);}
   }
  }
  function start(text,kind){
