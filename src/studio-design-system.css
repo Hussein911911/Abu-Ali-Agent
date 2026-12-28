@@ -249,8 +249,8 @@ body.has-oauth {
 .has-oauth .conn-enable input { position:absolute; inset:0; width:44px; height:44px; opacity:0; cursor:pointer; margin:0; }
 .has-oauth .conn-enable>span { pointer-events:none; display:block; width:36px; height:22px; border:1px solid var(--studio-control); border-radius:20px; background:var(--studio-canvas); position:relative; }
 .has-oauth .conn-enable>span:after { content:''; position:absolute; top:3px; left:3px; width:14px; height:14px; border-radius:50%; background:var(--studio-muted); transition:transform var(--studio-fast) ease; }
-.has-oauth .conn-enable input:checked+span { background:var(--studio-selected); border-color:var(--studio-accent); }
-.has-oauth .conn-enable input:checked+span:after { transform:translateX(14px); background:var(--studio-accent); }
+.has-oauth .conn-enable input:checked+span { background:var(--studio-success); border-color:var(--studio-success); }
+.has-oauth .conn-enable input:checked+span:after { transform:translateX(14px); background:var(--studio-canvas); }
 .has-oauth .conn-enable input:focus-visible+span { outline:2px solid var(--studio-accent); outline-offset:3px; }
 .has-oauth .conn-unified .conn-select { width:44px; height:44px; min-width:44px; background:var(--studio-raised); color:var(--studio-text); border:1px solid var(--studio-control); border-radius:8px; }
 .has-oauth .conn-unified .conn-linked-target { display:block; margin:12px 0 4px; padding:0; background:transparent; border:0; font-size:14px; line-height:1.8; color:var(--studio-text); overflow-wrap:anywhere; }
@@ -441,3 +441,12 @@ body.has-oauth {
 /* Recommendations are advisory; no option is selected or executed by default. */
 .has-oauth .clarification-option-card[data-recommended=true] { border-color:var(--studio-accent); }
 .has-oauth .clarification-option-card[data-recommended=true] > small { color:var(--studio-accent); }
+
+/* Selection (target exists) and activation are independent, semantic states. */
+.has-oauth .conn-unified .conn-select { color:var(--studio-muted); }
+.has-oauth .conn-unified .conn-select[data-selected="true"] { color:var(--studio-success); border-color:var(--studio-success); background:color-mix(in srgb,var(--studio-success) 14%,var(--studio-canvas)); }
+.has-oauth .conn-account-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:16px 0; }
+.has-oauth .conn-account-actions small { color:var(--studio-muted); line-height:1.8; }
+.has-oauth .conn-account-filter { display:grid; gap:8px; margin:16px 0; font-size:14px; }
+.has-oauth .conn-account-filter[hidden] { display:none; }
+.has-oauth .conn-account-filter select { min-height:44px; width:100%; max-width:100%; }
