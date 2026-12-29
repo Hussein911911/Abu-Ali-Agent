@@ -18,9 +18,9 @@ export function createTaskQueue({scope=()=>'',maxPending=3,maxHistory=12}={}){
    const result=await job.run({signal:job.controller.signal,valid:()=>valid(job),input:job.input});
    if(valid(job)){await job.complete?.(result);if(valid(job)){job.status='completed';job.unread=true;}else job.status='cancelled';}
    else job.status='cancelled';
-  }catch{
+  }catch(error){
    job.status=valid(job)?'failed':'cancelled';job.unread=job.status==='failed';
-   if(valid(job))try{job.failed?.();}catch{/* No raw error details. */}
+   if(valid(job))try{job.failed?.(error);}catch{/* No raw error details. */}
   }finally{
    if(job.status!=='needs_input')clear(job);active=null;trim();notify();void pump();
   }

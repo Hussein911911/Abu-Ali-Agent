@@ -1,6 +1,7 @@
+import {analysisOnlyRequest,taskEvidenceContext} from './turn-contract.js';
 import {databaseSQL} from './database-plan.js';
 import {mountDatabaseSetup,DATABASE_PLAN_FILE} from './database-ui.js';
-import {mergeFollowUp,projectEvidence,siteStatusInquiry} from './chat-continuity.js';
+import {mergeFollowUp,projectEvidence,siteStatusInquiry,implementationFollowUp,hasWebsiteTask,githubSaveInquiry} from './chat-continuity.js';
 import {chatFailure} from './chat-failure.js';
 import {ciCommandRef} from './ci-ref.js';
 import {isCapabilityQuestion,capabilityReply,incompleteReplyNotice} from './environment-capabilities.js';
@@ -31,7 +32,7 @@ import { safeError } from './store.js';
  * The same panel powers the Chat tab and the Builder's prompt side.
  * In build mode it streams HTML into the live preview via onCode().
  */
-import { state, on, emit, setUI, createConversation, addMessage, patchRow, putRow, getRow,
+import { state, sessionEpoch, on, emit, setUI, createConversation, addMessage, patchRow, putRow, getRow,
   setSettings,messagesFor, deleteConversation, removeRow, sortedRows, createProject, workspaceRows } from './store.js';
 import { esc, fmtClock, timeAgo, copyText, throttle, b64ToText, uuid, nowISO } from './util.js';
 import { extractCodeArtifacts, artifactsFromCodeBlock, splitCodeSegments } from './codeextract.js';
@@ -144,7 +145,9 @@ export function renderChatPanel(root, opts = {}) {
   let clarification=null;
   offs.push(()=>clarification?.cleanup());
   offs.push(()=>{for(const view of ciViews.values())view.cleanup();ciViews.clear();});
-  offs.push(on('session', () => { controller?.abort(); destroyed = true; closeImageViewer(); root.replaceChildren(); }));
+  const panelEpoch=sessionEpoch,panelWorkspace=activeWorkspaceId();
+  const invalidatePanel=()=>{if(panelEpoch===sessionEpoch&&panelWorkspace===activeWorkspaceId())return;controller?.abort();destroyed=true;closeImageViewer();root.replaceChildren();};
+  offs.push(on('session',invalidatePanel),on('workspace',invalidatePanel));
 
   function resolveConversation() {
     if (mode === 'build') {
@@ -686,13 +689,26 @@ export function renderChatPanel(root, opts = {}) {
         toast(ok ? `${name} copied` : 'Copy failed', ok ? 'success' : 'error', 1800);
         return;
       }
-      // Ensure the file is in the project (covers old/unapplied messages),
-      // then jump to the requested pane.
-      const artifacts = name === 'index.html'
-        ? { html: code, files: {}, found: true }
-        : { html: null, files: { [name]: code }, found: true };
       const wantCode = artBtn.classList.contains('artifact-code');
-      applyCode(artifacts, { streaming: false, manual: true, pane: wantCode ? 'code' : 'preview' });
+      const project=getRow('projects',opts.projectId||conv?.project_id);
+      const current=name==='index.html'?project?.html:project?.files?.[name];
+      // Inspect historical/proposed code without silently replacing current files.
+      if(current!==code){
+        const workspace=activeWorkspaceId(),epoch=sessionEpoch,conversationId=conv?.id;
+        const body=document.createElement('div');
+        const note=document.createElement('p');note.textContent='هذه نسخة الرسالة، مو بالضرورة النسخة الحالية. العرض ما يغيّر المشروع. تطبيقها يستبدل هذا الملف محلياً فقط.';body.append(note);
+        const pre=document.createElement('pre');pre.style.cssText='max-height:55vh;overflow:auto;white-space:pre-wrap';pre.textContent=code;body.append(pre);
+        const review=modal({title:`مراجعة ${name}`,body,wide:true,actions:[{label:'إغلاق'},{label:'تطبيق هذا الملف محلياً',kind:'gold',onClick:()=>{
+          if(destroyed||epoch!==sessionEpoch||workspace!==activeWorkspaceId()||conv?.id!==conversationId)return;
+          const latest=getRow('projects',opts.projectId||conv?.project_id);
+          const value=name==='index.html'?latest?.html:latest?.files?.[name];
+          if(value!==current){toast('الملف تغيّر أثناء المراجعة؛ افتح النسخة من جديد قبل التطبيق.','info',4000);return;}
+          applyCode(name==='index.html'?{html:code,files:{},found:true}:{html:null,files:{[name]:code},found:true},{streaming:false,manual:true,pane:wantCode?'code':'preview'});
+          if(wantCode)(opts.onShowCode||(()=>showProjectPane('code')))(name);else(opts.onShowPreview||(()=>showProjectPane('preview')))();
+        }}]});
+        offs.push(()=>review.close());return;
+      }
+      // Matching current files need navigation only, not a persistence write.
       if (wantCode) (opts.onShowCode || (() => showProjectPane('code')))(name);
       else (opts.onShowPreview || (() => showProjectPane('preview')))();
       return;
@@ -745,14 +761,20 @@ export function renderChatPanel(root, opts = {}) {
     }
   }, 1000);
 
+  offs.push(()=>streamPreview.cancel());
+
   function applyCode(artifacts, meta) {
     if (destroyed) return;
     if (opts.onCode) {
       try { opts.onCode(artifacts, meta); }
-      catch (e) { console.error('[builder] code apply failed', '[details suppressed]'); toast(`Could not apply code: ${e.message}`, 'error', 5000); }
+      catch (e) { console.error('[builder] code apply failed', '[details suppressed]'); toast('تعذّر تطبيق ملفات الكود محلياً؛ راجع المشروع قبل المحاولة.','error',5000); }
       return;
     }
     // Chat-mode code tool: save artifacts into this conversation's project.
+    if(meta?.manual&&!conv?.project_id&&artifacts?.found){
+      if(!conv){conv=createConversation({mode,projectId:null});opts.onConversationChange?.(conv);}
+      const project=createProject(conv.title||'Local code proposal','');patchRow('conversations',conv.id,{project_id:project.id});conv=getRow('conversations',conv.id);setUI({projectId:project.id});
+    }
     const pid = conv?.project_id;
     if (pid && artifacts?.found) {
       const p = getRow('projects', pid);
@@ -789,9 +811,19 @@ export function renderChatPanel(root, opts = {}) {
     if(attaching){showError('Wait for the image to attach. / انتظر تحميل الصورة.');return;}
     let text = (rawText ?? input.value).trim()||(attachment?'Describe this image. / صف هذه الصورة.':'');
     if(runtime.publicMode&&!state.session?.user?.id){if(text){input.value=text;autosize();openGuestAuth({text});}return;}
-    if(!forceImage&&!attachment){
+    const analysisOnly=analysisOnlyRequest(text);
+    const continueBuild=!analysisOnly&&!forceImage&&!attachment&&implementationFollowUp(text)&&hasWebsiteTask(conv?messagesFor(conv.id):[],getRow('projects',opts.projectId||conv?.project_id));
+    if(!analysisOnly&&!forceImage&&!attachment&&!continueBuild){
       const explicit=text.match(/^\/clarify\s+([\s\S]+)$/i);
       if(clarification.handle(explicit?explicit[1]:text,{force:!!explicit})){input.value='';quickMenu.hide();autosize();return;}
+    }
+    if(!streaming&&!forceImage&&!attachment&&githubSaveInquiry(text)){
+      if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}
+      const project=getRow('projects',opts.projectId||conv.project_id);
+      const saved=!!(project?.html?.trim()||Object.values(project?.files||{}).some(value=>typeof value==='string'&&value.trim()));
+      addMessage(conv.id,'user',text);input.value='';quickMenu.hide();autosize();hideError();
+      addMessage(conv.id,'assistant',(saved?'ملفات هالمحادثة محفوظة داخل الاستوديو.':'ماكو ملفات كود محفوظة ومرتبطة بهالمحادثة حالياً؛ الخطة وحدها مو موقع مبني.')+' الحفظ المحلي مو رفع على GitHub، وما عندي هسه نتيجة مطابقة تثبت أن نفس الملفات مرفوعة. من «مراجعة GitHub ودمج» تگدر تفحص PR موجود قراءةً فقط، أو تراجع رفع الملفات بفرع وPR بتأكيد مستقل. ما أرسلت كتابة ولا اعتبرت السؤال موافقة على الرفع.');
+      renderMessages();scrollBottom(true);return;
     }
     if(!streaming&&!forceImage&&!attachment&&siteStatusInquiry(text)){
       if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}
@@ -852,11 +884,12 @@ export function renderChatPanel(root, opts = {}) {
 
     const { provider, model } = currentProviderModel();
     const isAuto = provider === AUTO;
-    const intent=forceImage?'image':routeRequest(text,mode);
-    quietActivity=!needsTaskActivity({text,mode,attachment:!!sentImage,command:!!command})&&!forceImage;
+    const intent=forceImage?'image':continueBuild?'code':routeRequest(text,mode);
+    const requiresCode=!analysisOnly&&(continueBuild||routeRequest(text,'chat')==='code');
+    quietActivity=!continueBuild&&!needsTaskActivity({text,mode,attachment:!!sentImage,command:!!command})&&!forceImage;
     const task=(!quietActivity&&(intent==='code'||command||!taskSnapshot(conv.id)))?taskHandle(conv.id,'chat',{fresh:true}):null;taskStep(task,'draft','working');
     if(!closedLoop&&!command&&(intent==='code'||/(?:deploy|نشر|pull request|طلب دمج)/i.test(text)))openClosedLoop(assistant.id);
-    const route = command?'chat':intent==='image'?'image':sentImage?(mode==='build'?'code':'chat'):isAuto?intent:(mode==='build'?'code':'chat');
+    const route = command||analysisOnly?'chat':intent==='image'?'image':sentImage?(mode==='build'?'code':'chat'):intent;
     if(!quietActivity){beginActivity(assistant.id);foregroundActivityId=assistant.id;}
     activityStep(assistant.id,'intent',{kind:route==='code'?'code':command?.id==='plan'?'reason':'analysis'});
     if(route==='code')emitBuildStatus('streaming');
@@ -889,6 +922,7 @@ export function renderChatPanel(root, opts = {}) {
     let firstToken = false;
     let activityOutcome='done';
     const paintBubble = throttle(() => {
+      if(destroyed||!streaming)return;
       if (bubble) {
         bubble.innerHTML = renderAsBuild
           ? renderBuilderMessage(acc, { streaming: true })
@@ -897,6 +931,7 @@ export function renderChatPanel(root, opts = {}) {
       }
     }, 120);
     const persistPartial = throttle(() => {
+      if(destroyed||!streaming)return;
       const row = getRow('messages', assistant.id);
       if (row) { row.content = acc; putRow('messages', row, { silent: true }); }
     }, 3000);
@@ -915,17 +950,20 @@ export function renderChatPanel(root, opts = {}) {
       } else {
         // Chat-mode code tool → create a project to build into, so Preview/Code
         // cards can open it in the Builder seamlessly.
-        const linkedFix = !command && /^(?:أصلح|عدل|عدّل|fix|patch)\s+(?:المشروع المرتبط|linked project)(?:\s*[:：]|\s|$)/i.test(text);
+        const linkedFix = !analysisOnly && !command && /^(?:أصلح|عدل|عدّل|fix|patch)\s+(?:المشروع المرتبط|linked project)(?:\s*[:：]|\s|$)/i.test(text);
         if (!linkedFix && route === 'code' && mode === 'chat' && !conv.project_id) {
           const name = text.replace(/\s+/g, ' ').trim().slice(0, 48) || 'موقع أبو علي';
           const proj = createProject(name, '');
           patchRow('conversations', conv.id, { project_id: proj.id });
           conv = getRow('conversations', conv.id);
+          if(state.ui.conversationId===conv.id)setUI({projectId:proj.id});
         }
         const projectId = mode === 'build' ? opts.projectId : conv.project_id;
         const project = projectId ? getRow('projects', projectId) : null;
         let system = route === 'code' ? BUILD_SYSTEM : CHAT_SYSTEM;
-        system += projectEvidence(project);
+        system += projectEvidence(project)+taskEvidenceContext({project,task:taskSnapshot(conv.id)});
+        if(analysisOnly)system+='\nThe latest request explicitly prohibits execution. Provide analysis/planning only. Do not apply files, select action tools, or claim changes.';
+        if(route==='code'&&requiresCode)system+='\nCurrent turn requests LOCAL IMPLEMENTATION, not another plan. Use prior agreed scope as reference, not past planning-only command restrictions. Output actual complete runnable HTML artifacts now. Missing optional phone/address/image values must be visibly marked placeholders, not a new questionnaire. Do not invent contact details or claim a GitHub upload, backend or tests. No external writes authorized.';
         system += handoffContext(conv.id, s => setAgentStatus(s));
         const quickContext=command?await quickCommandContext(command,{conversationId:conv.id,projectId:opts.projectId||conv.project_id||state.ui.projectId,signal:controller.signal,onStatus:s=>setAgentStatus(s)}):'';
         if(destroyed||controller.signal.aborted)throw new DOMException('Stopped','AbortError');
@@ -935,7 +973,7 @@ export function renderChatPanel(root, opts = {}) {
         // Groq-led modular tool pipeline (Auto mode): memory, read_url, vision,
         // github and surgical patches — each updating the live Arabic status.
         let toolResult = null;
-        if (isAuto && !linkedFix && !command) {
+        if (isAuto && !analysisOnly && !linkedFix && !command) {
           toolResult = await prepareTools({
             request: text, mode, route, projectId, project, attachment:null,
             conversationId: conv.id, confirmAction: confirmConnectorAction,
@@ -1003,7 +1041,7 @@ export function renderChatPanel(root, opts = {}) {
           if (isAuto) {
             result = await agentStream({
               kind: command?.id==='plan'?'reason':command?.id==='review'?'code':route === 'code' ? 'code' : 'chat',
-              system, messages: engineMessages, request:text, signal: controller.signal,
+              system, messages: engineMessages, request:continueBuild?quotedThread(history,8000)+'\nCurrent user asks to implement the agreed website locally: '+text:text, signal: controller.signal,
               onStatus: (s, tag) => setAgentStatus(s, tag),
               onEngine: (e) => { engineLabel = PROVIDERS[e.provider]?.label || e.provider; },
               onToken,
@@ -1021,6 +1059,7 @@ export function renderChatPanel(root, opts = {}) {
             // Guaranteed final pass: extract every artifact from the COMPLETE
             // response (fences, <file> tags, bare HTML) into the project.
             const artifacts = extractCodeArtifacts(acc);
+            if(requiresCode&&!artifacts.found&&!detectTruncation(acc,result.finishReason,artifacts).truncated)throw Object.assign(new Error('No code artifacts returned.'),{code:'CODE_NOT_RETURNED'});
             if (artifacts.found){taskStep(task,'draft','ready');activityStep(assistant.id,'draft',draftStats({'index.html':threadProject?.html||'',...(threadProject?.files||{})},{...(artifacts.html!==null?{'index.html':artifacts.html}:{}),...(artifacts.files||{})}));applyCode(artifacts, { streaming: false });}
             const trunc = detectTruncation(acc, result.finishReason, artifacts);
             if (trunc.truncated) { showWarn(trunc.message); emitBuildStatus('truncated'); }
@@ -1052,7 +1091,7 @@ export function renderChatPanel(root, opts = {}) {
         // Keep any partial answer; drop the placeholder only when empty.
         // removeRow tombstones it so a half-synced placeholder can't resurrect.
         if (acc.trim()) {
-          patchRow('messages', assistant.id, { content: acc + '\n\n*(توقف الرد قبل الاكتمال)*' });
+          patchRow('messages', assistant.id, { content: acc + (err.code==='CODE_NOT_RETURNED'?'\n\n*(لم يُرجع النموذج ملفات كود)*':'\n\n*(توقف الرد قبل الاكتمال)*') });
           if (route === 'code') {
             const artifacts = extractCodeArtifacts(acc);
             if (artifacts.found) applyCode(artifacts, { streaming: false });
@@ -1060,7 +1099,7 @@ export function renderChatPanel(root, opts = {}) {
         } else {
           removeRow('messages', assistant.id, { silent: true });
         }
-        const message=chatFailure(err,{offline:globalThis.navigator?.onLine===false,partial:!!acc.trim()});
+        const message=chatFailure(err,{offline:globalThis.navigator?.onLine===false,partial:!!acc.trim()&&err.code!=='CODE_NOT_RETURNED'});
         failedDraft=text;showError(message);
         emitBuildStatus('error');
         if (err.code === 'NO_KEY') {
@@ -1068,6 +1107,7 @@ export function renderChatPanel(root, opts = {}) {
         }
       }
     } finally {
+      paintBubble.cancel();persistPartial.cancel();streamPreview.cancel();
       if(destroyed)return;
       taskStep(task,'draft',activityOutcome==='done'?'ready':activityOutcome);
       activityStep(assistant.id,activityOutcome);foregroundActivityId=null;

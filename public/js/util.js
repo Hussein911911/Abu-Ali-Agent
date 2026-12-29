@@ -34,21 +34,27 @@ export function debounce(fn, ms) {
   return wrapped;
 }
 
+/** Leading/trailing throttle. cancel() retires pending work; flush() runs it once. */
 export function throttle(fn, ms) {
-  let last = 0; let timer = null; let lastArgs = null;
-  return (...args) => {
+  let last = 0, timer = null, lastArgs = null;
+  const invoke = () => {
+    timer = null;
+    last = Date.now();
+    const args = lastArgs;
+    lastArgs = null;
+    if (args) fn(...args);
+  };
+  const wrapped = (...args) => {
     lastArgs = args;
     const remaining = ms - (Date.now() - last);
     if (remaining <= 0) {
-      last = Date.now();
-      fn(...args);
-    } else if (!timer) {
-      timer = setTimeout(() => {
-        timer = null; last = Date.now();
-        fn(...lastArgs);
-      }, remaining);
-    }
+      clearTimeout(timer);
+      invoke();
+    } else if (!timer) timer = setTimeout(invoke, remaining);
   };
+  wrapped.cancel = () => { clearTimeout(timer); timer = null; lastArgs = null; };
+  wrapped.flush = () => { if (lastArgs) { clearTimeout(timer); invoke(); } };
+  return wrapped;
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+const dom=new JSDOM('<main></main><div id="modal-root"></div><div id="toasts"></div>',{url:'https://studio.test',pretendToBeVisual:true});
+for(const k of ['window','document','localStorage','location','navigator','CustomEvent','Event','HTMLElement','requestAnimationFrame','cancelAnimationFrame','getComputedStyle'])Object.defineProperty(globalThis,k,{configurable:true,value:dom.window[k]});
+const s=await import('../public/js/store.js'),{runtime}=await import('../public/js/security.js'),{renderChatPanel}=await import('../public/js/chat.js'),{throttle}=await import('../public/js/util.js');
+const {taskEvidenceContext,analysisOnlyRequest}=await import('../public/js/turn-contract.js');
+const {createTaskQueue}=await import('../public/js/task-queue.js');
+const {submitBackground,backgroundTasks,resumeBackground}=await import('../public/js/background-tasks.js');
+const a=await import('../public/js/agent.js');
+let count=0;const check=(name,value)=>{assert.ok(value,name);count++;console.log(' ✓ '+name);};
+const wait=(ms=30)=>new Promise(r=>setTimeout(r,ms));
+const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
+runtime.publicMode=true;runtime.serverSupabase={url:'https://auth.test',key:'sb_publishable_fixture'};runtime.serverProviders=['groq'];
+s.setSession({user:{id:'foundations-owner'},access_token:'fixture-jwt',expires_at:Date.now()+3600000});
+const html='<html><body><h1>Generated</h1></body></html>';
+let calls=[],gate=null,variant='code',status=200,outputHtml=html;
+const stream=(text,finish='stop')=>new Response('data: '+JSON.stringify({choices:[{delta:{content:text},finish_reason:finish}]})+'\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
+globalThis.fetch=async(url,opts={})=>{
+ if(String(url)==='/api/providers/status')return Response.json({groq:true});
+ const body=JSON.parse(opts.body||'{}');calls.push({url:String(url),body});
+ if(!String(url).includes('/api/ai/'))throw Error('Unexpected network call');
+ if(status!==200)return Response.json({error:status===429?'RATE_LIMITED':'AUTH_REQUIRED',retryAfter:15},{status});
+ if(gate)await gate.promise;
+ if(!body.stream)return Response.json({choices:[{message:{content:'{"tools":[],"patch":false}'}}]});
+ return stream(variant==='code'?'```html\n'+outputHtml+'\n```':'Analysis answer.',variant==='truncated'?'length':'stop');
+};
+let panel;
+try{
+ let events=[];const t=throttle(x=>events.push(x),40);t(1);t(2);t.cancel();await wait(55);check('throttle cancel prevents delayed stale callback',events.join()==='1');t(3);t(4);t.flush();await wait(55);check('flush applies latest once without replay',events.join()==='1,3,4');
+ let received;const queue=createTaskQueue({scope:()=> 'test'});const failure=Object.assign(new Error('private diagnostic'),{code:'RATE_LIMITED'});queue.enqueue({run:async()=>{throw failure;},failed:error=>received=error});await wait();check('queue preserves error category privately for safe user formatting',received===failure&&!JSON.stringify(queue.snapshot()).includes('private diagnostic'));queue.invalidate();
+ check('analysis-only constraints override implementation words',analysisOnlyRequest('build a page, planning only')&&analysisOnlyRequest('ابني موقع بس بدون تنفيذ'));
+ const evidence=taskEvidenceContext({project:{html:'<h1>local</h1>',files:{'style.css':'h1{}'}},task:{steps:{pr:'invented',deploy:'working'}}});
+ check('bounded evidence distinguishes local files and unverified execution',evidence.includes('"localFiles":2')&&evidence.includes('"browserExecution":"not_verified"')&&!evidence.includes('invented')&&!evidence.includes('<h1>'));
+ const conv=s.createConversation({title:'Foundation',provider:'groq',model:'llama-3.3-70b-versatile'});s.addMessage(conv.id,'user','سويلي موقع صفحة هبوط');s.addMessage(conv.id,'assistant','الخطة صفحة هبوط ثابتة بدون خدمات خارجية');s.setUI({conversationId:conv.id});panel=renderChatPanel(document.querySelector('main'),{conversationId:conv.id,backgroundFirst:false});
+ gate=deferred();const sending=panel.send('ابني');await wait();const beforeRefresh=document.querySelector('.send-btn');s.setSession({...s.state.session,access_token:'refreshed-jwt'});
+ check('same-owner token refresh preserves foreground panel and active stop button',document.querySelector('.send-btn')?.classList.contains('stopping')&&document.querySelector('.send-btn')===beforeRefresh);
+ gate.resolve();gate=null;await sending;await wait(150);
+ const project=s.getRow('projects',s.getRow('conversations',conv.id).project_id);
+ check('foreground response survives refresh and saves scoped files',project?.html===html&&!document.querySelector('.send-btn').classList.contains('stopping'));
+ const savedMessage=s.messagesFor(conv.id).at(-1).content;await wait(3100);check('delayed partial persistence never overwrites final response',s.messagesFor(conv.id).at(-1).content===savedMessage);
+ const newer='<html><body>Newer editor content</body></html>';s.patchRow('projects',project.id,{html:newer});
+ document.querySelector('.artifact-code').click();await wait();
+ check('historical code inspection cannot overwrite current project',s.getRow('projects',project.id).html===newer&&document.querySelector('.modal-body pre')?.textContent===html);
+ s.patchRow('projects',project.id,{html:'concurrent change'});[...document.querySelectorAll('.modal-actions button')].find(b=>b.textContent.includes('تطبيق')).click();await wait();
+ check('review refuses to overwrite concurrent edits',s.getRow('projects',project.id).html==='concurrent change');
+ document.querySelector('.artifact-code').click();await wait();[...document.querySelectorAll('.modal-overlay:not(.closing) .modal-actions button')].filter(b=>!b.disabled&&b.textContent.includes('تطبيق')).at(-1).click();await wait();
+ check('explicit apply restores only reviewed file locally',s.getRow('projects',project.id).html===html);
+ outputHtml='<html><body>Planning must not apply this</body></html>';const beforePlan=calls.length;await panel.send('build a new website, planning only');check('planning-only model code cannot mutate existing project',s.getRow('projects',project.id).html===html&&calls.slice(beforePlan).every(c=>c.body.messages?.[0]?.content.includes('explicitly prohibits execution')));
+ // A pending request that ignores AbortSignal must not revive an invalidated panel.
+ gate=deferred();const stale=panel.send('explain the next step');await wait();s.freshChatWorkspace();gate.resolve();gate=null;await stale;check('workspace transition invalidates foreground panel even without view teardown',document.querySelector('main').children.length===0);
+ panel.cleanup();panel=null;
+ const next=s.createConversation({title:'Resumed background',provider:'groq',model:'llama-3.3-70b-versatile'});s.setUI({conversationId:next.id});
+ variant='truncated';const bg=submitBackground({text:'Original goal: compare two layout approaches',conversationId:next.id,provider:'groq',model:'llama-3.3-70b-versatile',waitForInput:true});await wait();const start=calls.length;check('background clarification waits without inference',backgroundTasks.snapshot().find(j=>j.id===bg)?.status==='needs_input');resumeBackground(bg,'Prefer the mobile approach');await wait(100);
+ const request=calls.slice(start).find(c=>c.body.stream)?.body.messages;
+ check('resumed task appends clarification without replacing original goal',request?.some(m=>m.role==='user'&&m.content.includes('Original goal'))&&request.at(-1).content.includes('Prefer the mobile approach'));
+ const msg=s.getRow('messages',backgroundTasks.snapshot().find(j=>j.id===bg).messageId);
+ check('background completion is a proposal and explicitly marks truncation',msg.content.includes('مو تطبيق أو نشر')&&msg.content.includes('الرد غير مكتمل')&&!s.getRow('conversations',next.id).project_id);
+ // Scope/auth failures in selection may not become successful heuristic fallbacks.
+ status=429;const beforeLimit=calls.length;await assert.rejects(a.selectTools({request:'read https://example.com/docs',mode:'chat'}),e=>e.code==='RATE_LIMITED');check('tool selector preserves gateway rate-limit failure',calls.length===beforeLimit+1);
+ status=401;await assert.rejects(a.selectTools({request:'read https://example.com/docs',mode:'chat'}),e=>e.status===401||e.code==='AUTH_REQUIRED');check('tool selector preserves gateway authentication failure',true);
+ status=200;gate=deferred();const selection=a.prepareTools({request:'read https://example.com/docs',mode:'chat',route:'chat'});await wait();const beforeScope=calls.length;s.createWorkspace('Another');gate.resolve();gate=null;await assert.rejects(selection,e=>e.name==='AbortError');check('scope change during tool selection prevents subsequent tools',calls.length===beforeScope);
+ console.log(`AGENT FOUNDATIONS PASSED: ${count} checks`);
+}finally{gate?.resolve();panel?.cleanup();backgroundTasks.invalidate();dom.window.close();}

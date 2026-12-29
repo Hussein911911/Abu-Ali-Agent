@@ -49,9 +49,11 @@
     "test:mediator-routing": "node scripts/mediator-routing.mjs",
     "test:database-plan": "node scripts/database-plan.mjs",
     "test:database-ui": "node scripts/database-ui.mjs",
+    "test:implementation-flow": "node scripts/implementation-flow.mjs",
     "test:chat-continuity": "node scripts/chat-continuity.mjs",
     "test:chat-failure": "node scripts/chat-failure.mjs",
-    "test:conversation-intent": "node scripts/conversation-intent.mjs"
+    "test:conversation-intent": "node scripts/conversation-intent.mjs",
+    "test:agent-foundations": "node scripts/agent-foundations.mjs"
   },
   "engines": {
     "node": ">=18"

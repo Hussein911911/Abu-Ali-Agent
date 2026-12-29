@@ -8,6 +8,7 @@ export function chatFailure(error,{offline=false,partial=false}={}){
  else if(code==='RATE_LIMITED'||status===429)reason='وصلنا حدّ الطلبات. انتظر شوي قبل إعادة المحاولة.';
  else if(code==='TIMEOUT'||code==='PROVIDER_TIMEOUT'||code==='VISION_TIMEOUT'||status===408||status===504)reason='انتهت مهلة انتظار الرد. جرّب مرة ثانية بعد قليل أو اختَر نموذجاً آخر من الإعدادات المتقدمة.';
  else if(code==='NETWORK'||error instanceof TypeError)reason='انقطع الاتصال أثناء طلب الرد. تأكد من الشبكة ثم حاول مجدداً.';
+ else if(code==='CODE_NOT_RETURNED')reason='وصل رد نصّي بدون ملفات كود؛ ما اعتبرت الموقع مبنياً. الرد محفوظ، وتقدر تجهّز طلب بناء جديد بدون رفع خارجي.';
  else if(code==='CONTENT_BLOCKED')reason='الخدمة أوقفت الرد وفق قيود المحتوى. راجع صياغة الطلب؛ ما اكتملت المهمة.';
  else if(code==='EMPTY_RESPONSE')reason='الخدمة أنهت الطلب بدون نص قابل للعرض. ما اعتبرت المهمة مكتملة؛ جهّز محاولة جديدة أو اختَر نموذجاً آخر.';
  else if(code==='PROVIDER_INVALID_RESPONSE')reason='وصلت استجابة بصيغة غير متوقعة بدل تدفّق الرد. راجع حالة الخدمة أو جرّب لاحقاً.';
