@@ -19,3 +19,21 @@ export function siteStatusInquiry(value){
  const text=normalizeIntent(value).replace(/[؟?!.،]/g,'').trim();
  return /^(?:انت\s+)?(?:مو\s+)?(?:سويت|بنيت|خلصت|كملت|جهزت)\s+(?:الموقع|المشروع)(?:\s+(?:لو لا|او لا|بعد|لو بعد))?$/.test(text)||/^(?:وين|اين)\s+(?:الموقع|المعاينه|المعاينة)$/.test(text);
 }
+
+/** A short imperative continues the local website task, not any external write. */
+export function implementationFollowUp(value){
+ const text=normalizeIntent(value).replace(/[؟?!.،]/g,'').trim();
+ return /^(?:(?:تمام|يلا|هسه|اوكي)\s+)*(?:ابني|ابنيه|ابنيها|ابدا البناء|نفذ التصميم|نفذ الخطه|نفذ الخطة|build it|build|implement it|start building)(?:\s+(?:هسه|الان|now|please|الموقع))?$/i.test(text);
+}
+export function hasWebsiteTask(rows,project){
+ if(project?.html?.trim())return true;
+ return rows.slice(-20).some(row=>/(?:موقع|صفحة|صفحه|واجهة|واجهه|website|landing page|HTML)/i.test(String(row.content||'').slice(0,12000)));
+}
+/** Status only: never authorize push/merge or route these questions to inference. */
+export function githubSaveInquiry(value){
+ const text=normalizeIntent(value).trim();
+ const github=/(?:github|git\s*hub|كيتهب|كيت\s*هب|جيت\s*هب|جتهب|غيت\s*هب|گيت\s*هب|گيتهاب|جيتهاب)/i;
+ if(!github.test(text)||text.length>240)return false;
+ if(/(?:ارفع|ادفع|احفظ|خزن|ادمج|انشر|push|upload|merge|deploy)(?:\s|$)/i.test(text))return false;
+ return /(?:هل|محفوظ|موجود|انحفظ|انحفض|حفظته|حفضته|رفعت|saved|is .*on|did you|have you|لو لا)/i.test(text);
+}

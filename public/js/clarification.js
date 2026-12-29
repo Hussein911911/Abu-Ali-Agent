@@ -1,4 +1,4 @@
-import {taskFollowUp,siteStatusInquiry} from './chat-continuity.js';
+import {taskFollowUp,siteStatusInquiry,githubSaveInquiry} from './chat-continuity.js';
 import {greetingReply,simpleInquiry} from './conversation-intent.js';
 import {taskHandle,taskStep} from './task-state.js';
 import {state,sessionEpoch,activeWorkspaceId,getRow,addMessage,messagesFor,on} from './store.js';
@@ -143,7 +143,7 @@ export function mountClarification({messages,conversation,ensureConversation,dra
    if(String(text).trim().startsWith('/')){if(flow)flow.custom=false;return false;}
    if(valid()&&flow.custom&&!flow.done){answer(flow.customEntry,text);return true;}
    const existing=conversation();
-   if(!force&&(siteStatusInquiry(text)||(existing&&messagesFor(existing.id).length&&taskFollowUp(text))))return false;
+   if(!force&&(siteStatusInquiry(text)||githubSaveInquiry(text)||(existing&&messagesFor(existing.id).length&&taskFollowUp(text))))return false;
    const kind=clarificationKind(text,{force});return kind?start(text,kind):false;
   },
   render,

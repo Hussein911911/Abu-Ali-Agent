@@ -1,3 +1,5 @@
+import {chatFailure} from './chat-failure.js';
+import {incompleteReplyNotice} from './environment-capabilities.js';
 import {toast} from './ui.js';
 import {backgroundTaskState} from './task-state.js';
 import {createTaskQueue} from './task-queue.js';
@@ -33,7 +35,7 @@ export function submitBackground({text,conversationId,projectId,provider='auto',
  try{return backgroundTasks.enqueue({kind,messageId:message.id,waitForInput,
   run:async({signal,valid,input})=>{
    const effective=input?safe(input):prompt;
-   const turns=input?[...history.filter((_,i)=>i!==history.length-1),{role:'user',content:effective}]:history;
+   const turns=input?budgetTurns([...history,{role:'user',content:'Clarification for the original task (not replacement authorization):\n'+effective}],{maxChars:36000,maxTurnChars:16000}):history;
    if(!alive()||!valid())throw new DOMException('Stopped','AbortError');activityStep(message.id,'analysis');
    let context=currentProjectContext(project);
    if(command)context+='\n'+await quickCommandContext(command,{conversationId,projectId,signal});
@@ -48,11 +50,11 @@ export function submitBackground({text,conversationId,projectId,provider='auto',
    return provider==='auto'?agentStream({...options,kind,request:effective}):streamChat({...options,provider,model});
   },
   complete:result=>{
-   if(!alive())return;const content=safe(result.text||'لا توجد نتيجة نصية.');const artifacts=extractCodeArtifacts(content);
+   if(!alive())return;const incomplete=incompleteReplyNotice(result.finishReason);const content=safe(result.text||'لا توجد نتيجة نصية.')+(incomplete?'\n\n'+incomplete:'');const artifacts=extractCodeArtifacts(content);
    if(artifacts.found){const files={...(artifacts.html!==null&&artifacts.html!==undefined?{'index.html':artifacts.html}:{}),...(artifacts.files||{})};activityStep(message.id,'draft',draftStats(before,files));}
-   activityStep(message.id,'done');patchRow('messages',message.id,{content:'أبو علي: تم — وهاي النتيجة\n\n'+content,...(result.engine?{fulfilledProvider:result.engine.provider}:{})});
+   activityStep(message.id,'done');patchRow('messages',message.id,{content:(incomplete?'أبو علي: وصلت مسودة غير مكتملة — مو تطبيق أو نشر\n\n':'أبو علي: اكتملت مسودة الرد فقط — مو تطبيق أو نشر\n\n')+content,...(result.engine?{fulfilledProvider:result.engine.provider}:{})});
   },
-  failed:()=>{if(!alive())return;activityStep(message.id,'failed');patchRow('messages',message.id,{content:'أبو علي: تعذّرت مهمة الخلفية. راجع الاتصال أو حدود الطلبات وحاول لاحقاً؛ ما أعدت تنفيذ أي كتابة.'});},
+  failed:error=>{if(!alive())return;activityStep(message.id,'failed');patchRow('messages',message.id,{content:chatFailure(error)});},
  });}catch(error){removeRow('messages',message.id);throw error;}
 }
 let seen=new Map();

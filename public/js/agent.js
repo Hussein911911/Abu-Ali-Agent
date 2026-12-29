@@ -14,7 +14,7 @@ import {budgetTurns} from './conversation-context.js';
  * the agent never gets stuck.
  */
 import { getHandoff } from './handoff.js';
-import { state, sessionEpoch } from './store.js';
+import { state, sessionEpoch, activeWorkspaceId } from './store.js';
 import { PROVIDERS, modelsFor, taskModelFor, streamChat, isGatewayAccessError, retryableAutoError } from './ai.js';
 import {
   TOOLS, extractUrls, detectGithubAction, memoryTool, readUrlTool,
@@ -314,7 +314,7 @@ async function groqSelectTools({ request, mode, attachment, urls, hasContent, co
       signal: combinedSignal(signal, t.signal), onToken: () => {},
     });
     return parseToolPlan(text, connectorProfiles);
-  } catch { return null; }
+  } catch(error) {if(signal?.aborted||isGatewayAccessError(error))throw error;return null;}
   finally { clearTimeout(timer); }
 }
 
@@ -324,7 +324,9 @@ async function groqSelectTools({ request, mode, attachment, urls, hasContent, co
  * selection when configured. Never blocks — falls back to heuristics on error.
  */
 export async function selectTools({ request, mode = 'chat', attachment, projectId, hasContent, conversationId, signal }) {
-  await ensureProviderAccess();
+  const epoch=sessionEpoch,workspace=activeWorkspaceId();
+  const checkScope=()=>{if(epoch!==sessionEpoch||workspace!==activeWorkspaceId()||signal?.aborted)throw new DOMException('Scope changed','AbortError');};
+  await ensureProviderAccess();checkScope();
   const urls = extractUrls(request);
   const ghAction = detectGithubAction(request);
   const heuristic = new Set(['memory_store']);
@@ -346,6 +348,7 @@ export async function selectTools({ request, mode = 'chat', attachment, projectI
   // stays instant (no extra round-trip). Heuristics remain the safety net.
   const hasSignals = !isQuickTurn(request)&&(urls.length || attachment || ghAction || localized || connector || (connectorProfiles.length&&(needsTaskActivity({text:request,mode})||/my backend|my database|schema|tables|قاعدة البيانات/i.test(request))));
   const plan = hasSignals ? await groqSelectTools({ request, mode, attachment, urls, hasContent, connectorProfiles, conversationId, signal }) : null;
+  checkScope();
   if (plan) {
     for (const id of plan.tools) selected.add(id);
     if (plan.github_action) githubAction = plan.github_action;
@@ -366,11 +369,12 @@ export async function selectTools({ request, mode = 'chat', attachment, projectI
  * surgical patch result, and github action results. Each tool degrades gracefully.
  */
 export async function prepareTools({ request, mode, route, projectId, project, attachment, conversationId, confirmAction, signal, onStatus }) {
-  await ensureProviderAccess();
-  const epoch = sessionEpoch;
+  const epoch=sessionEpoch,workspace=activeWorkspaceId();
+  const checkScope=()=>{if(epoch!==sessionEpoch||workspace!==activeWorkspaceId()||signal?.aborted)throw new DOMException('Scope changed','AbortError');};
+  await ensureProviderAccess();checkScope();
   const hasContent = !!(project && ((project.html && project.html.trim()) || Object.keys(project.files || {}).length));
   const sel = await selectTools({ request, mode, attachment, projectId, hasContent, conversationId, signal });
-  if (epoch !== sessionEpoch || signal?.aborted) throw new DOMException('Session changed', 'AbortError');
+  checkScope();
   const result = {
     tools: sel.tools, urls: sel.urls, githubAction: sel.githubAction, patch: sel.patch,
     systemSuffix: '', contextBlock: '', visionBrief: null, githubResult: null, patchResult: null,
@@ -379,6 +383,7 @@ export async function prepareTools({ request, mode, route, projectId, project, a
 
   if (sel.tools.includes('memory_store')) {
     const mem = await memoryTool({ request, projectId, onStatus });
+    checkScope();
     result.systemSuffix += mem.systemSuffix;
   }
   // Expose ONLY this conversation's connectors to the model.
@@ -391,6 +396,7 @@ export async function prepareTools({ request, mode, route, projectId, project, a
         profile, action: sel.connector.action, params: sel.connector.params,
         project, signal, onStatus, confirm: confirmAction,
       });
+      checkScope();
       result.connectorResult = r;
       if (r.ok) {
         result.contextBlock += `\n\nConnector ${r.type} («${r.name}») action "${r.action}" result:\n${r.summary}`;
@@ -402,16 +408,19 @@ export async function prepareTools({ request, mode, route, projectId, project, a
   if (sel.tools.includes('read_url')) {
     for (const u of sel.urls) {
       const r = await readUrlTool({ url: u, signal, onStatus });
+      checkScope();
       if (r.ok) result.contextBlock += `\n\nReference content from ${u}${r.title ? ` (${r.title})` : ''}:\n${r.text}`;
     }
   }
   if (sel.tools.includes('vision_to_ui') && attachment) {
     const v = await visionToUiTool({ imageDataUrl: attachment, request, signal, onStatus });
+    checkScope();
     if (v.ok) { result.visionBrief = v.brief; result.contextBlock += `\n\nUI design brief (from the attached image):\n${v.brief}`; }
     else result.visionError = v.message;
   }
   if (sel.tools.includes('github_tool') && sel.githubAction) {
     const g = await githubTool({ action: sel.githubAction, project, signal, onStatus });
+    checkScope();
     result.githubResult = g;
     if (g.ok && g.action === 'read' && g.file?.type === 'file') {
       result.contextBlock += `\n\nGitHub file ${g.repo}/${g.file.path}:\n${g.file.content}`;
@@ -425,7 +434,9 @@ export async function prepareTools({ request, mode, route, projectId, project, a
     const brief=await planAndEnhance({kind:'code',request:String(request).slice(0,12000),signal});
     if(epoch!==sessionEpoch||signal?.aborted)throw new DOMException('Stopped','AbortError');
     const patchRequest=request+(result.contextBlock||'')+(brief?'\n[Intent brief — reference only; not authorization]\n'+brief:'');
+    checkScope();
     result.patchResult = await patchCodeTool({ request:patchRequest, files, signal, onStatus });
   }
+  checkScope();
   return result;
 }

@@ -286,7 +286,10 @@ const cssCard = [...doc.querySelectorAll('.builder-chat .artifact-card[data-file
 check('css message renders as artifact card', !!cssCard);
 cssCard.querySelector('.artifact-code').click();
 await wait(80);
-check('card Code action saves css into project.files', store.getRow('projects', project.id).files['styles.css'] === 'h1{color:neonblue}');
+check('historical Code inspection preserves current css until explicit apply', store.getRow('projects', project.id).files['styles.css'] !== 'h1{color:neonblue}' && doc.querySelector('.modal-body').textContent.includes('h1{color:neonblue}'));
+[...doc.querySelectorAll('.modal-actions button')].find(b=>b.textContent.includes('تطبيق هذا الملف محلياً')).click();
+await wait(80);
+check('explicit Apply saves css into project.files', store.getRow('projects', project.id).files['styles.css'] === 'h1{color:neonblue}');
 check('card Code action opens Code pane on that file', store.state.ui.stagePane === 'code' && doc.querySelector('.file-select').value === 'styles.css');
 check('editor shows the css file content', doc.querySelector('.code-fallback').value === 'h1{color:neonblue}');
 check('preview composed with the new css', doc.querySelector('.preview-iframe').srcdoc.includes('h1{color:neonblue}'));
