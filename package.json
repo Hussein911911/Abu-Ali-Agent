@@ -53,7 +53,8 @@
     "test:chat-continuity": "node scripts/chat-continuity.mjs",
     "test:chat-failure": "node scripts/chat-failure.mjs",
     "test:conversation-intent": "node scripts/conversation-intent.mjs",
-    "test:agent-foundations": "node scripts/agent-foundations.mjs"
+    "test:agent-foundations": "node scripts/agent-foundations.mjs",
+    "test:arena-chat": "node scripts/arena-chat.mjs"
   },
   "engines": {
     "node": ">=18"

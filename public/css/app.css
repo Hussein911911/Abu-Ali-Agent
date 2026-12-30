@@ -1070,3 +1070,97 @@ h3.md-h { font-size: 17px; } h4.md-h { font-size: 15.5px; } h5.md-h, h6.md-h { f
 .artifact-remote .loading-layer { position:relative; }
 @keyframes studio-pulse { 50% { opacity:.45; } }
 @media(prefers-reduced-motion:reduce) { .skeleton-row i,.skeleton-row span { animation:none; } }
+
+/* Arena-calm chat surface — see docs/ARENA_CALM_CHAT.md.
+   One story per surface: messages carry the conversation, cards appear once
+   inside their message, and status chrome stays a single quiet line. */
+.msg-avatar { display: none; }
+.msg-assistant .msg-content { background: transparent; border: 0; padding: 2px 0; }
+.msg-user { flex-direction: row-reverse; }
+.msg-user .msg-body { margin-left: auto; max-width: 88%; }
+.msg-user .msg-content { background: var(--panel2); border: 1px solid var(--border2); border-radius: 18px; }
+.msg-meta { color: var(--faint); font-size: 11px; gap: 8px; margin-top: 6px; }
+.msg-agent .ic { display: none; }
+.msg-copy { opacity: .65; }
+.msg:hover .msg-copy { opacity: 1; }
+@media (hover: none) { .msg-copy { opacity: 1; } }
+
+/* Activity: one collapsed line per message, details on demand. */
+.activity-steps { border: 1px solid var(--border); border-radius: 12px; padding: 4px 12px; background: var(--panel2); margin: 0 0 10px; }
+.activity-steps > summary.activity-title { cursor: pointer; font-size: 12px; color: var(--muted); min-height: 30px; display: flex; align-items: center; gap: 6px; list-style: none; }
+.activity-steps > summary.activity-title::-webkit-details-marker { display: none; }
+.activity-count { color: var(--faint); font-size: 11px; }
+.activity-intent { margin: 6px 0; font-size: 12px; }
+
+/* Task strip: a single line; actions only appear when expanded. */
+.task-state-line { display: block; padding: 4px 16px; font-size: 12px; color: var(--muted); flex: none; }
+.task-state-line[hidden] { display: none; }
+.task-state-line > details > summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 26px; display: flex; align-items: center; }
+.task-state-line > details > p { padding: 8px 10px; margin: 6px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); overflow-wrap: anywhere; white-space: normal; }
+.task-state-line .task-strip-actions { display: none; gap: 6px; flex-wrap: wrap; padding: 4px 0 6px; }
+.task-state-line:has(> details[open]) .task-strip-actions { display: flex; }
+.task-strip-actions button { border: 1px solid var(--border2); background: var(--panel2); color: var(--muted); border-radius: 999px; padding: 5px 11px; font: 11px var(--font); cursor: pointer; min-height: 30px; }
+.task-strip-actions button:hover { color: var(--text); border-color: var(--gold); }
+
+/* Background task card inside its own message. */
+.msg-task { margin: 10px 0 4px; padding: 12px 14px; border: 1px solid var(--border2); border-radius: 14px; background: var(--panel2); }
+.msg-task strong { font-size: 13px; }
+.msg-task small { font-size: 11.5px; line-height: 1.7; }
+.task-new-dot { display: inline-block; margin-inline-start: 8px; padding: 1px 8px; border-radius: 999px; background: var(--gold); color: #14100a; font-size: 10px; font-weight: 800; vertical-align: middle; }
+.task-result-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.task-result-actions button { border: 1px solid var(--border2); background: var(--panel); color: var(--text); border-radius: 999px; padding: 7px 13px; font-size: 12px; cursor: pointer; min-height: 34px; }
+.task-result-actions button:hover { border-color: var(--gold); }
+
+/* Clarification: one card, progress on top, options as full-width rows. */
+.clarification-card { border: 1px solid var(--border2); border-radius: 16px; background: var(--panel2); padding: 12px; margin: 12px 0 4px; }
+.clarification-chips.clarification-card { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.clarification-head { display: flex; align-items: center; gap: 10px; }
+.clarification-progress { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.clarification-bar { flex: 1; height: 4px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.clarification-bar i { display: block; height: 100%; background: var(--gold); border-radius: 999px; transition: width .25s ease; }
+.clarification-head .clarification-skip { border: 0; background: transparent; color: var(--muted); font-size: 12px; min-height: 32px; padding: 4px 8px; cursor: pointer; border-radius: 8px; flex: none; }
+.clarification-head .clarification-skip:hover { color: var(--text); }
+.clarification-option-card { border: 1px solid var(--border2); background: var(--panel); border-radius: 12px; padding: 6px 12px 10px; }
+.clarification-option-card .clarification-chip { width: 100%; text-align: start; border: 0; background: transparent; padding: 8px 0; font-weight: 600; font-size: 13px; }
+.clarification-option-card small { display: block; color: var(--muted); font-size: 11px; line-height: 1.7; }
+.clarification-option-card:has([aria-pressed="true"]) { border-color: var(--gold); }
+.clarification-option-card:has(.clarification-chip:disabled) { opacity: .8; }
+body .clarification-custom-btn { border: 1px dashed var(--border2); background: transparent; color: var(--muted); border-radius: 12px; min-height: 40px; width: 100%; }
+body .clarification-custom-btn:hover { color: var(--text); border-color: var(--gold); }
+.clarification-inline .clarification-note { flex-basis: 100%; }
+
+/* Publish workflow card: short stages, status pill, quiet stop. */
+.closed-loop-card { display: flex; flex-direction: column; }
+.workflow-head { display: flex; align-items: center; gap: 8px; }
+.workflow-status { margin-inline-start: auto; font-size: 10.5px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border2); color: var(--muted); white-space: nowrap; }
+.closed-loop-card ol { list-style: none; padding: 0; margin: 10px 0 6px; }
+.closed-loop-card li { padding: 3px 0; }
+.closed-loop-card li::before { content: '○ '; color: var(--faint); }
+.closed-loop-card li[data-state="active"]::before { content: '● '; color: var(--gold); }
+.closed-loop-card li[data-state="done"]::before { content: '✓ '; color: #39a77c; }
+.closed-loop-card .workflow-stop { align-self: flex-start; border: 0; background: transparent; color: var(--muted); margin-top: 4px; padding-inline: 4px; }
+.closed-loop-card .workflow-stop:hover { color: var(--text); }
+
+/* Background jobs: one quiet drawer line, not a second dashboard. */
+.background-jobs { padding: 2px 14px; }
+.task-job-drawer > summary { font-size: 12px; min-height: 28px; display: flex; align-items: center; }
+.background-job button.is-unread { border-color: var(--gold); color: var(--gold); }
+
+/* Composer: text on its own row, tools + model + send on one quiet row. */
+.composer-box { display: grid; grid-template-columns: auto auto auto auto minmax(0,1fr) auto; grid-template-areas: "input input input input input input" "add trigger conn attach model send"; align-items: center; }
+.composer-input { grid-area: input; }
+.composer-add { grid-area: add; }
+.quick-command-trigger { grid-area: trigger; align-self: center; background: transparent; border: 0; color: var(--muted); min-width: 34px; min-height: 34px; cursor: pointer; display: inline-grid; place-items: center; }
+.quick-command-trigger:hover { color: var(--text); }
+.composer-box .conn-btn { grid-area: conn; }
+.attach-btn { grid-area: attach; }
+.model-pill { grid-area: model; justify-self: start; min-width: 0; }
+.send-btn { grid-area: send; }
+
+/* Empty-state suggestions: calm full-width rows. */
+.suggestions.new-chat-prompts { display: grid; grid-template-columns: 1fr; gap: 8px; max-width: 560px; margin: 18px auto 0; padding: 0; }
+.new-chat-prompts .suggestion { display: flex; align-items: center; gap: 12px; text-align: start; border-radius: 14px; padding: 12px 14px; min-height: 56px; }
+/* The jobs toggle opens a different drawer, so it stays reachable even when
+   the strip is collapsed; the publish-reopen button only shows expanded. */
+.task-state-line:has(.task-jobs-toggle) .task-strip-actions { display: flex; }
+.task-state-line:not(:has(> details[open])) .task-reopen-workflow { display: none; }

@@ -35,7 +35,7 @@ try{
  beginActivity('safe');activityStep('safe','Bearer secret raw trace');activityStep('safe','draft',{added:4,removed:2,files:1});check('activity uses fixed catalog and numeric deltas only',!activityHTML('safe').includes('secret')&&activityHTML('safe').includes('+4 −2'));
  check('proposal line counters are computed from actual files',JSON.stringify(draftStats({'index.html':'one\ntwo'},{'index.html':'one\nnew\nthree'}))===JSON.stringify({added:2,removed:1,files:1}));
  panel.cleanup();panel=renderChatPanel(root);
- check('UI states Pages has no persistent shell and external runners are required',root.textContent.includes('CLI/tests تحتاج GitHub Actions'));
+ check('UI states tests and terminal need an external runner',root.textContent.includes('والاختبارات والطرفية تحتاج GitHub Actions أو runner خارجي'));
  pending=deferred();const refreshJob=submitBackground({text:'/plan architecture',conversationId:chat.id});await tick();s.setSession({...s.state.session,access_token:'refreshed-fixture-jwt'});check('same-owner token refresh does not cancel background tasks',backgroundTasks.snapshot().some(j=>j.id===refreshJob&&j.status==='running'));pending.resolve();await tick();check('same-owner refreshed task can complete',backgroundTasks.snapshot().find(j=>j.id===refreshJob)?.status==='completed');
  console.log(`BACKGROUND TASKS PASSED: ${checks} checks`);
 }finally{backgroundTasks.invalidate();panel.cleanup();dom.window.close();}

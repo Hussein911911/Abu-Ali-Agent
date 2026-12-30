@@ -67,7 +67,7 @@ backgroundTasks.subscribe(jobs=>{
    if(!row.content.startsWith('أبو علي: توقفت'))patchRow('messages',job.messageId,{content:'أبو علي: توقفت مهمة الخلفية بطلبك؛ ما أرسلت أي كتابة أو دمج.'});
   }
   if(['completed','failed'].includes(job.status)&&seen.get(job.id)!==job.status){
-   toast(job.status==='completed'?'أبو علي: اكتملت مسودة المهمة — افتح المهام لعرض النتيجة.':'أبو علي: تعذّرت المهمة — تقدر تجهّز محاولة جديدة.','info',4500);
+   toast(job.status==='completed'?'اكتملت المسودة — افتح بطاقتها لعرض النتيجة.':'تعذّرت المهمة — تقدر تعيد المحاولة من بطاقتها.','info',4500);
    if(state.settings.taskAlerts?.browser&&globalThis.Notification?.permission==='granted')try{new Notification('أبو علي',{body:'تحدّثت حالة مهمة في التبويب الحالي. افتح Studio للمراجعة.'});}catch{/* Optional browser capability. */}
    if(state.settings.taskAlerts?.sound)try{const Audio=globalThis.AudioContext||globalThis.webkitAudioContext;if(Audio){const audio=new Audio(),osc=audio.createOscillator(),gain=audio.createGain();gain.gain.value=.035;osc.frequency.value=660;osc.connect(gain);gain.connect(audio.destination);osc.start();osc.stop(audio.currentTime+.12);osc.onended=()=>void audio.close();}}catch{/* Respect browser audio restrictions. */}
   }

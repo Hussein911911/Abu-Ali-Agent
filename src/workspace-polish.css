@@ -405,10 +405,14 @@ html[data-theme] .has-oauth .composer-box .composer-input { background:transpare
 .closed-loop-card { position:relative; }
 .workflow-dismiss { position:absolute; left:6px; top:5px; }
 .closed-loop-card > strong { padding-inline-end:24px; }
-@media(max-width:460px) { .has-oauth .messages { padding-inline:12px; } .has-oauth .messages .msg-assistant { max-width:97%; } .task-state-line { padding:2px 12px; max-height:18vh; } }
-.task-state-line { display:flex; align-items:flex-start; flex-wrap:wrap; gap:3px 6px; }
+@media(max-width:460px) { .has-oauth .messages { padding-inline:12px; } .has-oauth .messages .msg-assistant { max-width:97%; } .task-state-line { padding:2px 12px; } }
+/* One quiet line: summary truncates on one row; actions live under it only
+   while expanded, so reopen/jobs buttons never squeeze the status text. */
+.task-state-line { display:block; }
 .task-state-line[hidden] { display:none; }
-.task-state-line > details { flex:1 1 90px; min-width:0; }
-.task-state-line:has(>details[open]) > details { flex-basis:100%; }
-.task-strip-actions { flex:0 1 auto; align-self:center; }
+.task-state-line > details { min-width:0; }
+.task-state-line .task-strip-actions { display:none; }
+.task-state-line:has(>details[open]) .task-strip-actions { display:flex; }
+.task-state-line:has(.task-jobs-toggle) .task-strip-actions { display:flex; }
+.task-state-line:not(:has(>details[open])) .task-reopen-workflow { display:none; }
 .task-strip-actions button { font-size:10px; min-height:25px; padding:3px 6px; }

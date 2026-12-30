@@ -18,7 +18,7 @@ try{
   await page.evaluate(async theme=>{document.documentElement.dataset.theme=theme;const s=await import('/js/store.js');const project=s.createProject('Waha','<!doctype html><html lang="ar" dir="rtl"><body><h1>واحة</h1></body></html>');const chat=s.createConversation({title:'Waha',projectId:project.id});s.openChatWorkspace(chat.id);},theme);
   await page.waitForSelector('.composer-input');const send=async text=>{await page.locator('.composer-input').fill(text);await page.locator('.send-btn').click();};
   await send('انت مو سويت الموقع لو لا');await page.waitForFunction(()=>document.querySelector('.messages')?.textContent.includes('ملفات موقع محفوظة'));assert.equal(await page.locator('.clarification-chip').count(),0);assert.equal(ai,0);
-  const before=connectors;await send('سوي دمج');await page.getByRole('button',{name:'فحص PR موجود — قراءة فقط',exact:true}).waitFor();assert.equal(ai,0);assert.equal(connectors,before);
+  const before=connectors;await send('سوي دمج');await page.getByRole('button',{name:'فحص PR موجود',exact:true}).waitFor();assert.equal(ai,0);assert.equal(connectors,before);
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('studio:workspace-panel',{detail:'preview'})));const panel=page.locator('.chat-artifact-panel');await panel.waitFor({state:'visible'});
   const frame=panel.locator('iframe');assert.equal(await frame.getAttribute('sandbox'),'allow-scripts');assert.ok((await frame.getAttribute('srcdoc')).includes('واحة'));
   assert.equal(await panel.locator('.artifact-files-section').isVisible(),false);
