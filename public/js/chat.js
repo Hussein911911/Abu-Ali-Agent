@@ -1,12 +1,12 @@
 import {analysisOnlyRequest,taskEvidenceContext} from './turn-contract.js';
 import {databaseSQL} from './database-plan.js';
 import {mountDatabaseSetup,DATABASE_PLAN_FILE} from './database-ui.js';
-import {mergeFollowUp,projectEvidence,siteStatusInquiry,implementationFollowUp,hasWebsiteTask,githubSaveInquiry} from './chat-continuity.js';
+import {mergeFollowUp,projectEvidence,siteStatusInquiry,implementationFollowUp,hasWebsiteTask,githubSaveInquiry,siteEditRequest} from './chat-continuity.js';
 import {chatFailure} from './chat-failure.js';
 import {ciCommandRef} from './ci-ref.js';
 import {isCapabilityQuestion,capabilityReply,incompleteReplyNotice} from './environment-capabilities.js';
 import {workspaceRulesContext} from './workspace-rules-context.js';
-import {greetingReply} from './conversation-intent.js';
+import {greetingReply,simpleInquiry} from './conversation-intent.js';
 import {runtime} from './security.js';
 import {openGuestAuth} from './guest-auth.js';
 import {paintLoading} from './loading-ui.js';
@@ -139,6 +139,7 @@ export function renderChatPanel(root, opts = {}) {
   let streaming = false;
   let destroyed = false;
   let failedDraft='';
+  let autoContinues=0,autoContinueInFlight=false,pendingAutoContinue=false;
   let foregroundActivityId=null,foregroundMessageId=null;
   const offs = [];
   const ciViews=new Map();
@@ -556,7 +557,7 @@ export function renderChatPanel(root, opts = {}) {
   }
 
   const presentedMessages=new Set();
-  function messageHtml(m) {
+  function messageHtml(m, viewOpts = {}) {
     const entering=!presentedMessages.has(m.id);presentedMessages.add(m.id);
     // Chat-mode code-tool conversations carry a project_id → render artifact cards.
     const buildRender = mode === 'build' || (conv?.project_id && m.role === 'assistant');
@@ -566,7 +567,7 @@ export function renderChatPanel(root, opts = {}) {
     const displayContent = generated?.displayContent || m.content;
     const body = m.role === 'assistant'
       ? (m.content
-        ? (buildRender ? renderBuilderMessage(displayContent) : renderMarkdown(displayContent, mdOpts))
+        ? (buildRender ? renderBuilderMessage(displayContent, { inlinePreview: !!(viewOpts.inlinePreview && mode === 'chat') }) : renderMarkdown(displayContent, mdOpts))
         : `<span class="typing-dots"><i></i><i></i><i></i></span>`)
       : (()=>{const match=m.content.match(/\n\n!\[Attached image\]\((data:image\/[^)]+)\)$/);const image=match&&validImageData(match[1])?match[1]:null;return esc(image?m.content.slice(0,match.index):m.content).replace(/\n/g,'<br>')+(image?`<img class="message-attachment" src="${image}" alt="Attached image" loading="lazy">`:'');})();
     return `
@@ -602,6 +603,9 @@ export function renderChatPanel(root, opts = {}) {
           <div class="chat-empty-icon">${icon('wand')}</div>
           <h3>وصف الموقع… وأبو علي يبنيه.</h3>
           <p>صفحة هبوط، معرض أعمال، لوحة تحكم، لعبة — صف فكرتك وشاهد المعاينة الحية تنبض. ثم عدّل: «كبّر الواجهة»، «أضف نموذج تواصل»…</p>
+          <div class="suggestions build-prompts" aria-label="أفكار سريعة">
+            ${['ابنِ صفحة هبوط لمنتج رقمي بتصميم داكن وأنيق','ابنِ موقع مطعم مع قائمة أسعار وحجز','ابنِ متجراً صغيراً يعرض منتجات مع سلة شراء','ابنِ لوحة تحكم تعرض إحصائيات ببطاقات واضحة'].map(s => `<button class="suggestion" data-prompt="${esc(s)}"><span>${esc(s)}</span></button>`).join('')}
+          </div>
           ${hasKey ? '' : `<button class="btn btn-gold setup-keys-btn">${icon('key')} ${esc(providerSetupLabel())}</button>`}
         </div>`;
     } else {
@@ -638,7 +642,7 @@ export function renderChatPanel(root, opts = {}) {
     if (!msgs.length) { renderEmpty(); return; }
     const follow=nearBottom()||!messagesEl.querySelector('.msg');const top=messagesEl.scrollTop;
     messagesEl.classList.remove('is-new-chat');
-    messagesEl.innerHTML = msgs.map(messageHtml).join('');
+    messagesEl.innerHTML = msgs.map((m, idx) => messageHtml(m, { inlinePreview: idx === msgs.length - 1 })).join('');
     for(const node of messagesEl.querySelectorAll('.msg')){const view=ciViews.get(node.dataset.id);if(view)node.querySelector('.msg-ci').append(view.host);}
     clarification?.render();
     renderTaskCards();
@@ -808,13 +812,20 @@ export function renderChatPanel(root, opts = {}) {
     renderTaskCards();
   }
 
-  async function send(rawText, forceImage = false) {
+  async function send(rawText, forceImage = false, forceCode = false) {
     if(attaching){showError('Wait for the image to attach. / انتظر تحميل الصورة.');return;}
     let text = (rawText ?? input.value).trim()||(attachment?'Describe this image. / صف هذه الصورة.':'');
     if(runtime.publicMode&&!state.session?.user?.id){if(text){input.value=text;autosize();openGuestAuth({text});}return;}
     const analysisOnly=analysisOnlyRequest(text);
     const continueBuild=!analysisOnly&&!forceImage&&!attachment&&implementationFollowUp(text)&&hasWebsiteTask(conv?messagesFor(conv.id):[],getRow('projects',opts.projectId||conv?.project_id));
-    if(!analysisOnly&&!forceImage&&!attachment&&!continueBuild){
+    // Linked-project edits ("كبر الخط") edit immediately — no questionnaire,
+    // no manual apply. Requires saved linked files so plain chat stays chat.
+    const linkedProject=getRow('projects',opts.projectId||conv?.project_id);
+    const linkedHasFiles=!!(linkedProject?.html?.trim()||Object.values(linkedProject?.files||{}).some(v=>typeof v==='string'&&v.trim()));
+    const siteEditRoute=!analysisOnly&&!forceImage&&!attachment&&mode==='chat'&&linkedHasFiles&&!simpleInquiry(text)&&siteEditRequest(text);
+    if(autoContinueInFlight)autoContinueInFlight=false;else autoContinues=0;
+    pendingAutoContinue=false;
+    if(!analysisOnly&&!forceImage&&!attachment&&!continueBuild&&!siteEditRoute){
       const explicit=text.match(/^\/clarify\s+([\s\S]+)$/i);
       if(clarification.handle(explicit?explicit[1]:text,{force:!!explicit})){input.value='';quickMenu.hide();autosize();return;}
     }
@@ -885,9 +896,9 @@ export function renderChatPanel(root, opts = {}) {
 
     const { provider, model } = currentProviderModel();
     const isAuto = provider === AUTO;
-    const intent=forceImage?'image':continueBuild?'code':routeRequest(text,mode);
-    const requiresCode=!analysisOnly&&(continueBuild||routeRequest(text,'chat')==='code');
-    quietActivity=!continueBuild&&!needsTaskActivity({text,mode,attachment:!!sentImage,command:!!command})&&!forceImage;
+    const intent=forceImage?'image':continueBuild||siteEditRoute||forceCode?'code':routeRequest(text,mode);
+    const requiresCode=!analysisOnly&&(continueBuild||siteEditRoute||forceCode||routeRequest(text,'chat')==='code');
+    quietActivity=!continueBuild&&!siteEditRoute&&!forceCode&&!needsTaskActivity({text,mode,attachment:!!sentImage,command:!!command})&&!forceImage;
     const task=(!quietActivity&&(intent==='code'||command||!taskSnapshot(conv.id)))?taskHandle(conv.id,'chat',{fresh:true}):null;taskStep(task,'draft','working');
     if(!closedLoop&&!command&&(intent==='code'||/(?:deploy|نشر|pull request|طلب دمج)/i.test(text)))openClosedLoop(assistant.id);
     const route = command||analysisOnly?'chat':intent==='image'?'image':sentImage?(mode==='build'?'code':'chat'):intent;
@@ -1063,10 +1074,15 @@ export function renderChatPanel(root, opts = {}) {
             if(requiresCode&&!artifacts.found&&!detectTruncation(acc,result.finishReason,artifacts).truncated)throw Object.assign(new Error('No code artifacts returned.'),{code:'CODE_NOT_RETURNED'});
             if (artifacts.found){taskStep(task,'draft','ready');activityStep(assistant.id,'draft',draftStats({'index.html':threadProject?.html||'',...(threadProject?.files||{})},{...(artifacts.html!==null?{'index.html':artifacts.html}:{}),...(artifacts.files||{})}));applyCode(artifacts, { streaming: false });}
             const trunc = detectTruncation(acc, result.finishReason, artifacts);
-            if (trunc.truncated) { showWarn(trunc.message); emitBuildStatus('truncated'); }
+            if (trunc.truncated) {
+              emitBuildStatus('truncated');
+              // الذكاء أولاً: أكمل وحدك مرتين قبل ما تطلب من المستخدم زر.
+              if(route==='code'&&requiresCode&&!analysisOnly&&!command&&autoContinues<2)pendingAutoContinue=true;
+              else showWarn(trunc.message);
+            }
             else if (artifacts.found) {
               emitBuildStatus('complete');
-              if(mode!=='build')toast('أبو علي بنى الموقع — افتح المعاينة من البطاقة ✨', 'success', 3500);
+              if(mode!=='build')toast('أبو علي بنى الموقع ✨', 'success', 3000);
             }
           }
         }
@@ -1120,6 +1136,7 @@ export function renderChatPanel(root, opts = {}) {
       patchRow('conversations', conv.id, {});
       renderMessages();
       scrollBottom();
+      if(pendingAutoContinue&&!destroyed){pendingAutoContinue=false;autoContinues++;autoContinueInFlight=true;hideWarn();void send('Continue exactly where you stopped building the website — output the complete, finished HTML file(s). Do not repeat finished parts unnecessarily, but make sure every file is complete.', false, true);}
     }
   }
 
@@ -1180,6 +1197,8 @@ export function renderChatPanel(root, opts = {}) {
       send();
     }
   });
+  // Build-mode starter prompts reuse the same editable-draft behavior as
+  // chat chips (renderEmpty binds them on every render). Nothing to wire.
   function autosize() {
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 180) + 'px';

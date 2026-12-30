@@ -243,7 +243,7 @@ export function renderSettingsView(root) {
     toast(`Custom model added: ${id}`, 'success');
   });
 
-  root.querySelector('.tg-autofix')?.addEventListener('change', (e) => setSettings({ agent: { autoFixPreview: e.target.checked } }));
+  root.querySelector('.tg-autofix')?.addEventListener('change', (e) => setSettings({ agent: { autoFixPreview: e.target.checked, autoFixV2: true } }));
 
   /* ---------- github ---------- */
   if (runtime.githubOAuth) {

@@ -95,7 +95,7 @@ function fmtBytes(n) {
   return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`;
 }
 
-function artifactCardHtml(seg, { streaming }) {
+function artifactCardHtml(seg, { streaming, inlinePreview = false }) {
   const name = seg.name;
   const ext = /\.css$/i.test(name) ? 'css' : /\.(js|mjs|jsx)$/i.test(name) ? 'js' : 'html';
   const ic = ext === 'css' ? 'spark' : ext === 'js' ? 'code' : 'globe';
@@ -106,7 +106,9 @@ function artifactCardHtml(seg, { streaming }) {
   else if (!seg.complete) status = `<span class="artifact-warn">${icon('alert')} cut short — may be incomplete</span>`;
   else status = `Ready · ${size} ✓`;
   const previewBtn = ext === 'html' ? `<button class="mini-btn artifact-preview" type="button">${icon('eye')} Preview</button>` : '';
-  return `<div class="artifact-card artifact-${ext} ${seg.complete ? '' : 'artifact-partial'}" data-status="${seg.complete ? 'ready' : streaming ? 'writing' : 'incomplete'}" role="group" aria-label="File ${esc(name)}" data-file="${esc(name)}" data-lang="${esc(seg.lang)}" data-code="${b64}">
+  const live = inlinePreview && ext === 'html' && seg.complete && (seg.code || '').length < 200000;
+  return `<div class="artifact-card artifact-${ext} ${seg.complete ? '' : 'artifact-partial'}${live ? ' has-inline-preview' : ''}" data-status="${seg.complete ? 'ready' : streaming ? 'writing' : 'incomplete'}" role="group" aria-label="File ${esc(name)}" data-file="${esc(name)}" data-lang="${esc(seg.lang)}" data-code="${b64}">
+    <div class="artifact-row">
     <span class="artifact-icon">${icon(ic)}</span>
     <button type="button" class="artifact-info ${ext === 'html' ? 'artifact-preview' : 'artifact-code'}" title="Open ${esc(name)}"><b>${esc(name)}</b><small>${status}</small></button>
     <span class="artifact-actions">
@@ -114,6 +116,8 @@ function artifactCardHtml(seg, { streaming }) {
       <button class="mini-btn artifact-code" type="button">${icon('code')} Code</button>
       <button class="mini-btn artifact-copy" type="button" title="Copy file contents">${icon('copy')}</button>
     </span>
+    </div>
+    ${live ? `<iframe class="artifact-inline-preview" sandbox="allow-scripts" referrerpolicy="no-referrer" loading="lazy" title="${esc(name)} — معاينة حية" srcdoc="${esc(seg.code || '')}"></iframe>` : ''}
   </div>`;
 }
 
@@ -128,14 +132,14 @@ function collapsedSnippetHtml(seg) {
   </details>`;
 }
 
-export function renderBuilderMessage(text, { streaming = false } = {}) {
+export function renderBuilderMessage(text, { streaming = false, inlinePreview = false } = {}) {
   if (!text) return '';
   const segs = splitCodeSegments(text);
   if (!segs.some((s) => s.type === 'code')) return renderMarkdown(text);
   const parts = [];
   for (const s of segs) {
     if (s.type === 'prose') parts.push(renderMarkdown(s.text));
-    else parts.push(s.name ? artifactCardHtml(s, { streaming }) : collapsedSnippetHtml(s));
+    else parts.push(s.name ? artifactCardHtml(s, { streaming, inlinePreview }) : collapsedSnippetHtml(s));
   }
   return parts.join('\n');
 }

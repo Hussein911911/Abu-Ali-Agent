@@ -23,7 +23,7 @@ export function defaultSettings() {
     github: { token: '', owner: '', autoPush: true, privateRepos: true },
     sync: { enabled: true, syncKeys: false },
     memories: [],                 // أبو علي persistent memory (synced via settings row)
-    agent: { autoFixPreview: false },
+    agent: { autoFixPreview: true },
     // External connectors: saved accounts/profiles + per-conversation bindings.
     // Existing secrets stay on this device; safe settings sync never uploads secrets.
     connectors: { profiles: [], bindings: {}, workspaceBindings: {} },
@@ -219,6 +219,12 @@ export function load() {
       state.settings.model = 'auto';
       for (const c of state.conversations) { c.provider = 'auto'; c.model = 'auto'; }
     }
+    // One-time: preview auto-fix defaults ON. Explicit opt-outs recorded
+    // after this migration carry autoFixV2 and are respected.
+    if (data.settings?.agent && data.settings.agent.autoFixV2 == null && state.settings.agent?.autoFixPreview === false) {
+      state.settings.agent.autoFixPreview = true;
+    }
+    if (state.settings.agent) state.settings.agent.autoFixV2 = true;
     state.settings.agentV2 = true;
     // Legacy sessions require fresh sign-in; their local data stays guest-only.
     if (data.ui) Object.assign(state.ui, data.ui);
@@ -412,6 +418,7 @@ export function replaceAll(data) {
   }
   if (data.settings) {
     state.settings = deepMerge(defaultSettings(), mergeSafeSettings(state.settings,data.settings));
+    if (state.settings.agent?.autoFixV2 !== true) { state.settings.agent.autoFixPreview = true; state.settings.agent.autoFixV2 = true; }
     meta.settingsDirty = true;
     meta.settingsAt = nowISO();
   }
