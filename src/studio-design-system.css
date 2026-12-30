@@ -175,9 +175,9 @@ body.has-oauth {
 .has-oauth .composer-input::placeholder { color:var(--studio-muted); }
 .has-oauth .composer-box :is(.composer-add,.composer-mode,.model-pill) { min-height:44px; height:44px; color:var(--studio-muted); }
 .has-oauth .composer-box .composer-add { width:44px; }
-/* Send is green; foreground execution becomes an accessible red stop control. */
-.has-oauth .composer-box .send-btn { width:44px; height:44px; background:#15803d; color:#fff; box-shadow:none; transform:none; }
-.has-oauth .composer-box .send-btn:hover { background:#166534; color:#fff; }
+/* Send is a neutral circle like Arena; stop becomes a muted red control. */
+.has-oauth .composer-box .send-btn { width:44px; height:44px; border-radius:50%; background:var(--studio-text); color:var(--studio-canvas); box-shadow:none; transform:none; }
+.has-oauth .composer-box .send-btn:hover { opacity:.82; color:var(--studio-canvas); }
 .has-oauth .composer-box .send-btn.stopping { background:#b91c1c; color:#fff; }
 .has-oauth .composer-box .send-btn.stopping:hover { background:#991b1b; color:#fff; }
 .has-oauth .composer-box .composer-mode option { background:var(--studio-surface); color:var(--studio-text); }
@@ -239,7 +239,7 @@ body.has-oauth {
   color:var(--studio-muted); background:transparent; margin:0; box-shadow:none;
 }
 .has-oauth .composer-box :is(.quick-command-trigger,.conn-btn) .ic { width:19px; height:19px; }
-.has-oauth .composer-box .conn-btn.active { color:var(--studio-accent); background:var(--studio-selected); }
+.has-oauth .composer-box .conn-btn.active { color:var(--studio-accent); background:transparent; }
 .has-oauth .conn-badge { position:absolute; top:1px; right:1px; font-size:9px; line-height:14px; min-width:14px; padding:0 3px; border-radius:8px; background:var(--studio-accent); color:var(--studio-on-accent); }
 .has-oauth .quick-command-menu { max-width:calc(100vw - 24px); background:var(--studio-surface); color:var(--studio-text); border-color:var(--studio-line); }
 .has-oauth .quick-command-menu button { min-height:44px; color:var(--studio-text); }
@@ -548,3 +548,50 @@ body.has-oauth {
 .has-oauth .artifact-folder>summary { min-height:44px; align-content:center; cursor:pointer; font:12px/1.7 monospace; direction:ltr; text-align:left; }
 .has-oauth .artifact-folder-children { padding-inline-start:12px; border-inline-start:1px solid var(--studio-line); }
 .has-oauth .database-confirm-sql { max-width:100%; max-height:55vh; white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; direction:ltr; text-align:left; font:12px/1.8 monospace; }
+
+/* Arena-calm chat (final oauth layer) — see docs/ARENA_CALM_CHAT.md.
+   One story per surface: the message carries the content, each card appears
+   exactly once inside its message, and chrome stays one quiet line. */
+.has-oauth .task-state-line { display:block; padding:2px 16px 4px; font-size:var(--studio-text-xs); color:var(--studio-muted); }
+.has-oauth .task-state-line[hidden] { display:none; }
+.has-oauth .task-state-line > details > summary { cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:26px; display:flex; align-items:center; padding:4px 0; }
+.has-oauth .task-state-line > details > p { padding:8px 10px; margin:4px 0 6px; border:1px solid var(--studio-line); border-radius:10px; background:var(--studio-surface); color:var(--studio-text); overflow-wrap:anywhere; white-space:normal; }
+.has-oauth .task-state-line .task-strip-actions { display:none; gap:6px; flex-wrap:wrap; padding:2px 0 6px; }
+.has-oauth .task-state-line:has(> details[open]) .task-strip-actions { display:flex; }
+.has-oauth .task-strip-actions button { border:1px solid var(--studio-line); background:var(--studio-surface); color:var(--studio-muted); border-radius:999px; padding:5px 11px; font-size:var(--studio-text-xs); cursor:pointer; min-height:30px; }
+.has-oauth .task-strip-actions button:hover { color:var(--studio-text); border-color:var(--studio-accent); }
+.has-oauth .activity-steps { border:1px solid var(--studio-line); border-radius:12px; padding:4px 12px; background:var(--studio-surface); margin:0 0 10px; }
+.has-oauth .activity-steps > summary.activity-title { cursor:pointer; font-size:var(--studio-text-xs); color:var(--studio-muted); min-height:30px; display:flex; align-items:center; gap:6px; list-style:none; }
+.has-oauth .activity-steps > summary.activity-title::-webkit-details-marker { display:none; }
+.has-oauth .activity-count { color:var(--studio-muted); font-size:var(--studio-text-xs); }
+.has-oauth .msg-task { border-radius:14px; padding:12px 14px; }
+.has-oauth .msg-task strong { font-size:13px; }
+.has-oauth .task-new-dot { display:inline-block; margin-inline-start:8px; padding:1px 8px; border-radius:999px; background:var(--studio-accent); color:var(--studio-on-accent); font-size:10px; font-weight:800; vertical-align:middle; }
+.has-oauth .task-result-actions button { border-radius:999px; }
+.has-oauth .clarification-card { border:1px solid var(--studio-line); border-radius:16px; background:var(--studio-surface); padding:12px; margin:12px 0 4px; }
+.has-oauth .clarification-chips.clarification-card { display:grid; grid-template-columns:1fr; gap:8px; align-items:stretch; }
+.has-oauth .clarification-head { display:flex; align-items:center; gap:10px; }
+.has-oauth .clarification-progress { font-size:var(--studio-text-xs); color:var(--studio-muted); margin:0; white-space:nowrap; }
+.has-oauth .clarification-bar { flex:1; height:4px; border-radius:999px; background:var(--studio-line); overflow:hidden; }
+.has-oauth .clarification-bar i { display:block; height:100%; background:var(--studio-accent); border-radius:999px; transition:width .25s ease; }
+.has-oauth .clarification-head .clarification-skip { border:0; background:transparent; color:var(--studio-muted); font-size:var(--studio-text-xs); min-height:32px; padding:4px 8px; cursor:pointer; border-radius:8px; flex:none; }
+.has-oauth .clarification-head .clarification-skip:hover { color:var(--studio-text); }
+.has-oauth .clarification-chips.clarification-card .clarification-option-card { flex:none; width:100%; }
+.has-oauth .clarification-chips.clarification-card .clarification-custom-btn { border:1px dashed var(--studio-line); background:transparent; color:var(--studio-muted); border-radius:12px; min-height:40px; width:100%; font-size:var(--studio-text-sm); cursor:pointer; }
+.has-oauth .clarification-chips.clarification-card .clarification-custom-btn:hover { color:var(--studio-text); border-color:var(--studio-accent); }
+.has-oauth .clarification-inline .clarification-note { flex-basis:100%; }
+.has-oauth .workflow-head { display:flex; align-items:center; gap:8px; }
+.has-oauth .workflow-status { margin-inline-start:auto; font-size:10.5px; padding:2px 10px; border-radius:999px; border:1px solid var(--studio-line); color:var(--studio-muted); white-space:nowrap; }
+.has-oauth .closed-loop-card { display:flex; flex-direction:column; }
+.has-oauth .closed-loop-card ol { list-style:none; padding:0; margin:10px 0 6px; }
+.has-oauth .closed-loop-card li { padding:3px 0; opacity:.55; }
+.has-oauth .closed-loop-card li::before { content:'○ '; color:var(--studio-muted); }
+.has-oauth .closed-loop-card li[data-state="active"] { opacity:1; font-weight:700; }
+.has-oauth .closed-loop-card li[data-state="active"]::before { content:'● '; color:var(--studio-accent); }
+.has-oauth .closed-loop-card li[data-state="done"] { opacity:.85; }
+.has-oauth .closed-loop-card li[data-state="done"]::before { content:'✓ '; color:var(--studio-success); }
+.has-oauth .closed-loop-card .workflow-stop { align-self:flex-start; border:0; background:transparent; color:var(--studio-muted); margin-top:4px; padding-inline:4px; min-height:32px; cursor:pointer; }
+.has-oauth .closed-loop-card .workflow-stop:hover { color:var(--studio-text); }
+.has-oauth .background-job button.is-unread { border-color:var(--studio-accent); color:var(--studio-accent); }
+.has-oauth .task-state-line:has(.task-jobs-toggle) .task-strip-actions { display:flex; }
+.has-oauth .task-state-line:not(:has(> details[open])) .task-reopen-workflow { display:none; }

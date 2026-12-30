@@ -104,13 +104,19 @@ export function mountClarification({messages,conversation,ensureConversation,dra
   if(disposed)return;
   for(const node of messages.querySelectorAll('.msg')){
    const host=node.querySelector('.msg-clarify');if(!host)continue;host.replaceChildren();const entry=controls.get(node.dataset.id);if(!entry||!valid())continue;
-   const group=document.createElement('div');group.className='clarification-chips';group.dir='rtl';group.setAttribute('role','group');group.setAttribute('aria-label',entry.type==='question'?'خيارات حوار التوضيح':'متابعة الخطة المتفق عليها');
+   const group=document.createElement('div');group.className='clarification-chips clarification-card';group.dir='rtl';group.setAttribute('role','group');group.setAttribute('aria-label',entry.type==='question'?'خيارات حوار التوضيح':'متابعة الخطة المتفق عليها');
+   if(entry.type==='question'&&entry.active){
+    const head=document.createElement('div');head.className='clarification-head';
+    const progress=document.createElement('span');progress.className='clarification-progress';progress.innerHTML=`سؤال <bdi>${entry.index+1} / 3</bdi>`;
+    const bar=document.createElement('span');bar.className='clarification-bar';bar.setAttribute('aria-hidden','true');const fill=document.createElement('i');fill.style.width=`${(entry.index+1)/3*100}%`;bar.append(fill);
+    head.append(progress,bar);group.append(head);group.dataset.awaitingSkip='true';group.__clarifyHead=head;
+   }
    let buttonHost=group;
    const button=(label,run,disabled=false)=>{const b=document.createElement('button');b.type='button';b.className='clarification-chip';b.textContent=label;b.disabled=disabled||!canInteract();b.onclick=()=>{if(canInteract()&&valid()&&entry.owner===flow&&entry.active)run();};buttonHost.append(b);return b;};
    if(entry.type==='question'){
     entry.q.options.forEach((option,index)=>{if(!entry.active&&entry.selected!==index)return;const item=document.createElement('div');item.className='clarification-option-card';const b=button(option,()=>answer(entry,option,index),!entry.active);b.setAttribute('aria-pressed',String(entry.selected===index));const note=document.createElement('small');const suggested=index===recommendedChoice(entry.q,flow.request);if(suggested)item.dataset.recommended='true';note.textContent=(suggested?'مقترح · ':'')+tradeoff(option,index);b.setAttribute('aria-describedby',`clarify-${node.dataset.id}-${index}`);note.id=`clarify-${node.dataset.id}-${index}`;item.append(b,note);group.append(item);});
-    if(entry.active)button('جواب مخصص',()=>{flow.custom=true;flow.customEntry=entry;render();host.querySelector('.clarification-custom')?.focus();},!entry.active);
-    if(entry.active)button('Skip · تخطي',()=>skip(entry),!entry.active).classList.add('clarification-skip');
+    if(entry.active)button('جواب مخصص',()=>{flow.custom=true;flow.customEntry=entry;render();host.querySelector('.clarification-custom')?.focus();},!entry.active).classList.add('clarification-custom-btn');
+    if(entry.active){const skipBtn=button('تخطي',()=>skip(entry),!entry.active);skipBtn.classList.add('clarification-skip');group.__clarifyHead?.append(skipBtn);}
    }else{
     group.classList.add('clarification-summary-actions');
     button('متابعة بالخطة',()=>{onCancel?.(flow.jobId);draft('/plan '+context());}).classList.add('clarification-primary');
@@ -121,14 +127,14 @@ export function mountClarification({messages,conversation,ensureConversation,dra
     button('مسودة مباشرة',draftDirect);
     if(onReady&&flow.jobId)button('إرسال كمهمة بالخلفية',()=>{if(onReady(flow.jobId,'جهّز مقترحاً فقط بأفضل تقدير، بدون تنفيذ كتابة أو نشر.\n'+context())){flow.resumed=true;entry.active=false;render();}});
    }
-   if(entry.active&&entry.type==='question'){const progress=document.createElement('div');progress.className='clarification-progress';progress.textContent=`تحديد النطاق · ${entry.index+1} / 3`;host.append(progress);}host.append(group);
+   host.append(group);
    if(entry.active&&((entry.type==='question'&&flow.custom)||entry.editing)){
     const form=document.createElement('form');form.className='clarification-inline';
     const field=document.createElement('textarea');field.className='clarification-custom';field.rows=2;field.dir='auto';field.setAttribute('aria-label',entry.type==='question'?'جواب مخصص أو تعديل الاختيار':'تعديل النطاق');field.placeholder=entry.type==='question'?'اكتب اختيارك أو عدّله…':'عدّل النطاق ثم جهّز مسودة…';field.value=entry.customValue||'';field.oninput=()=>{entry.customValue=field.value;};
-    const submit=document.createElement('button');submit.type='submit';submit.className='clarification-submit btn';submit.textContent='Submit · تثبيت';
-    form.append(field,submit);form.onsubmit=e=>{e.preventDefault();if(!canInteract()||!valid()||entry.owner!==flow||!entry.active)return;const value=safe(field.value).trim();if(!value)return;if(entry.type==='question')answer(entry,value);else draft('/plan تعديل النطاق: '+value+'\n'+context());};host.append(form);
+    const submit=document.createElement('button');submit.type='submit';submit.className='clarification-submit btn';submit.textContent='إرسال';
+    const hint=document.createElement('small');hint.className='clarification-note';hint.textContent=entry.type==='question'?'لا تشارك مفاتيح أو بيانات حساسة.':'التعديل يجهّز مسودة فقط — الإرسال بيدك.';
+    form.append(field,submit,hint);form.onsubmit=e=>{e.preventDefault();if(!canInteract()||!valid()||entry.owner!==flow||!entry.active)return;const value=safe(field.value).trim();if(!value)return;if(entry.type==='question')answer(entry,value);else draft('/plan تعديل النطاق: '+value+'\n'+context());};host.append(form);
    }
-   if(entry.active&&entry.type==='question'){const note=document.createElement('small');note.className='clarification-note';note.textContent=flow.custom?'اكتب جوابك بالحقل واضغط تثبيت. لا تشارك مفاتيح أو بيانات حساسة.':'أبو علي: التخطي يجهّز مسودة بأفضل تقدير، وما يرسلها تلقائياً.';host.append(note);}
   }
  }
  function start(text,kind){

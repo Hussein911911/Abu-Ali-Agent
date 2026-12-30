@@ -342,23 +342,24 @@ export function renderChatPanel(root, opts = {}) {
     for(const job of backgroundTasks.snapshot()){
       const node=[...messagesEl.querySelectorAll('.msg')].find(n=>n.dataset.id===job.messageId);if(!node)continue;
       let card=node.querySelector('.msg-task');if(!card){card=document.createElement('section');card.className='msg-task';node.querySelector('.msg-body').append(card);}
-      const labels={queued:'بالدور',running:'قيد العمل',needs_input:'بانتظار اختيارك',completed:'اكتملت المسودة',failed:'تعذّرت المهمة',cancelled:'توقفت المهمة'};
-      card.innerHTML=`<strong>أبو علي · ${labels[job.status]}${job.unread?' · جديد':''}</strong><small>مهمة مؤقتة بهذا التبويب · المقترح مو تطبيق أو نشر.</small>`;
+      const labels={queued:'بالانتظار',running:'جارٍ العمل',needs_input:'بانتظار اختيارك',completed:'جاهزة للمراجعة',failed:'تعذّرت المهمة',cancelled:'توقفت المهمة'};
+      const notes={queued:'بتبلّش من تلقاء نفسها من تتوفر فرصة.',running:'تكدر تكمل دردشتك عادي — النتيجة تنعرض هنا.',needs_input:'جاوب على سؤال التوضيح حتى نكمل.',completed:'هاي مسودة للمراجعة — ما انطبّق أو اننشر شي بعد.',failed:'ما وصل شي. تقدر تجهّز المحاولة مرة ثانية.',cancelled:'توقفت قبل ما تكمل. ما صار أي تغيير.'};
+      card.dataset.status=job.status;card.innerHTML=`<strong>${labels[job.status]}${job.unread?'<span class="task-new-dot">جديد</span>':''}</strong><small>${notes[job.status]}</small>`;
       const actions=document.createElement('div');actions.className='task-result-actions';
       const action=(label,name)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.taskAction=name;b.dataset.job=job.id;actions.append(b);};
       if(['queued','running','needs_input'].includes(job.status))action('إلغاء','cancel');
       if(job.status==='needs_input')action('إكمال التوضيح','input');
-      if(job.status==='completed'){action('عرض النتيجة','read');action('معاينة المقترح','preview');action('Changes الحالية','changes');action('مسودة /ci','ci');}
-      if(['failed','cancelled'].includes(job.status))action('مسودة إعادة المحاولة','retry');
+      if(job.status==='completed'){action('عرض النتيجة','read');action('معاينة المقترح','preview');action('التغييرات الحالية','changes');action('تجهيز فحص CI','ci');}
+      if(['failed','cancelled'].includes(job.status))action('تجهيز إعادة المحاولة','retry');
       card.append(actions);
     }
   }
   function renderJobs(){
     if(destroyed)return;const host=root.querySelector('.background-jobs'),jobs=backgroundTasks.snapshot().filter(j=>getRow('messages',j.messageId)?.conversation_id===conv?.id);host.hidden=!jobs.length;
     const open=host.querySelector('details')?.open||false;
-    host.innerHTML=`<details class="task-job-drawer" ${open?'open':''}><summary>مهام التبويب · ${jobs.filter(j=>['running','queued','needs_input'].includes(j.status)).length} نشطة${jobs.some(j=>j.unread)?' · '+jobs.filter(j=>j.unread).length+' جديدة':''}</summary><p>مو طرفية دائمة. CLI/tests تحتاج GitHub Actions أو runner خارجي مهيّأ. تبديل المساحة يلغي المهام غير المكتملة.</p><div class="task-job-items"></div><div class="task-alert-options"><label><input type="checkbox" class="task-alert-browser" ${state.settings.taskAlerts?.browser?'checked':''}> إشعار المتصفح (اختياري)</label><label><input type="checkbox" class="task-alert-sound" ${state.settings.taskAlerts?.sound?'checked':''}> صوت قصير (اختياري)</label></div></details>`;
+    const activeCount=jobs.filter(j=>['running','queued','needs_input'].includes(j.status)).length,unreadCount=jobs.filter(j=>j.unread).length;host.innerHTML=`<details class="task-job-drawer" ${open?'open':''}><summary>مهام الخلفية${activeCount?` · ${activeCount} نشطة`:''}${unreadCount?` · ${unreadCount} جديدة`:''}</summary><p>النتيجة تنعرض برسالتها بالمحادثة. أي تنفيذ خارجي يحتاج تأكيد مستقل منك، والاختبارات والطرفية تحتاج GitHub Actions أو runner خارجي.</p><div class="task-job-items"></div><div class="task-alert-options"><label><input type="checkbox" class="task-alert-browser" ${state.settings.taskAlerts?.browser?'checked':''}> إشعار المتصفح (اختياري)</label><label><input type="checkbox" class="task-alert-sound" ${state.settings.taskAlerts?.sound?'checked':''}> صوت قصير (اختياري)</label></div></details>`;
     const items=host.querySelector('.task-job-items');
-    for(const job of jobs.slice(-12)){const item=document.createElement('div');item.className='background-job';item.dataset.job=job.id;const label=document.createElement('span');label.textContent={queued:'Queued · بالدور',running:'Running · قيد العمل',needs_input:'Needs input · بانتظارك',completed:'Completed · تم',failed:'Failed · تعذّرت',cancelled:'Cancelled · توقفت'}[job.status];item.append(label);const b=document.createElement('button');b.type='button';b.dataset.taskAction=['queued','running','needs_input'].includes(job.status)?'cancel':'read';b.dataset.job=job.id;b.textContent=b.dataset.taskAction==='cancel'?'Cancel · إلغاء':job.unread?'عرض · جديد':'عرض';item.append(b);items.append(item);}
+    for(const job of jobs.slice(-12)){const item=document.createElement('div');item.className='background-job';item.dataset.job=job.id;const label=document.createElement('span');label.textContent={queued:'بالانتظار',running:'جارٍ العمل',needs_input:'بانتظارك',completed:'تم — مسودة جاهزة',failed:'تعذّرت',cancelled:'توقفت'}[job.status];item.append(label);const b=document.createElement('button');b.type='button';b.dataset.taskAction=['queued','running','needs_input'].includes(job.status)?'cancel':'read';b.dataset.job=job.id;b.textContent=b.dataset.taskAction==='cancel'?'إلغاء':'عرض';if(job.unread)b.classList.add('is-unread');item.append(b);items.append(item);}
     renderTaskCards();
   }
   function taskAction(e){
@@ -836,7 +837,7 @@ export function renderChatPanel(root, opts = {}) {
     if(!streaming&&!forceImage&&!attachment&&mergeFollowUp(text)){
       if(!conv){conv=createConversation({mode,projectId:opts.projectId||null});opts.onConversationChange?.(conv);}
       addMessage(conv.id,'user',text);input.value='';quickMenu.hide();autosize();
-      addMessage(conv.id,'assistant','خل نتحقق من الموجود أولاً: ملفات محلية مو نفسها PR على GitHub. افتح «فحص PR موجود — قراءة فقط» ببطاقة النشر؛ إذا عندك PR تختاره للمراجعة، وإذا بعده محلي تقدر تجهّز PR. الدمج يحتاج تأكيد مستقل، وما نفّذت كتابة هسه.');
+      addMessage(conv.id,'assistant','خل نتحقق من الموجود أولاً: ملفات محلية مو نفسها PR على GitHub. افتح «فحص PR موجود» ببطاقة النشر؛ إذا عندك PR تختاره للمراجعة، وإذا بعده محلي تقدر تجهّز PR. الدمج يحتاج تأكيد مستقل، وما نفّذت كتابة هسه.');
       if(closedLoop)closedLoop.reopen();else openClosedLoop();renderMessages();scrollBottom(true);return;
     }
     if(streaming&&text&&!forceImage&&!attachment&&!/^\/(?:ci|workflow)\b/.test(text)){dispatchBackground(text);return;}
