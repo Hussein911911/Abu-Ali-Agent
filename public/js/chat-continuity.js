@@ -20,6 +20,20 @@ export function siteStatusInquiry(value){
  return /^(?:انت\s+)?(?:مو\s+)?(?:سويت|بنيت|خلصت|كملت|جهزت)\s+(?:الموقع|المشروع)(?:\s+(?:لو لا|او لا|بعد|لو بعد))?$/.test(text)||/^(?:وين|اين)\s+(?:الموقع|المعاينه|المعاينة)$/.test(text);
 }
 
+/**
+ * Imperative edit requests aimed at the linked site ("كبر الخط"،
+ * "غيّر لون الخلفية"، "اضف قسم تواصل"). Pure text intent only: callers must
+ * still require a linked project with saved files and no analysis-only or
+ * status-question framing before routing these to code.
+ */
+export function siteEditRequest(value){
+ const text=normalizeIntent(value).trim();
+ if(!text||text.startsWith('/'))return false;
+ const verb=/(?:عدّل|عدل|غيّر|غير|بدّل|بدل|كبّر|كبر|صغّر|صغر|أضف|اضف|إحذف|احذف|شيل|لوّن|لون|حرّك|حرك|رتّب|رتب|وسّع|وسع|قصّر|قصر|زوّد|زود|نقّص|نقص|حوّل|حول|edit|change|update|add|remove|delete|resize|recolor|restyle|move)/i.test(text);
+ if(!verb)return false;
+ const siteNoun=/(?:الموقع|المشروع|الصفحة|الصفحه|الواجهة|الواجهه|الخلفية|الخط|الحجم|اللون|الألوان|الالوان|التصميم|القسم|الأزرار|الازرار|العنوان|القائمة|المحتوى|الشكل|المظهر|html|css)/i.test(text);
+ return siteNoun||text.split(/\s+/).length<=6;
+}
 /** A short imperative continues the local website task, not any external write. */
 export function implementationFollowUp(value){
  const text=normalizeIntent(value).replace(/[؟?!.،]/g,'').trim();

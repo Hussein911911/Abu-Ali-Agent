@@ -835,11 +835,13 @@ store.setUI({ projectId: repairProj.id, stagePane: 'preview', mobileBuilderPane:
 mountLegacyBuilder();
 await wait(80);
 const bif = doc.querySelector('.preview-iframe');
+store.setSettings({ agent: { autoFixPreview: false } });
 const evt = new window.MessageEvent('message', { data: { __abuAliPreview: 'error', message: 'brokenFn is not defined', source: 'index.html', lineno: 1, colno: 1, stack: '' }, source: bif.contentWindow });
 window.dispatchEvent(evt);
 await wait(40);
 check('preview runtime error shows repair banner', doc.querySelector('.preview-repair').hidden === false);
 check('repair banner shows the error message', doc.querySelector('.preview-repair-text').textContent.includes('brokenFn'));
+store.setSettings({ agent: { autoFixPreview: true, autoFixV2: true } });
 fetchHandler = async (u) => (u.includes('generativelanguage.googleapis.com')
   ? sseGemini([JSON.stringify([{ file: 'index.html', search: 'brokenFn()', replace: 'fixedFn()' }])]) : null);
 doc.querySelector('.preview-repair-fix').click();
